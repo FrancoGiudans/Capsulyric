@@ -1,17 +1,30 @@
 package com.example.islandlyrics.lyrics.cache
 
+import android.content.Context
+import android.content.ContextWrapper
 import com.example.islandlyrics.lyrics.importer.LyricifyDatabaseImporter
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricResult
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SyllableInfo
+import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.ui.overlay.display.ParsedLyricDisplayState
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class OnlineLyricCacheRecoveryTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
     private val body = "<00:01.000>Hello<00:02.000>"
     private val lyrics = "[00:01.000]$body"
 
@@ -121,4 +134,163 @@ class OnlineLyricCacheRecoveryTest {
 
         assertEquals(cached.copy(text = "Hello"), restoreCachedEnhancedLrcLines(oversized, listOf(cached)).single())
     }
+
+    @Test
+    fun clearingLyricsUpdatesTheIndexAndRetainsMatchAndInstrumentalSettings() {
+        val filesDir = temporaryFolder.newFolder()
+        val store = cacheStore(filesDir)
+        val ordinary = LyricRepository.MediaInfo("Ordinary", "Artist", "test.player", 200_000)
+        val customMatch = ordinary.copy(title = "Custom", rawTitle = "Custom")
+        val instrumental = ordinary.copy(title = "Instrumental", rawTitle = "Instrumental")
+        val lyric = cachedResult()
+        store.saveLyricResult(ordinary, ordinary.title, ordinary.artist, lyric)
+        store.saveMatchOverride(customMatch, "Matched title", customMatch.artist)
+        store.saveLyricResult(customMatch, "Matched title", customMatch.artist, lyric)
+        store.markInstrumental(instrumental)
+        val before = store.getLyricCacheSummaries().single { it.title == customMatch.title }
+        assertTrue(before.hasCachedLyrics && before.hasTranslation && before.hasRomanization)
+
+        store.clearLyricCache()
+
+        val summaries = store.getLyricCacheSummaries()
+        assertEquals(setOf(customMatch.title, instrumental.title), summaries.map { it.title }.toSet())
+        val retainedMatch = summaries.single { it.id == before.id }
+        assertTrue(retainedMatch.hasCustomMatch)
+        assertFalse(retainedMatch.hasCachedLyrics)
+        assertFalse(retainedMatch.hasSyllable)
+        assertFalse(retainedMatch.hasTranslation)
+        assertFalse(retainedMatch.hasRomanization)
+        assertTrue(retainedMatch.sizeBytes < before.sizeBytes)
+        assertNull(store.getEntryExportData(retainedMatch.id))
+        assertEquals(1, store.getLyricCacheStats().matchOnlyCount)
+        assertEquals("Matched title", store.resolveQuery(customMatch, customMatch.title, customMatch.artist, false).first)
+        assertTrue(store.getCurrentSongState(instrumental, instrumental.title, instrumental.artist, false).isInstrumental)
+    }
+
+    @Test
+    fun clearingRetainedImportedLyricsDropsCandidatesAndAutomaticMatchMetadata() {
+        val filesDir = temporaryFolder.newFolder()
+        val store = cacheStore(filesDir)
+        val track = LyricRepository.MediaInfo("Imported", "Artist", "test.player", 200_000)
+        store.saveMatchOverride(track, track.title, track.artist)
+        store.saveLyricResult(track, track.title, track.artist, cachedResult())
+        val id = store.getLyricCacheSummaries().single().id
+        val file = entryFile(filesDir, id)
+        val entry = JSONObject(file.readText())
+        val candidate = JSONObject(entry.toString()).put("lyrics", "[00:01.000]Alternative")
+        entry.put("lyricifyImported", true)
+            .put("lyricifyAliases", JSONObject().put("lrcapi", "42"))
+            .put("lyricifyCandidates", JSONArray().put(candidate))
+        file.writeText(entry.toString())
+        val indexFile = indexFile(filesDir)
+        val index = JSONObject(indexFile.readText())
+        index.getJSONObject("entries").getJSONObject(id).put("lyricifyImported", true)
+        indexFile.writeText(index.toString())
+        assertEquals(2, store.getImportedCandidates(track, track.title, track.artist).size)
+
+        store.clearLyricCache()
+
+        val cleared = JSONObject(file.readText())
+        assertEquals(track.title, cleared.getString("overrideTitle"))
+        assertEquals(track.artist, cleared.getString("overrideArtist"))
+        for (field in listOf(
+            "matchedAlbum", "matchedDurationMs", "providerTrackId", "isrc",
+            "lyricifyImported", "lyricifyAliases", "lyricifyCandidates"
+        )) {
+            assertFalse(field, cleared.has(field))
+        }
+        assertFalse(store.hasImportedLyrics())
+        assertTrue(store.getImportedCandidates(track, track.title, track.artist).isEmpty())
+    }
+
+    @Test
+    fun clearingLyricsRepairsTheIndexForMissingOrUnreadableRetainedFiles() {
+        val filesDir = temporaryFolder.newFolder()
+        val store = cacheStore(filesDir)
+        val missing = LyricRepository.MediaInfo("Missing", "Artist", "test.player", 200_000)
+        val unreadable = missing.copy(title = "Unreadable", rawTitle = "Unreadable")
+        for (track in listOf(missing, unreadable)) {
+            store.saveMatchOverride(track, track.title, track.artist)
+            store.saveLyricResult(track, track.title, track.artist, cachedResult())
+        }
+        val before = store.getLyricCacheSummaries().associateBy { it.title }
+        val missingFile = entryFile(filesDir, before.getValue(missing.title).id)
+        val unreadableFile = entryFile(filesDir, before.getValue(unreadable.title).id)
+        assertTrue(missingFile.delete())
+        unreadableFile.writeText("{")
+
+        store.clearLyricCache()
+
+        val remaining = store.getLyricCacheSummaries().associateBy { it.title }
+        val stats = store.getLyricCacheStats()
+        assertEquals(2, stats.matchOnlyCount)
+        assertEquals(0, stats.syllableCount + stats.lineCount + stats.translationCount + stats.romanizationCount)
+        for ((title, entry) in remaining) {
+            assertTrue(entry.hasCustomMatch)
+            assertEquals(before.getValue(title).updatedAt, entry.updatedAt)
+        }
+        assertEquals(0L, remaining.getValue(missing.title).sizeBytes)
+        assertFalse(missingFile.exists())
+        assertEquals("{", unreadableFile.readText())
+    }
+
+    @Test
+    fun clearingLyricsPreservesMetadataOnlyEntriesAndRepairsStaleIndexFlags() {
+        val filesDir = temporaryFolder.newFolder()
+        val store = cacheStore(filesDir)
+        val match = LyricRepository.MediaInfo("Match", "Artist", "test.player", 200_000)
+        val instrumental = match.copy(title = "Instrumental", rawTitle = "Instrumental")
+        store.saveMatchOverride(match, match.title, match.artist)
+        store.markInstrumental(instrumental)
+        val entries = store.getLyricCacheSummaries()
+        val indexFile = indexFile(filesDir)
+        val index = JSONObject(indexFile.readText())
+        val savedBodies = entries.associate { entry ->
+            val file = entryFile(filesDir, entry.id)
+            val body = JSONObject(file.readText()).put("updatedAt", 1_000L).toString(2)
+            file.writeText(body)
+            val indexed = index.getJSONObject("entries").getJSONObject(entry.id)
+            indexed.put("updatedAt", 1_000L)
+            if (entry.hasCustomMatch) {
+                indexed.put("cachedAt", 900L).put("hasSyllable", true).put("lyricifyImported", true)
+            }
+            file to body
+        }
+        indexFile.writeText(index.toString())
+
+        store.clearLyricCache()
+
+        for ((file, body) in savedBodies) assertEquals(body, file.readText())
+        val remaining = store.getLyricCacheSummaries()
+        assertEquals(2, remaining.size)
+        assertTrue(remaining.all { it.updatedAt == 1_000L && !it.hasCachedLyrics && !it.hasSyllable })
+        assertEquals(1, store.getLyricCacheStats().matchOnlyCount)
+        assertEquals(1, store.getLyricCacheStats().instrumentalCount)
+        assertFalse(store.hasImportedLyrics())
+    }
+
+    private fun cacheStore(filesDir: File): OnlineLyricCacheStore =
+        OnlineLyricCacheStore(object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir(): File = filesDir
+        })
+
+    private fun entryFile(filesDir: File, id: String): File =
+        File(filesDir, "cache_store/lyrics/${id.take(2)}/$id.json")
+
+    private fun indexFile(filesDir: File): File = File(filesDir, "cache_store/index.json")
+
+    private fun cachedResult(): LyricResult = LyricResult(
+        api = "LrcApi",
+        lyrics = lyrics,
+        parsedLines = listOf(LyricLine(1_000, 2_000, "Hello", listOf(SyllableInfo(1_000, 2_000, "Hello")))),
+        hasSyllable = true,
+        provider = OnlineLyricProvider.LrcApi,
+        matchedAlbum = "Album",
+        matchedDurationMs = 200_000,
+        providerTrackId = "42",
+        isrc = "TEST",
+        translationLyrics = "[00:01.000]你好",
+        romanLyrics = "[00:01.000]ni hao"
+    )
 }
