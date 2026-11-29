@@ -77,6 +77,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -132,6 +133,7 @@ fun CacheManagementScreen(
     val dirManager = remember { LocalLyricDirectoryManager.getInstance(context) }
     val lyricStats by viewModel.lyricStats.observeAsState(OnlineLyricCacheStore.LyricCacheStats())
     val lyricEntries by viewModel.lyricEntries.observeAsState(emptyList())
+    val lyricCacheClearVersion by viewModel.lyricCacheClearVersion.observeAsState(0)
     val imageStats by viewModel.imageStats.observeAsState(AppImageCacheManager.ImageCacheStats())
     val busy by viewModel.busy.observeAsState(false)
     val statusMessage by viewModel.statusMessage.observeAsState()
@@ -141,11 +143,18 @@ fun CacheManagementScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by rememberSaveable { mutableStateOf<LyricCacheFilter?>(null) }
+    var handledLyricCacheClearVersion by rememberSaveable { mutableIntStateOf(lyricCacheClearVersion) }
     var pendingDeleteEntryId by remember { mutableStateOf<String?>(null) }
     var showDeleteSelectedDialog by remember { mutableStateOf(false) }
     var showClearAppDataDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(lyricEntries.isEmpty()) {
-        if (lyricEntries.isEmpty()) activeFilter = null
+    LaunchedEffect(lyricCacheClearVersion, lyricEntries.isEmpty()) {
+        if (lyricCacheClearVersion != handledLyricCacheClearVersion) {
+            activeFilter = null
+            searchQuery = ""
+            handledLyricCacheClearVersion = lyricCacheClearVersion
+        } else if (lyricEntries.isEmpty()) {
+            activeFilter = null
+        }
     }
     val filteredLyricEntries = remember(lyricEntries, activeFilter, searchQuery) {
         lyricEntries.filterByCacheCategory(activeFilter).filterByCacheQuery(searchQuery)
@@ -157,6 +166,11 @@ fun CacheManagementScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     var viewingDetail by remember { mutableStateOf<OnlineLyricCacheStore.LyricCacheDetail?>(null) }
+
+    fun updateFilter(filter: LyricCacheFilter?) {
+        activeFilter = filter
+        if (isSelectionMode) viewModel.exitSelectionMode()
+    }
 
     LaunchedEffect(statusMessage) {
         statusMessage?.let {
@@ -206,10 +220,13 @@ fun CacheManagementScreen(
                 },
                 actions = {
                     if (isSelectionMode) {
-                        IconButton(onClick = { viewModel.selectAll() }) {
+                        IconButton(
+                            onClick = { viewModel.selectAll(filteredLyricEntries.mapTo(mutableSetOf()) { it.id }) },
+                            enabled = !busy && filteredLyricEntries.isNotEmpty()
+                        ) {
                             Icon(Icons.Default.SelectAll, contentDescription = stringResource(R.string.cache_management_select_all))
                         }
-                        IconButton(onClick = { viewModel.exportSelected() }) {
+                        IconButton(onClick = { viewModel.exportSelected() }, enabled = !busy) {
                             Icon(Icons.Default.Share, contentDescription = stringResource(R.string.cache_management_export_selected))
                         }
                         IconButton(
@@ -251,10 +268,10 @@ fun CacheManagementScreen(
                         activeFilter = activeFilter,
                         onFilterToggle = { tapped ->
                             if (lyricStats.entryCount > 0 || activeFilter != null) {
-                                activeFilter = if (activeFilter == tapped) null else tapped
+                                updateFilter(if (activeFilter == tapped) null else tapped)
                             }
                         },
-                        onClearFilter = { activeFilter = null }
+                        onClearFilter = { updateFilter(null) }
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     SettingsCardDivider()
@@ -351,7 +368,12 @@ fun CacheManagementScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = searchQuery,
-                        onValueChange = { searchQuery = it },
+                        onValueChange = { query ->
+                            if (searchQuery != query) {
+                                searchQuery = query
+                                if (isSelectionMode) viewModel.exitSelectionMode()
+                            }
+                        },
                         label = { Text(stringResource(R.string.cache_management_search_entries)) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true

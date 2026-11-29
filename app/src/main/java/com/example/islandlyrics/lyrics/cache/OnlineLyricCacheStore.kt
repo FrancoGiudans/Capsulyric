@@ -955,30 +955,59 @@ class OnlineLyricCacheStore(context: Context) {
                 // Fully delete: remove entry file
                 entryFile(id).delete()
                 idsToDelete.add(id)
-            } else {
-                // Retain override metadata, clear lyrics data
-                val existing = readEntryFile(id)
-                if (existing != null) {
-                    val cleared = existing.copy(
-                        queryTitle = null,
-                        queryArtist = null,
-                        api = null,
-                        providerId = null,
-                        lyrics = null,
-                        hasSyllable = false,
-                        matchedTitle = null,
-                        matchedArtist = null,
-                        translationLyrics = null,
-                        romanLyrics = null,
-                        hasTranslation = false,
-                        hasRomanization = false,
-                        parsedLines = emptyList(),
-                        cachedAt = null,
-                        updatedAt = System.currentTimeMillis()
-                    )
-                    writeEntryFile(cleared)
+                continue
+            }
+
+            val existing = readEntryFile(id)?.takeIf { it.id == id }
+            if (existing != null) {
+                val cleared = existing.copy(
+                    queryTitle = null,
+                    queryArtist = null,
+                    api = null,
+                    providerId = null,
+                    lyrics = null,
+                    hasSyllable = false,
+                    matchedTitle = null,
+                    matchedArtist = null,
+                    matchedAlbum = null,
+                    matchedDurationMs = null,
+                    providerTrackId = null,
+                    isrc = null,
+                    translationLyrics = null,
+                    romanLyrics = null,
+                    hasTranslation = false,
+                    hasRomanization = false,
+                    parsedLines = emptyList(),
+                    cachedAt = null,
+                    lyricifyImported = false,
+                    lyricifyAliases = emptyMap(),
+                    lyricifyCandidates = emptyList()
+                )
+                if (cleared != existing) {
+                    val retained = if (existing.hasLyricContent() || existing.lyricifyCandidates.isNotEmpty()) {
+                        cleared.copy(updatedAt = System.currentTimeMillis())
+                    } else {
+                        cleared
+                    }
+                    writeEntryFileInternal(retained)
+                    index[id] = retained.toIndexEntry()
+                    continue
                 }
             }
+
+            // Preserve the manual metadata and timestamp while repairing stale lyric flags.
+            index[id] = ie.copy(
+                queryTitle = null,
+                queryArtist = null,
+                api = null,
+                providerId = null,
+                hasSyllable = false,
+                hasTranslation = false,
+                hasRomanization = false,
+                cachedAt = null,
+                sizeBytes = entryFile(id).length(),
+                lyricifyImported = false
+            )
         }
         for (id in idsToDelete) {
             index.remove(id)

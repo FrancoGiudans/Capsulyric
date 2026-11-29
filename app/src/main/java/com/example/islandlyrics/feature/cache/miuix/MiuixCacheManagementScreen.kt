@@ -52,6 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -141,6 +142,7 @@ fun MiuixCacheManagementScreen(
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val lyricStats by viewModel.lyricStats.observeAsState(OnlineLyricCacheStore.LyricCacheStats())
     val lyricEntries by viewModel.lyricEntries.observeAsState(emptyList())
+    val lyricCacheClearVersion by viewModel.lyricCacheClearVersion.observeAsState(0)
     val imageStats by viewModel.imageStats.observeAsState(AppImageCacheManager.ImageCacheStats())
     val busy by viewModel.busy.observeAsState(false)
     val statusMessage by viewModel.statusMessage.observeAsState()
@@ -151,11 +153,19 @@ fun MiuixCacheManagementScreen(
     var searchQuery by remember { mutableStateOf("") }
     var searchExpanded by remember { mutableStateOf(false) }
     var activeFilter by rememberSaveable { mutableStateOf<LyricCacheFilter?>(null) }
+    var handledLyricCacheClearVersion by rememberSaveable { mutableIntStateOf(lyricCacheClearVersion) }
     var pendingDeleteEntryId by remember { mutableStateOf<String?>(null) }
     var showDeleteSelectedDialog by remember { mutableStateOf(false) }
     var showClearAppDataDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(lyricEntries.isEmpty()) {
-        if (lyricEntries.isEmpty()) activeFilter = null
+    LaunchedEffect(lyricCacheClearVersion, lyricEntries.isEmpty()) {
+        if (lyricCacheClearVersion != handledLyricCacheClearVersion) {
+            activeFilter = null
+            searchQuery = ""
+            searchExpanded = false
+            handledLyricCacheClearVersion = lyricCacheClearVersion
+        } else if (lyricEntries.isEmpty()) {
+            activeFilter = null
+        }
     }
     val filteredLyricEntries = remember(lyricEntries, activeFilter, searchQuery) {
         lyricEntries.filterByCacheCategory(activeFilter).filterByCacheQuery(searchQuery)
@@ -166,6 +176,11 @@ fun MiuixCacheManagementScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     var viewingDetail by remember { mutableStateOf<OnlineLyricCacheStore.LyricCacheDetail?>(null) }
+
+    fun updateFilter(filter: LyricCacheFilter?) {
+        activeFilter = filter
+        if (isSelectionMode) viewModel.exitSelectionMode()
+    }
 
     LaunchedEffect(statusMessage) {
         statusMessage?.let {
@@ -215,10 +230,13 @@ fun MiuixCacheManagementScreen(
                 },
                 actions = {
                     if (isSelectionMode) {
-                        IconButton(onClick = { viewModel.selectAll() }) {
+                        IconButton(
+                            onClick = { viewModel.selectAll(filteredLyricEntries.mapTo(mutableSetOf()) { it.id }) },
+                            enabled = !busy && filteredLyricEntries.isNotEmpty()
+                        ) {
                             Icon(MiuixIcons.SelectAll, contentDescription = stringResource(R.string.cache_management_select_all), tint = MiuixTheme.colorScheme.onBackground)
                         }
-                        IconButton(onClick = { viewModel.exportSelected() }) {
+                        IconButton(onClick = { viewModel.exportSelected() }, enabled = !busy) {
                             Icon(MiuixIcons.Share, contentDescription = stringResource(R.string.cache_management_export_selected), tint = MiuixTheme.colorScheme.onBackground)
                         }
                         IconButton(
@@ -266,10 +284,10 @@ fun MiuixCacheManagementScreen(
                         activeFilter = activeFilter,
                         onFilterToggle = { tapped ->
                             if (lyricStats.entryCount > 0 || activeFilter != null) {
-                                activeFilter = if (activeFilter == tapped) null else tapped
+                                updateFilter(if (activeFilter == tapped) null else tapped)
                             }
                         },
-                        onClearFilter = { activeFilter = null }
+                        onClearFilter = { updateFilter(null) }
                     )
                     Box(
                         modifier = Modifier
@@ -351,7 +369,12 @@ fun MiuixCacheManagementScreen(
                     inputField = {
                         InputField(
                             query = searchQuery,
-                            onQueryChange = { searchQuery = it },
+                            onQueryChange = { query ->
+                                if (searchQuery != query) {
+                                    searchQuery = query
+                                    if (isSelectionMode) viewModel.exitSelectionMode()
+                                }
+                            },
                             onSearch = { searchExpanded = true },
                             expanded = searchExpanded,
                             onExpandedChange = { searchExpanded = it },
