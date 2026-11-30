@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.islandlyrics.R
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
 import com.example.islandlyrics.ui.overlay.config.OverlayRenderDefaults
 import com.example.islandlyrics.ui.overlay.display.AlbumArtColorExtractor
 import com.example.islandlyrics.ui.overlay.model.UIState
@@ -43,7 +44,8 @@ internal fun FloatingLyricsSettingsPreview(
     useMiuix: Boolean
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val frame = rememberLiveFloatingLyricsFrame(display.wordHighlight, wordAnimationHighFps)
+    val previewFrame = rememberLiveFloatingLyricsFrame(display, wordAnimationHighFps)
+    val frame = previewFrame.state
     val context = LocalContext.current
     val previewLabel = stringResource(R.string.settings_floating_preview)
     val toggleLabel = stringResource(
@@ -72,7 +74,9 @@ internal fun FloatingLyricsSettingsPreview(
                 AndroidView(
                     modifier = modifier,
                     factory = { lyrics },
-                    update = { it.render(frame, style, display, textColor, frame.fullLyric) }
+                    update = {
+                        it.render(frame, style, display, textColor, frame.fullLyric, previewFrame.sidecarTimings, previewFrame.positionMs)
+                    }
                 )
             }
             if (expanded) {
@@ -101,15 +105,21 @@ internal fun FloatingLyricsSettingsPreview(
                 AndroidView(
                     modifier = Modifier.fillMaxWidth(),
                     factory = { renderer.createMaterialPreview(expanded) },
-                    update = { renderer.bindMaterialPreview(frame, style, display, textColor) }
+                    update = { renderer.bindMaterialPreview(frame, style, display, textColor, previewFrame.sidecarTimings, previewFrame.positionMs) }
                 )
             }
         }
     }
 }
 
+private data class FloatingLyricsPreviewFrame(
+    val state: UIState,
+    val sidecarTimings: LineSidecarTimings? = null,
+    val positionMs: Long? = null,
+)
+
 @Composable
-private fun rememberLiveFloatingLyricsFrame(wordHighlight: Boolean, highFps: Boolean): UIState {
+private fun rememberLiveFloatingLyricsFrame(display: FloatingLyricsDisplayConfig, highFps: Boolean): FloatingLyricsPreviewFrame {
     val repo = remember { LyricRepository.getInstance() }
     val metadata by repo.liveMetadata.observeAsState()
     val lyric by repo.liveLyric.observeAsState()
@@ -127,11 +137,12 @@ private fun rememberLiveFloatingLyricsFrame(wordHighlight: Boolean, highFps: Boo
         extractor.extract(cover)
         value = extractor.currentColor
     }
-    if (!hasPlayback) return UIState(fullLyric = stringResource(R.string.settings_floating_preview_idle))
+    if (!hasPlayback) return FloatingLyricsPreviewFrame(UIState(fullLyric = stringResource(R.string.settings_floating_preview_idle)))
 
     val timeline = remember(parsed) { FloatingLyricsTimeline.from(parsed) }
     val liveLine = remember(parsed, lyric) { floatingLiveLine(parsed, lyric) }
     val clock = session.clock
+    val wordHighlight = display.wordHighlight
     val samplePosition = progress?.position.takeIf { clock == null }
     val frameIntervalMs = if (highFps) 16L else 33L
     val position by key(timeline, clock, samplePosition, frameIntervalMs, wordHighlight, liveLine.takeIf { timeline == null }) {
@@ -155,7 +166,10 @@ private fun rememberLiveFloatingLyricsFrame(wordHighlight: Boolean, highFps: Boo
     }
     val presentation = timeline?.presentationAt(position) ?: liveLine
     val wordProgress = if (wordHighlight) position?.let { presentation.currentLine?.wordProgressAt(it) } else null
-    return UIState(
+    val sidecarTimings = remember(presentation.currentLine, session.track, wordHighlight, display.showSecondLine, display.secondaryTextModes) {
+        if (wordHighlight && display.showSecondLine) parsed?.sidecarTimings?.forDisplayLine(presentation.currentLine) else null
+    }
+    val state = UIState(
         title = metadata?.title.orEmpty(),
         artist = metadata?.artist.orEmpty(),
         isPlaying = playing,
@@ -164,4 +178,5 @@ private fun rememberLiveFloatingLyricsFrame(wordHighlight: Boolean, highFps: Boo
         fullLyric = stringResource(R.string.main_waiting_for_lyrics),
         lyricPresentation = presentation.copy(wordProgress = wordProgress)
     )
+    return FloatingLyricsPreviewFrame(state, sidecarTimings, position)
 }

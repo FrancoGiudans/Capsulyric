@@ -1,6 +1,7 @@
 package com.example.islandlyrics.ui.overlay.superisland.calibration
 
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandLyricLayout
 
 /** Owns only the calibrated Super Island window; other renderers keep their existing metrics. */
@@ -28,7 +29,8 @@ internal class CalibratedLyricWindowResolver {
         now: Long,
         shiftDelay: Long,
         initialPause: Long,
-        finalPause: Long
+        finalPause: Long,
+        sidecarTiming: TimedSidecarText? = null,
     ): Result {
         val key = Triple(text, policy.calibration, leftLimit)
         if (windowKey != key) {
@@ -37,6 +39,15 @@ internal class CalibratedLyricWindowResolver {
         }
         val window = checkNotNull(cachedWindow)
         if (disabled || window.fits(text)) return Result(window.prefix(), true)
+        if (sidecarTiming != null && sidecarTiming.text == text) {
+            val range = sidecarTiming.currentRange(position) ?: return Result(window.prefix(), false)
+            val wholeRangeFits = window.fits(text.substring(range.startOffset, range.endOffset))
+            if (range === sidecarTiming.ranges.last() && (wholeRangeFits || position >= sidecarTiming.endMs)) {
+                return Result(window.suffix(), false)
+            }
+            val focus = if (wholeRangeFits) range.startOffset until range.endOffset else sidecarTiming.graphemeAt(range, position)
+            return Result(window.atFocus(focus, centered, preferWholeFocus = wholeRangeFits), false)
+        }
         if (line != null) {
             val syllables = line.syllables
             if (syllablesEnabled && text == line.text && !syllables.isNullOrEmpty()) {

@@ -416,7 +416,8 @@ class LyricService : Service() {
         repo.liveParsedLyrics.observeForever(parsedLyricsObserver)
         repo.liveProgress.observeForever(progressObserver)
         floatingLyricsScope.launch {
-            FloatingLyricsVisibility.session.collect {
+            FloatingLyricsVisibility.session.collect { session ->
+                displayManager.updatePlaybackSession(session)
                 syncFloatingLyricsState(AppPreferences.of(this@LyricService))
             }
         }

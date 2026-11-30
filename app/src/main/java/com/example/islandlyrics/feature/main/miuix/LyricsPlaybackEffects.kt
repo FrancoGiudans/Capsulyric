@@ -31,7 +31,7 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
-import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SyllableInfo
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.overlay.model.WordProgressCalculator
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -78,18 +78,68 @@ internal fun PlaybackLyricText(
         1f - (1f - WordProgressCalculator.UNSUNG_ALPHA) * sweepStrength().coerceIn(0f, 1f)
     },
 ) {
-    val timed = !line.syllables.isNullOrEmpty()
+    val spans = remember(line.syllables) {
+        var offset = 0
+        line.syllables.orEmpty().map { syllable ->
+            val start = offset
+            offset += syllable.text.length
+            PlaybackSweepSpan(start, offset, syllable.endTime.toDouble()) {
+                WordProgressCalculator.syllableFraction(syllable, it)
+            }
+        }
+    }
+    PlaybackTimedText(line.text, spans, current, position, color, style, modifier, sweepStrength, unsungAlpha, brighten = true)
+}
+
+@Composable
+internal fun PlaybackSidecarText(
+    text: String,
+    timing: TimedSidecarText?,
+    current: Boolean,
+    position: State<Long?>,
+    color: Color,
+    style: TextStyle,
+    sweepStrength: () -> Float = { 1f },
+) {
+    if (timing == null) {
+        Text(text = text, style = style, color = color)
+        return
+    }
+    val spans = remember(timing) {
+        timing.ranges.map { range -> PlaybackSweepSpan(range.startOffset, range.endOffset, range.endMs, range::fractionAt) }
+    }
+    PlaybackTimedText(
+        text, spans, current, position, color, style, Modifier, sweepStrength,
+        unsungAlpha = { 1f - (1f - WordProgressCalculator.UNSUNG_ALPHA) * sweepStrength().coerceIn(0f, 1f) },
+        brighten = false,
+    )
+}
+
+@Composable
+private fun PlaybackTimedText(
+    text: String,
+    spans: List<PlaybackSweepSpan>,
+    current: Boolean,
+    position: State<Long?>,
+    color: Color,
+    style: TextStyle,
+    modifier: Modifier,
+    sweepStrength: () -> Float,
+    unsungAlpha: () -> Float,
+    brighten: Boolean,
+) {
+    val timed = spans.isNotEmpty()
     val needsSweep = rememberUpdatedState(current)
-    val textLayout = remember(line.text, style.textAlign) { mutableStateOf<TextLayoutResult?>(null) }
+    val textLayout = remember(text, style.textAlign) { mutableStateOf<TextLayoutResult?>(null) }
     val onTextLayout = remember(textLayout) { { layout: TextLayoutResult -> textLayout.value = layout } }
     val textColor = ColorProducer {
         when {
-            !needsSweep.value || color == Color.White -> color
+            !brighten || !needsSweep.value || color == Color.White -> color
             else -> lerpColor(color, Color.White, sweepStrength().coerceIn(0f, 1f))
         }
     }
     Text(
-        text = line.text,
+        text = text,
         modifier = modifier.then(if (timed) {
             Modifier.graphicsLayer {
                 compositingStrategy = if (needsSweep.value) CompositingStrategy.Offscreen else CompositingStrategy.Auto
@@ -100,16 +150,14 @@ internal fun PlaybackLyricText(
                     val runs = layout?.sweepRuns().orEmpty()
                     val width = runs.lastOrNull()?.let { it.distance + it.bounds.width } ?: 0f
                     val syllables = if (layout == null) emptyList() else {
-                        var offset = 0
-                        line.syllables.orEmpty().map { syllable ->
-                            val start = runs.sweepDistance(layout, offset, width)
-                            offset += syllable.text.length
-                            val end = runs.sweepDistance(layout, offset, width)
-                            PlaybackSweepSyllable(syllable, start, end)
+                        spans.map { span ->
+                            val start = runs.sweepDistance(layout, span.startOffset, width)
+                            val end = runs.sweepDistance(layout, span.endOffset, width)
+                            PlaybackSweepSyllable(span, start, end)
                         }
                     }
-                    val endTime = syllables.maxOfOrNull { it.timing.endTime } ?: 0L
-                    val glyphCount = Character.codePointCount(line.text, 0, line.text.length).coerceAtLeast(1)
+                    val endTime = spans.maxOfOrNull { it.endTime } ?: 0.0
+                    val glyphCount = Character.codePointCount(text, 0, text.length).coerceAtLeast(1)
                     val feather = width / glyphCount * 1.25f
                     onDrawWithContent {
                         drawContent()
@@ -125,7 +173,7 @@ internal fun PlaybackLyricText(
                         var front = 0f
                         for (index in syllables.lastIndex downTo 0) {
                             val syllable = syllables[index]
-                            val progress = WordProgressCalculator.syllableFraction(syllable.timing, playbackMs)
+                            val progress = syllable.span.fractionAt(playbackMs)
                             if (progress > 0f) {
                                 front = lerp(syllable.start, syllable.end, progress)
                                 break
@@ -147,8 +195,15 @@ internal fun PlaybackLyricText(
     )
 }
 
+private data class PlaybackSweepSpan(
+    val startOffset: Int,
+    val endOffset: Int,
+    val endTime: Double,
+    val fractionAt: (Long) -> Float,
+)
+
 private data class PlaybackSweepSyllable(
-    val timing: SyllableInfo,
+    val span: PlaybackSweepSpan,
     val start: Float,
     val end: Float,
 )

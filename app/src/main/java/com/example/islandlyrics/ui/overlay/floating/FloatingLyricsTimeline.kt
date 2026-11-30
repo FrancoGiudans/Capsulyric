@@ -32,6 +32,15 @@ internal fun PlaybackState?.toLyricsClock(fallbackPosition: Long?): FloatingLyri
     return fallbackPosition?.let { FloatingLyricsClock(it, SystemClock.elapsedRealtime(), speed) }
 }
 
+internal fun FloatingLyricsSession.clockFor(track: FloatingLyricsTrack, token: Any): FloatingLyricsClock? =
+    clock?.takeIf {
+        mediaSession == token && playback != FloatingLyricsPlayback.INACTIVE &&
+            this.track?.differsFrom(track) == false && it.speed.isFinite()
+    }
+
+internal fun LyricRepository.MediaInfo.toFloatingLyricsTrack(): FloatingLyricsTrack =
+    FloatingLyricsTrack(packageName, mediaId.trim(), mediaUri.trim(), title.trim(), artist.trim())
+
 internal class FloatingLyricsTimeline private constructor(private val lines: List<LyricPresentation.DisplayLine>) {
     fun presentationAt(position: Long?): LyricPresentation {
         val index = if (position == null) -1 else lastStartedLine(position)

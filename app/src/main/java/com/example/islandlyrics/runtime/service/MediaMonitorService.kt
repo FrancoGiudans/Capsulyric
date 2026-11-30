@@ -52,7 +52,8 @@ import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.runtime.media.MediaControllerSelection
 import com.example.islandlyrics.runtime.playingapp.NewPlayingAppNotifier
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsPlayback
-import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsClock
+import com.example.islandlyrics.ui.overlay.floating.toFloatingLyricsTrack
+import com.example.islandlyrics.ui.overlay.floating.toLyricsClock
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTrack
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
 import kotlinx.coroutines.CoroutineScope
@@ -499,9 +500,7 @@ class MediaMonitorService : NotificationListenerService() {
             val resolved = LyricRepository.getInstance().liveMetadata.value?.takeIf {
                 it.mediaSessionToken == primary.sessionToken
             }
-            resolved?.let {
-                FloatingLyricsTrack(it.packageName, it.mediaId.trim(), it.mediaUri.trim(), it.title.trim(), it.artist.trim())
-            } ?: primary.metadata?.let { metadata ->
+            resolved?.toFloatingLyricsTrack() ?: primary.metadata?.let { metadata ->
                 FloatingLyricsTrack(
                     player = primary.packageName,
                     mediaId = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty().trim(),
@@ -521,17 +520,7 @@ class MediaMonitorService : NotificationListenerService() {
             floatingPlayback, track, token.takeIf { state != PlaybackState.STATE_STOPPED },
             isActuallyPlaying = state == PlaybackState.STATE_PLAYING,
             wasVisible = wasVisible,
-            clock = playbackState?.takeIf {
-                floatingPlayback != FloatingLyricsPlayback.INACTIVE && it.position >= 0L &&
-                    (state != PlaybackState.STATE_PLAYING || it.lastPositionUpdateTime > 0L)
-            }
-                ?.let {
-                    FloatingLyricsClock(
-                        positionMs = it.position,
-                        updatedAtMs = it.lastPositionUpdateTime,
-                        speed = if (state == PlaybackState.STATE_PLAYING) it.playbackSpeed.coerceAtLeast(0f) else 0f
-                    )
-                }
+            clock = playbackState.takeIf { floatingPlayback != FloatingLyricsPlayback.INACTIVE }.toLyricsClock(null),
         )
 
         val shouldForceStart = isPlaying && !LyricService.isAlive

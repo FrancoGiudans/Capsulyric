@@ -31,17 +31,25 @@ import com.example.islandlyrics.ui.overlay.capsule.LyricCapsuleHandler
 import com.example.islandlyrics.ui.overlay.config.OverlayRenderDefaults
 import com.example.islandlyrics.ui.overlay.model.UIState
 import com.example.islandlyrics.ui.overlay.model.LyricPresentation
+import com.example.islandlyrics.ui.overlay.model.VisibleSidecarTiming
 import com.example.islandlyrics.ui.overlay.model.WordProgressCalculator
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsClock
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsSession
+import com.example.islandlyrics.ui.overlay.floating.clockFor
+import com.example.islandlyrics.ui.overlay.floating.toFloatingLyricsTrack
 import android.content.Context
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.lyrics.timing.SidecarTimingIndex
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.core.logging.LogManager
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.Observer
 import kotlinx.coroutines.CoroutineScope
@@ -106,6 +114,10 @@ class LyricDisplayManager(private val context: Context) {
     
     // Current parsed lyrics info
     private var parsedLyricState = ParsedLyricDisplayState()
+    private var sidecarTimings = SidecarTimingIndex.EMPTY
+    private val visibleSidecar = VisibleSidecarTiming<Pair<OnlineLyricFetcher.LyricLine, String>, TimedSidecarText>()
+    private var playbackSession = FloatingLyricsSession()
+    private var previousTrackClock: FloatingLyricsClock? = null
     private var lastStableDisplayLyric = ""
     private var lastStableFullLyric = ""
     private var timingGapActive = false
@@ -142,6 +154,8 @@ class LyricDisplayManager(private val context: Context) {
     // Observers
     private val parsedLyricsObserver = Observer<LyricRepository.ParsedLyricsInfo?> { parsedInfo ->
         parsedLyricState = ParsedLyricDisplayState.from(parsedInfo)
+        sidecarTimings = parsedInfo?.sidecarTimings ?: SidecarTimingIndex.EMPTY
+        if (parsedLyricState.lines.isNullOrEmpty()) visibleSidecar.reset()
 
         // Parsed lyrics can arrive in the middle of a slow idle frame window.
         // Refresh immediately so BEFORE_FIRST / long-gap placeholder states do
@@ -240,6 +254,7 @@ class LyricDisplayManager(private val context: Context) {
         isRunning = false
 
         invalidateTickCache()
+        visibleSidecar.reset()
         
         AppPreferences.of(context).unregisterOnSharedPreferenceChangeListener(prefChangeListener)
         
@@ -249,6 +264,21 @@ class LyricDisplayManager(private val context: Context) {
         albumArtJob = null
         
         mainHandler.removeCallbacks(visualizerLoop)
+    }
+
+    internal fun updatePlaybackSession(session: FloatingLyricsSession) {
+        val previous = playbackSession
+        playbackSession = session
+        val trackChanged = session.track?.let { candidate -> previous.track?.differsFrom(candidate) } == true
+        if (trackChanged || previous.mediaSession != session.mediaSession) {
+            previousTrackClock = previous.clock.takeIf { it == session.clock }
+            visibleSidecar.reset()
+        } else if (session.clock != previousTrackClock) {
+            previousTrackClock = null
+        }
+        if (trackChanged || previous.mediaSession != session.mediaSession ||
+            previous.clock != session.clock || previous.playback != session.playback
+        ) forceUpdate()
     }
     
     fun forceUpdate() {
@@ -315,14 +345,32 @@ class LyricDisplayManager(private val context: Context) {
         
         val isPlaying = repo.isPlaying.value == true
         val currentLyric = lyricInfo?.lyric ?: ""
-        val currentPosition = progressInfo?.position ?: 0L
         val duration = progressInfo?.duration ?: metaInfo?.duration ?: 0L
         val isInstrumental = lyricInfo?.apiPath == LyricRepository.API_PATH_INSTRUMENTAL
+        val effectiveParsedLyricState = if (isInstrumental) ParsedLyricDisplayState() else parsedLyricState
+        val now = SystemClock.elapsedRealtime()
+        val clock = metaInfo?.mediaSessionToken?.takeIf { !effectiveParsedLyricState.lines.isNullOrEmpty() }?.let {
+            playbackSession.clockFor(metaInfo.toFloatingLyricsTrack(), it)
+        }?.takeIf { it != previousTrackClock && (isPlaying || it.speed == 0f) }
+        val currentPosition = clock?.positionAt(now)?.coerceIn(0L, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
+            ?: progressInfo?.position ?: 0L
+        val currentLine = effectiveParsedLyricState.currentLine(currentPosition)
+        val lineText = currentLine?.let { resolvePreferredLineText(it.text, lyricInfo, it) }
+        val mode = displayConfig.lyricTextDisplayMode
+        val selection = currentLine?.takeIf {
+            !displayConfig.disableScrolling &&
+                (mode == LyricTextDisplayMode.TRANSLATION || mode == LyricTextDisplayMode.ROMANIZATION)
+        }?.let { it to mode }
+        val sidecarTiming = visibleSidecar.select(selection) { (line, selectedMode) ->
+            val timings = sidecarTimings.forLine(line)
+            val timing = if (selectedMode == LyricTextDisplayMode.TRANSLATION) timings?.translation else timings?.romanization
+            timing?.takeIf { it.text == lineText }
+        }
 
         // ── Lightweight diff: skip full processing if nothing meaningful changed ──
         val tickInputHash = hashTickInputs(
             currentLyric = currentLyric,
-            position = currentPosition,
+            positionKey = if (sidecarTiming != null) currentPosition else currentPosition / 100,
             isPlaying = isPlaying,
             albumColor = albumArtColorExtractor.currentColor,
             metaTitle = metaInfo?.title ?: "",
@@ -344,11 +392,6 @@ class LyricDisplayManager(private val context: Context) {
         lastTickProgressPercent = progressPercent
         val preferredPlainLyric = LyricTextDisplayMode.resolve(displayConfig.lyricTextDisplayMode, lyricInfo, currentLyric)
         val sourceApp = lyricInfo?.sourceApp ?: ""
-        val effectiveParsedLyricState = if (isInstrumental) {
-            ParsedLyricDisplayState()
-        } else {
-            parsedLyricState
-        }
         
         var displayLyric = ""
         var fullLyricForDisplay = currentLyric
@@ -359,6 +402,9 @@ class LyricDisplayManager(private val context: Context) {
         timingGapActive = false
         timingGapNextDelayMs = 0L
         val maxDisplayWeight = currentMaxDisplayWeight()
+        val leftColumnWeight = if (displayConfig.isSuperIslandFullLyricMode) {
+            displayConfig.fullLyricLeftTextWeight(repo.liveAlbumArt.value != null)
+        } else null
         
         if (isInstrumental) {
             displayLyric = ""
@@ -367,11 +413,9 @@ class LyricDisplayManager(private val context: Context) {
             scrollState = ScrollState.DONE
             isStatic = true
         } else if (displayConfig.disableScrolling) {
-            val currentLine = if (effectiveParsedLyricState.lines != null) effectiveParsedLyricState.currentLine(currentPosition) else null
-            if (currentLine != null) {
-                val text = resolvePreferredLineText(currentLine.text, lyricInfo, currentLine)
-                displayLyric = LyricTextWindowCalculator.extractByWeight(text, 0, maxDisplayWeight)
-                fullLyricForDisplay = text
+            if (lineText != null) {
+                displayLyric = LyricTextWindowCalculator.extractByWeight(lineText, 0, maxDisplayWeight)
+                fullLyricForDisplay = lineText
             } else {
                 val gapDisplay = resolveTimingGapDisplay(effectiveParsedLyricState, currentPosition, isPlaying, maxDisplayWeight)
                 if (gapDisplay != null) {
@@ -389,10 +433,21 @@ class LyricDisplayManager(private val context: Context) {
             }
             scrollState = ScrollState.DONE
             isStatic = true
+        } else if (sidecarTiming != null && currentLine != null) {
+            displayLyric = LyricTextWindowCalculator.sidecarWindow(
+                timing = sidecarTiming,
+                position = currentPosition,
+                maxDisplayWeight = maxDisplayWeight,
+                leftColumnWeight = leftColumnWeight,
+                centered = displayConfig.lyricVisualCenterEnabled,
+            ) ?: LyricTextWindowCalculator.lrcWindow(
+                sidecarTiming.text, currentLine.startTime, currentLine.endTime, currentPosition, maxDisplayWeight,
+            )
+            fullLyricForDisplay = sidecarTiming.text
+            scrollState = ScrollState.SCROLLING
         } else if (effectiveParsedLyricState.useSyllableScrolling && effectiveParsedLyricState.lines != null) {
-            val currentLine = effectiveParsedLyricState.currentLine(currentPosition)
-            if (currentLine != null && !currentLine.syllables.isNullOrEmpty()) {
-                val text = resolvePreferredLineText(currentLine.text, lyricInfo, currentLine)
+            if (currentLine != null && lineText != null && !currentLine.syllables.isNullOrEmpty()) {
+                val text = lineText
                 val visualCenterDisplay = if (
                     displayConfig.lyricVisualCenterEnabled && text == currentLine.text
                 ) {
@@ -401,11 +456,7 @@ class LyricDisplayManager(private val context: Context) {
                         syllables = currentLine.syllables,
                         position = currentPosition,
                         maxDisplayWeight = maxDisplayWeight,
-                        leftColumnWeight = if (displayConfig.isSuperIslandFullLyricMode) {
-                            displayConfig.fullLyricLeftTextWeight(repo.liveAlbumArt.value != null)
-                        } else {
-                            null
-                        }
+                        leftColumnWeight = leftColumnWeight,
                     )
                 } else {
                     null
@@ -418,20 +469,21 @@ class LyricDisplayManager(private val context: Context) {
                         maxDisplayWeight = maxDisplayWeight
                     )
                 } else {
-                    LyricTextWindowCalculator.extractByWeight(text, 0, maxDisplayWeight)
+                    LyricTextWindowCalculator.lrcWindow(
+                        text, currentLine.startTime, currentLine.endTime, currentPosition, maxDisplayWeight,
+                    )
                 }
                 fullLyricForDisplay = text
                 scrollState = ScrollState.SCROLLING
-            } else if (currentLine != null) {
-                val text = resolvePreferredLineText(currentLine.text, lyricInfo, currentLine)
+            } else if (currentLine != null && lineText != null) {
                 displayLyric = LyricTextWindowCalculator.lrcWindow(
-                    fullText = text,
+                    fullText = lineText,
                     startTime = currentLine.startTime,
                     endTime = currentLine.endTime,
                     position = currentPosition,
                     maxDisplayWeight = maxDisplayWeight
                 )
-                fullLyricForDisplay = text
+                fullLyricForDisplay = lineText
                 scrollState = ScrollState.SCROLLING
             } else {
                 val gapDisplay = resolveTimingGapDisplay(effectiveParsedLyricState, currentPosition, isPlaying, maxDisplayWeight)
@@ -449,14 +501,12 @@ class LyricDisplayManager(private val context: Context) {
                 }
             }
         } else if (effectiveParsedLyricState.useLrcScrolling && effectiveParsedLyricState.lines != null) {
-            val foundLine = effectiveParsedLyricState.currentLine(currentPosition)
-            if (foundLine != null) {
-                val preferredLineText = resolvePreferredLineText(foundLine.text, lyricInfo, foundLine)
-                fullLyricForDisplay = preferredLineText
+            if (currentLine != null && lineText != null) {
+                fullLyricForDisplay = lineText
                 displayLyric = LyricTextWindowCalculator.lrcWindow(
-                    fullText = preferredLineText,
-                    startTime = foundLine.startTime,
-                    endTime = foundLine.endTime,
+                    fullText = lineText,
+                    startTime = currentLine.startTime,
+                    endTime = currentLine.endTime,
                     position = currentPosition,
                     maxDisplayWeight = maxDisplayWeight
                 )
@@ -492,15 +542,14 @@ class LyricDisplayManager(private val context: Context) {
             if (policy != null) {
                 val result = calibratedWindow.resolve(
                     text = fullLyricForDisplay, policy = policy,
-                    leftLimit = if (displayConfig.isSuperIslandFullLyricMode) {
-                        displayConfig.fullLyricLeftTextWeight(repo.liveAlbumArt.value != null)
-                    } else null,
+                    leftLimit = leftColumnWeight,
                     disabled = displayConfig.disableScrolling,
-                    line = effectiveParsedLyricState.currentLine(currentPosition),
+                    line = currentLine,
                     syllablesEnabled = effectiveParsedLyricState.useSyllableScrolling,
                     centered = displayConfig.lyricVisualCenterEnabled,
-                    position = currentPosition, now = android.os.SystemClock.elapsedRealtime(),
-                    shiftDelay = adaptiveDelay, initialPause = initialPauseDuration, finalPause = finalPauseDuration
+                    position = currentPosition, now = now,
+                    shiftDelay = adaptiveDelay, initialPause = initialPauseDuration, finalPause = finalPauseDuration,
+                    sidecarTiming = sidecarTiming,
                 )
                 displayLyric = result.text
                 isStatic = result.done
@@ -560,7 +609,7 @@ class LyricDisplayManager(private val context: Context) {
     // ── Tick input hashing ──────────────────────────────────────────────────
     private fun hashTickInputs(
         currentLyric: String,
-        position: Long,
+        positionKey: Long,
         isPlaying: Boolean,
         albumColor: Int,
         metaTitle: String,
@@ -568,10 +617,8 @@ class LyricDisplayManager(private val context: Context) {
         isInstrumental: Boolean,
         parsedStateHash: Int
     ): Int {
-        // Round position to ~100ms — sub-100ms changes rarely affect display
-        val posBucket = position / 100
         var hash = currentLyric.hashCode()
-        hash = 31 * hash + posBucket.hashCode()
+        hash = 31 * hash + positionKey.hashCode()
         hash = 31 * hash + isPlaying.hashCode()
         hash = 31 * hash + albumColor
         hash = 31 * hash + metaTitle.hashCode()
@@ -744,7 +791,7 @@ class LyricDisplayManager(private val context: Context) {
         }
 
         return when {
-            parsedLyricState.useSyllableScrolling -> 120L
+            visibleSidecar.timing != null || parsedLyricState.useSyllableScrolling -> 120L
             parsedLyricState.useLrcScrolling -> 350L
             LyricRepository.getInstance().liveCurrentLine.value != null -> 350L
             else -> adaptiveDelay
