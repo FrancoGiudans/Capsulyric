@@ -1,6 +1,7 @@
 package com.example.islandlyrics.lyrics.timing
 
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SharedTranslation
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SyllableInfo
 import com.example.islandlyrics.lyrics.online.parser.OnlineLyricParser
 import com.example.islandlyrics.ui.overlay.model.WordProgressCalculator
@@ -9,6 +10,7 @@ import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,6 +21,33 @@ class SidecarTimingMapperTest {
         translation = "Wind",
         roma = "wǎnfēng",
     )
+
+    @Test
+    fun sharedTranslationUsesOneTimelineAndHoldsThroughTheGapBetweenLines() {
+        val text = "wait for the morning light"
+        val group = SharedTranslation(text, listOf(100, 1_700), 2_800)
+        val first = source.copy(translation = text, sharedTranslation = group)
+        val second = LyricLine(
+            1_700, 2_800, "继续",
+            listOf(SyllableInfo(1_700, 2_250, "继"), SyllableInfo(2_300, 2_800, "续")),
+            translation = text, sharedTranslation = group,
+        )
+        val analysis = analysis("晚" to "wǎn", "风" to "fēng")
+        val index = SidecarTimingIndex.prepare(listOf(first, second), analysis, true, true) {}
+        val timing = requireNotNull(index.forSharedTranslation(group))
+        assertSame(timing, index.forLine(first)?.translation)
+        assertSame(timing, index.forLine(second)?.translation)
+        assertNotNull(index.forLine(first)?.romanization)
+        assertEquals(2_800.0, timing.endMs, 0.0)
+        assertEquals(WordProgressCalculator.compute(timing, 1_100), WordProgressCalculator.compute(timing, 1_699))
+        assertTrue(WordProgressCalculator.compute(timing, 1_700).lineProgress > 0f)
+        assertTrue(WordProgressCalculator.compute(timing, 2_800).lineProgress == 1f)
+
+        val partial = SidecarTimingIndex.prepare(listOf(first, second.copy(syllables = null)), analysis, true, true) {}
+        assertNull(partial.forSharedTranslation(group))
+        assertNull(partial.forLine(first)?.translation)
+        assertNotNull(partial.forLine(first)?.romanization)
+    }
 
     @Test
     fun enablesOnlyLinesWithDistinctValidOriginalWordTimes() {

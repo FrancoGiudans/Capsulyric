@@ -14,16 +14,29 @@ class CalibratedLyricWindowResolverTest {
     private fun resolve(resolver: CalibratedLyricWindowResolver, now: Long, text: String = this.text,
         line: OnlineLyricFetcher.LyricLine? = null, position: Long = 0L, disabled: Boolean = false,
         syllables: Boolean = false, left: Int? = null, centered: Boolean = true,
-        sidecarTiming: TimedSidecarText? = null) = resolver.resolve(
+        sidecarTiming: TimedSidecarText? = null,
+        shared: OnlineLyricFetcher.SharedTranslation? = null) = resolver.resolve(
         text = text, policy = policy, leftLimit = left, disabled = disabled, line = line,
         syllablesEnabled = syllables, centered = centered, position = position, now = now,
-        shiftDelay = 100L, initialPause = 400L, finalPause = 300L, sidecarTiming = sidecarTiming,
+        shiftDelay = 100L, initialPause = 400L, finalPause = 300L, sidecarTiming = sidecarTiming, sharedTranslation = shared,
     )
 
     @Test fun disabledScrollingKeepsPrefixAndDoesNotAnimate() {
         val r = resolve(CalibratedLyricWindowResolver(), 0, disabled = true)
         assertEquals("一二三", r.text)
         assertTrue(r.done)
+    }
+
+    @Test fun calibratedFallbackUsesSharedBoundsEvenWhenTheOriginalLineChanges() {
+        val shared = OnlineLyricFetcher.SharedTranslation(text, listOf(1_000L, 3_300L), 5_000)
+        val first = OnlineLyricFetcher.LyricLine(1_000, 3_000, "原文第一行")
+        val second = OnlineLyricFetcher.LyricLine(3_300, 5_000, "原文第二行")
+        val resolver = CalibratedLyricWindowResolver()
+        val position = 3_300L
+        val withoutPrimary = resolve(resolver, position, position = position, shared = shared).text
+        assertEquals(withoutPrimary, resolve(resolver, position, line = first, position = position, shared = shared).text)
+        assertEquals(withoutPrimary, resolve(resolver, position, line = second, position = position, shared = shared).text)
+        assertNotEquals(withoutPrimary, resolve(resolver, position, line = second, position = position).text)
     }
 
     @Test fun adaptiveScrollKeepsInitialPauseReachesTailAndResetsForNextLine() {

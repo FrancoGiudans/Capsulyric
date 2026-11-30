@@ -192,6 +192,8 @@ class OnlineLyricCacheStore(context: Context) {
         val isrc: String? = null,
         val translationLyrics: String? = null,
         val romanLyrics: String? = null,
+        val translationReference: OnlineLyricFetcher.TranslationReference? = null,
+        val translationUsesOwnTimeline: Boolean = false,
         val hasTranslation: Boolean = false,
         val hasRomanization: Boolean = false,
         val parsedLines: List<OnlineLyricFetcher.LyricLine> = emptyList(),
@@ -454,6 +456,7 @@ class OnlineLyricCacheStore(context: Context) {
                     json.remove("lyrics")
                     json.remove("translationLyrics")
                     json.remove("romanLyrics")
+                    json.remove("translationReference")
                     rememberIdentity(id, json.toEntry().importIdentity())
                     onProgress(LyricifyImportProgress(LyricifyImportStage.READING_CACHE, ++read, index.size))
                 }
@@ -660,6 +663,7 @@ class OnlineLyricCacheStore(context: Context) {
         matchedTitle = result.matchedTitle, matchedArtist = result.matchedArtist, matchedAlbum = result.matchedAlbum,
         matchedDurationMs = result.matchedDurationMs, providerTrackId = result.providerTrackId, isrc = result.isrc,
         translationLyrics = result.translationLyrics, romanLyrics = result.romanLyrics,
+        translationReference = result.translationReference, translationUsesOwnTimeline = result.translationUsesOwnTimeline,
         hasTranslation = !result.translationLyrics.isNullOrBlank(), hasRomanization = !result.romanLyrics.isNullOrBlank(),
         parsedLines = result.parsedLines.orEmpty(), cachedAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()
     )
@@ -669,7 +673,8 @@ class OnlineLyricCacheStore(context: Context) {
         provider = OnlineLyricProvider.fromId(providerId) ?: OnlineLyricProvider.LrcApi,
         matchedTitle = matchedTitle, matchedArtist = matchedArtist, matchedAlbum = matchedAlbum,
         matchedDurationMs = matchedDurationMs, providerTrackId = providerTrackId, isrc = isrc,
-        translationLyrics = translationLyrics, romanLyrics = romanLyrics
+        translationLyrics = translationLyrics, romanLyrics = romanLyrics,
+        translationReference = translationReference, translationUsesOwnTimeline = translationUsesOwnTimeline,
     )
 
     fun saveLyricResult(
@@ -709,6 +714,8 @@ class OnlineLyricCacheStore(context: Context) {
             isrc = result.isrc,
             translationLyrics = result.translationLyrics,
             romanLyrics = result.romanLyrics,
+            translationReference = result.translationReference,
+            translationUsesOwnTimeline = result.translationUsesOwnTimeline,
             hasTranslation = !result.translationLyrics.isNullOrBlank(),
             hasRomanization = !result.romanLyrics.isNullOrBlank(),
             parsedLines = result.parsedLines.orEmpty(),
@@ -975,6 +982,8 @@ class OnlineLyricCacheStore(context: Context) {
                     isrc = null,
                     translationLyrics = null,
                     romanLyrics = null,
+                    translationReference = null,
+                    translationUsesOwnTimeline = false,
                     hasTranslation = false,
                     hasRomanization = false,
                     parsedLines = emptyList(),
@@ -1425,6 +1434,19 @@ class OnlineLyricCacheStore(context: Context) {
         put("isrc", isrc)
         put("translationLyrics", translationLyrics)
         put("romanLyrics", romanLyrics)
+        if (translationUsesOwnTimeline) put("translationUsesOwnTimeline", true)
+        translationReference?.let { reference ->
+            put("translationReference", JSONObject().apply {
+                put("providerId", reference.providerId)
+                put("lines", JSONArray(reference.lines.map { line ->
+                    JSONObject().apply {
+                        put("startTime", line.startTime)
+                        put("endTime", line.endTime)
+                        put("text", line.text)
+                    }
+                }))
+            })
+        }
         put("hasTranslation", hasTranslation)
         put("hasRomanization", hasRomanization)
         put("cachedAt", cachedAt)
@@ -1489,6 +1511,18 @@ class OnlineLyricCacheStore(context: Context) {
 
         val translationLyrics = optNullableString("translationLyrics")
         val romanLyrics = optNullableString("romanLyrics")
+        val translationReference = optJSONObject("translationReference")?.takeIf { !translationLyrics.isNullOrBlank() }?.let { reference ->
+            val providerId = reference.optString("providerId").takeIf(String::isNotBlank) ?: return@let null
+            val lines = reference.optJSONArray("lines") ?: return@let null
+            OnlineLyricFetcher.TranslationReference(providerId, buildList {
+                for (index in 0 until lines.length()) {
+                    val line = lines.optJSONObject(index) ?: continue
+                    val start = line.optNullableLong("startTime") ?: continue
+                    val end = line.optNullableLong("endTime") ?: continue
+                    add(OnlineLyricFetcher.TranslationReferenceLine(start, end, line.optString("text")))
+                }
+            })
+        }
         val lyrics = optNullableString("lyrics")
         val restoredLines = restoreCachedEnhancedLrcLines(lyrics, parsedLines)
 
@@ -1519,6 +1553,8 @@ class OnlineLyricCacheStore(context: Context) {
             isrc = optNullableString("isrc"),
             translationLyrics = translationLyrics,
             romanLyrics = romanLyrics,
+            translationReference = translationReference,
+            translationUsesOwnTimeline = optBoolean("translationUsesOwnTimeline", false),
             hasTranslation = optBoolean("hasTranslation", !translationLyrics.isNullOrBlank()),
             hasRomanization = optBoolean("hasRomanization", !romanLyrics.isNullOrBlank()),
             parsedLines = restoredLines,

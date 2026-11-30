@@ -62,10 +62,13 @@ import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.ui.miuix.theme.isMiuixEnabled
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SharedTranslation
 import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
 import com.example.islandlyrics.lyrics.timing.SidecarTimingIndex
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.overlay.model.LyricPresentation
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
+import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
 import com.example.islandlyrics.ui.overlay.model.VisibleSidecarTiming
 import java.util.function.Consumer
 
@@ -201,6 +204,8 @@ class FloatingLyricsRenderer(
     private val wordPlayback = FloatingWordPlayback()
     private val visibleSidecar =
         VisibleSidecarTiming<Pair<LyricPresentation.DisplayLine, List<SecondaryTextMode>>, LineSidecarTimings>()
+    private val visibleSharedTranslation =
+        VisibleSidecarTiming<Pair<SharedTranslation, List<SecondaryTextMode>>, TimedSidecarText>()
     private var completedWordLine: LyricPresentation.DisplayLine? = null
     private var parsedLyrics: LyricRepository.ParsedLyricsInfo? = null
     private var timeline: FloatingLyricsTimeline? = null
@@ -218,8 +223,7 @@ class FloatingLyricsRenderer(
                 stopWordAnimation()
                 return
             }
-            val progress = renderWordFrame()
-            if (progress == null || progress.isFullySung()) {
+            if (!renderWordFrame()) {
                 stopWordAnimation()
             } else {
                 wordAnimationHandler.postDelayed(this, wordAnimationIntervalMs())
@@ -318,6 +322,7 @@ class FloatingLyricsRenderer(
             lastAppliedSnapshot = null
             completedWordLine = null
             visibleSidecar.reset()
+            visibleSharedTranslation.reset()
             wordPlayback.acceptPosition(null, now)
             stopWordAnimation()
         }
@@ -330,7 +335,10 @@ class FloatingLyricsRenderer(
     }
 
     fun onParsedLyricsChanged(parsed: LyricRepository.ParsedLyricsInfo?) {
-        if (parsed?.lines.isNullOrEmpty()) visibleSidecar.reset()
+        if (parsed?.lines.isNullOrEmpty()) {
+            visibleSidecar.reset()
+            visibleSharedTranslation.reset()
+        }
         parsedLyrics = parsed
         timeline = FloatingLyricsTimeline.from(parsed)
         requestLineUpdate()
@@ -490,6 +498,7 @@ class FloatingLyricsRenderer(
 
     private fun detachWindow() {
         visibleSidecar.reset()
+        visibleSharedTranslation.reset()
         stopWordAnimation()
         mainHandler.removeCallbacks(changeLine)
         dismissSettingsPopup()
@@ -1428,9 +1437,15 @@ class FloatingLyricsRenderer(
         val sidecarSelection = presentation.currentLine?.takeIf {
             displayConfig.wordHighlight && displayConfig.showSecondLine
         }?.let { it to displayConfig.secondaryTextModes }
-        val sidecarTimings = visibleSidecar.select(sidecarSelection) { (line, _) ->
+        val lineTimings = visibleSidecar.select(sidecarSelection) { (line, _) ->
             parsedLyrics?.sidecarTimings?.forDisplayLine(line)
         }
+        val shared = presentation.sharedTranslationFor(displayConfig)
+        val sharedTiming = visibleSharedTranslation.select(shared?.let { it to displayConfig.secondaryTextModes }) { (group, _) ->
+            parsedLyrics?.sidecarTimings?.forSharedTranslation(group)
+        }
+        val sidecarTimings = if (shared == null) lineTimings
+            else LineSidecarTimings(sharedTiming, lineTimings?.romanization)
         val snapshot = ViewSnapshot(
             lyric = lyric,
             title = state.title,
@@ -1509,8 +1524,7 @@ class FloatingLyricsRenderer(
             return
         }
         if (wordAnimationActive) return
-        val progress = renderWordFrame() ?: return
-        if (!progress.isFullySung()) {
+        if (renderWordFrame()) {
             wordAnimationActive = true
             wordAnimationHandler.postDelayed(wordAnimationRunnable, wordAnimationIntervalMs())
         }
@@ -1528,13 +1542,14 @@ class FloatingLyricsRenderer(
     private fun wordAnimationIntervalMs(): Long =
         if (LabFeatureManager.isFloatingWordHighFpsEnabled(prefs())) 16L else 33L
 
-    private fun renderWordFrame(): LyricPresentation.WordProgress? {
+    private fun renderWordFrame(): Boolean {
         val line = boundState?.lyricPresentation?.currentLine
         val position = resolveWordPosition(line)
         val progress = position?.let { line?.wordProgressAt(it) }
         minimalContentView?.renderWordProgress(progress, position)
         expandedContentView?.renderWordProgress(progress, position)
-        return progress
+        val sharedEnd = visibleSharedTranslation.timing?.endMs
+        return progress?.isFullySung() == false || (position != null && sharedEnd != null && position < sharedEnd)
     }
 
     private fun resolveWordPosition(line: LyricPresentation.DisplayLine?): Long? {
@@ -1543,6 +1558,7 @@ class FloatingLyricsRenderer(
         val now = SystemClock.elapsedRealtime()
         clock?.let { return it.positionAt(now) }
         val position = wordPlayback.positionAt(now) ?: return null
+        if (visibleSharedTranslation.timing != null) return position
         val end = syllables.maxOf { it.endTime }
         if (position >= end) completedWordLine = line
         return if (completedWordLine == line) end else position
@@ -1679,4 +1695,14 @@ private fun dpToPx(dp: Int): Int =
 }
 
 internal fun SidecarTimingIndex.forDisplayLine(line: LyricPresentation.DisplayLine?): LineSidecarTimings? =
-    line?.let { forLine(it.text, it.startTime, it.endTime, it.syllables, it.translation, it.romanization) }
+    line?.let { forLine(it.text, it.startTime, it.endTime, it.syllables, it.translation, it.romanization, it.sharedTranslation) }
+
+internal fun LyricPresentation.sharedTranslationFor(display: FloatingLyricsDisplayConfig): SharedTranslation? {
+    if (!display.wordHighlight || !display.showSecondLine) return null
+    val line = currentLine ?: return null
+    val shared = line.sharedTranslation ?: return null
+    val selected = SecondaryTextResolver.resolveWithMode(
+        display.secondaryTextModes, line.translation, line.romanization, nextLine?.text,
+    )
+    return shared.takeIf { selected?.mode == SecondaryTextMode.TRANSLATION && selected.text == it.text }
+}

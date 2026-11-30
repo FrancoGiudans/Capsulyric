@@ -1,6 +1,7 @@
 package com.example.islandlyrics.ui.overlay.display
 
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
+import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.lyrics.timing.TimedTextRange
 import com.example.islandlyrics.lyrics.timing.TimingSlice
@@ -16,6 +17,33 @@ import java.text.BreakIterator
 import java.util.Locale
 
 class LyricTextWindowCalculatorTest {
+    @Test
+    fun sharedTranslationKeepsTheSameSelectionAcrossMemberRowsAndTheirGap() {
+        val text = "一二三四五六七八九十"
+        val shared = OnlineLyricFetcher.SharedTranslation(text, listOf(1_000L, 3_300L), 5_000)
+        val rows = listOf(
+            OnlineLyricFetcher.LyricLine(1_000, 3_000, "第一行", translation = text, sharedTranslation = shared),
+            OnlineLyricFetcher.LyricLine(3_300, 5_000, "第二行", translation = text, sharedTranslation = shared),
+        )
+        val state = ParsedLyricDisplayState.from(LyricRepository.ParsedLyricsInfo(
+            rows, hasSyllable = false, timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE,
+        ))
+        val ready = TimedSidecarText(text, listOf(
+            TimedTextRange(0, text.length, listOf(TimingSlice(1_100.0, 5_000.0))),
+        ), IntArray(text.length + 1) { it })
+        val visible = VisibleSidecarTiming<OnlineLyricFetcher.SharedTranslation, TimedSidecarText>()
+        fun groupAt(position: Long) = state.currentLine(position)?.sharedTranslation ?: state.sharedTranslationInGap(position)
+        assertNull(visible.select(groupAt(2_800)) { null })
+        assertNull(state.currentLine(3_100))
+        assertSame(shared, groupAt(3_100))
+        assertNull(visible.select(groupAt(3_100)) { ready })
+        assertNull(visible.select(groupAt(3_300)) { ready })
+        val continued = LyricTextWindowCalculator.lrcWindow(text, shared.startTime, shared.endTime, 3_300, 6)
+        assertTrue(continued != LyricTextWindowCalculator.lrcWindow(text, 3_300, 5_000, 3_300, 6))
+        assertNull(visible.select(groupAt(5_000)) { ready })
+        assertSame(ready, visible.select(groupAt(3_300)) { ready })
+    }
+
     @Test
     fun timingReadyMidLineIsUsedOnlyAfterTheLineOrDisplayChoiceChanges() {
         val text = "Alpha bravo charlie delta echo foxtrot"

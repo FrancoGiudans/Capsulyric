@@ -44,7 +44,10 @@ internal fun rememberHighlightedLyricPreview(
     val line = wordLine?.takeIf {
         !it.syllables.isNullOrEmpty() && preview.primary == it.text
     }
-    val secondary = remember(line, preview.secondary) {
+    val shared = line?.sharedTranslation?.takeIf {
+        preview.secondary?.mode == SecondaryTextMode.TRANSLATION && preview.secondary.text == it.text
+    }
+    val secondary = remember(shared ?: line, preview.secondary) {
         line?.let { preview.secondary?.let { text -> sidecarTimings?.forSecondary(text.mode, text.text) } }
     }
     val clock = if (line != null) {
@@ -56,11 +59,13 @@ internal fun rememberHighlightedLyricPreview(
     }
     val positionMs = if (line != null && clock != null) {
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-        val endTime = remember(line) { line.syllables.orEmpty().maxOf { it.endTime } }
+        val endTime = remember(line, secondary) {
+            maxOf(line.syllables.orEmpty().maxOf { it.endTime }, kotlin.math.ceil(secondary?.endMs ?: 0.0).toLong())
+        }
         var position by remember(line, clock) {
             mutableLongStateOf(clock.positionAt(SystemClock.elapsedRealtime()))
         }
-        LaunchedEffect(line, clock, lifecycle) {
+        LaunchedEffect(line, clock, lifecycle, endTime) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 do {
                     position = clock.positionAt(SystemClock.elapsedRealtime())

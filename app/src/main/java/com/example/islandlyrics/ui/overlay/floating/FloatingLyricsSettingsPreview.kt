@@ -145,7 +145,7 @@ private fun rememberLiveFloatingLyricsFrame(display: FloatingLyricsDisplayConfig
     val wordHighlight = display.wordHighlight
     val samplePosition = progress?.position.takeIf { clock == null }
     val frameIntervalMs = if (highFps) 16L else 33L
-    val position by key(timeline, clock, samplePosition, frameIntervalMs, wordHighlight, liveLine.takeIf { timeline == null }) {
+    val position by key(timeline, clock, samplePosition, frameIntervalMs, display, liveLine.takeIf { timeline == null }) {
         produceState(clock?.positionAt(SystemClock.elapsedRealtime()) ?: samplePosition) {
             if (clock == null || clock.speed <= 0f || clock.updatedAtMs <= 0L) return@produceState
             while (true) {
@@ -154,9 +154,12 @@ private fun rememberLiveFloatingLyricsFrame(display: FloatingLyricsDisplayConfig
                 value = currentPosition
                 val frame = timeline?.presentationAt(currentPosition) ?: liveLine
                 val untilNext = frame.nextLine?.let { clock.delayUntil(it.startTime, now) }
-                val wordEnd = frame.currentLine?.syllables?.maxOfOrNull { it.endTime }
+                val wordEnd = maxOf(
+                    frame.currentLine?.syllables?.maxOfOrNull { it.endTime } ?: 0L,
+                    frame.sharedTranslationFor(display)?.endTime ?: 0L,
+                )
                 val nextUpdate = when {
-                    wordHighlight && wordEnd != null && currentPosition < wordEnd ->
+                    wordHighlight && currentPosition < wordEnd ->
                         minOf(untilNext ?: frameIntervalMs, frameIntervalMs)
                     else -> untilNext ?: break
                 }
@@ -166,9 +169,14 @@ private fun rememberLiveFloatingLyricsFrame(display: FloatingLyricsDisplayConfig
     }
     val presentation = timeline?.presentationAt(position) ?: liveLine
     val wordProgress = if (wordHighlight) position?.let { presentation.currentLine?.wordProgressAt(it) } else null
-    val sidecarTimings = remember(presentation.currentLine, session.track, wordHighlight, display.showSecondLine, display.secondaryTextModes) {
+    val lineTimings = remember(presentation.currentLine, session.track, wordHighlight, display.showSecondLine, display.secondaryTextModes) {
         if (wordHighlight && display.showSecondLine) parsed?.sidecarTimings?.forDisplayLine(presentation.currentLine) else null
     }
+    val shared = presentation.sharedTranslationFor(display)
+    val sharedTiming = remember(shared, session.track, display.secondaryTextModes) {
+        shared?.let { parsed?.sidecarTimings?.forSharedTranslation(it) }
+    }
+    val sidecarTimings = if (shared == null) lineTimings else LineSidecarTimings(sharedTiming, lineTimings?.romanization)
     val state = UIState(
         title = metadata?.title.orEmpty(),
         artist = metadata?.artist.orEmpty(),

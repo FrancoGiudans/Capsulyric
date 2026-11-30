@@ -6,8 +6,12 @@ import com.example.islandlyrics.lyrics.importer.LyricifyDatabaseImporter
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricResult
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SyllableInfo
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.TranslationReference
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.TranslationReferenceLine
+import com.example.islandlyrics.lyrics.online.parser.OnlineLyricPresentationProcessor
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.ui.overlay.display.ParsedLyricDisplayState
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,6 +31,37 @@ class OnlineLyricCacheRecoveryTest {
 
     private val body = "<00:01.000>Hello<00:02.000>"
     private val lyrics = "[00:01.000]$body"
+
+    @Test
+    fun cacheReloadRestoresTheDonorAndRebuildsTheSharedTranslation() {
+        val dir = temporaryFolder.newFolder()
+        val media = LyricRepository.MediaInfo("Title", "Artist", "test.music", 200_000)
+        val original = listOf(LyricLine(1_000, 3_000, "走れ"), LyricLine(3_200, 5_000, "声を上げて"))
+        val reference = TranslationReference("netease", listOf(TranslationReferenceLine(1_000, 5_000, "走れ、声を上げて")))
+        val incoming = cachedResult().copy(
+            lyrics = "[00:01.000]走れ\n[00:03.200]声を上げて", parsedLines = original, hasSyllable = false,
+            translationLyrics = "[00:01.000]跑吧，让声音响起", romanLyrics = null,
+            translationReference = reference, translationUsesOwnTimeline = false,
+        )
+        val rule = ParserRule(media.packageName, receiveOnlineTranslation = true)
+        cacheStore(dir).saveLyricResult(media, media.title, media.artist, incoming)
+
+        val restored = requireNotNull(cacheStore(dir).getCachedLyric(media, media.title, media.artist)).result
+        assertEquals(reference, restored.translationReference)
+        assertFalse(restored.translationUsesOwnTimeline)
+        assertEquals(original, restored.parsedLines)
+        val lines = OnlineLyricPresentationProcessor.prepare(restored, rule, filterInfoLines = false).lines
+        assertEquals(listOf("跑吧，让声音响起", "跑吧，让声音响起"), lines.map { it.translation })
+        assertSame(lines.first().sharedTranslation, lines.last().sharedTranslation)
+        assertEquals(listOf(1_000L, 3_200L), lines.first().sharedTranslation?.memberStarts)
+
+        val file = entryFile(dir, cacheStore(dir).getLyricCacheSummaries().single().id)
+        file.writeText(JSONObject(file.readText()).apply { remove("translationReference") }.toString())
+        val legacy = requireNotNull(cacheStore(dir).getCachedLyric(media, media.title, media.artist)).result
+        assertNull(legacy.translationReference)
+        assertFalse(legacy.translationUsesOwnTimeline)
+        assertEquals(original, legacy.parsedLines)
+    }
 
     @Test
     fun legacyInlineTagsBecomeTextAndWordTiming() {

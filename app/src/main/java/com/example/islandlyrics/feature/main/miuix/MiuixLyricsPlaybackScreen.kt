@@ -1130,6 +1130,18 @@ private fun LyricsPlaybackList(
     val textMeasurer = rememberTextMeasurer()
     val interludeHeight = textMeasurer.measure("•••", style = mainStyle, maxLines = 1).size.height
     val interludes = remember(lines) { lines.playbackInterludes() }
+    val sharedTranslations = remember(lines) { lines.mapNotNull { it.sharedTranslation }.distinct() }
+    val activeSharedTranslation by remember(position, sharedTranslations, showTranslation) {
+        derivedStateOf {
+            val now = position.value
+            if (!showTranslation || now == null) null else sharedTranslations.firstOrNull {
+                now >= it.startTime && now < it.endTime
+            }
+        }
+    }
+    val sharedTiming = remember(activeSharedTranslation) {
+        activeSharedTranslation?.let(sidecarTimings::forSharedTranslation)
+    }
     val target by remember(lines, position) {
         derivedStateOf {
             val playbackMs = position.value
@@ -1382,8 +1394,9 @@ private fun LyricsPlaybackList(
         items(count = lines.size, key = { it }) { index ->
             val line = lines[index]
             val isRightAligned = duetAlignment && line.alignment == LyricAlignment.RIGHT
+            val shared = line.sharedTranslation?.takeIf { showTranslation }
             val secondary = remember(line, showTranslation, showRomanization) {
-                playbackSecondaryText(line.roma, line.translation, showRomanization, showTranslation)
+                playbackSecondaryText(line.roma, line.translation, showRomanization, showTranslation && shared == null)
             }
             val timing = remember(sidecarTimings, line) { sidecarTimings.forLine(line) }
             Column {
@@ -1418,6 +1431,27 @@ private fun LyricsPlaybackList(
                     onSeek = onSeek,
                     onSelect = { onSelect(index) },
                 )
+                if (shared?.lastMemberStart == line.startTime) {
+                    val active = shared == activeSharedTranslation
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(bottom = LyricVerticalPadding)
+                            .graphicsLayer {
+                                val depth = playbackLyricDepth(frame.value.distance(index), landscape)
+                                alpha = playbackLyricSecondaryAlpha(depth.secondaryAlpha, if (active) 1f else 0f, following)
+                            },
+                        contentAlignment = if (isRightAligned) Alignment.TopEnd else Alignment.TopStart,
+                    ) {
+                        PlaybackSidecarText(
+                            text = shared.text,
+                            timing = sharedTiming.takeIf { active },
+                            current = active,
+                            position = position,
+                            style = if (isRightAligned) secondaryStyle.copy(textAlign = TextAlign.End) else secondaryStyle,
+                            color = color,
+                        )
+                    }
+                }
                 if (interludes.containsKey(index + 1)) {
                     val nextRightAligned = duetAlignment &&
                         lines.getOrNull(index + 1)?.alignment == LyricAlignment.RIGHT
