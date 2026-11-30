@@ -1,11 +1,31 @@
 package com.example.islandlyrics.ui.overlay.floating
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FloatingLyricsVisibilityTest {
     private val song = FloatingLyricsTrack("player", "one", "", "First song", "Artist")
+
+    @Test
+    fun activeMediaClockInterpolatesBetweenProgressPublicationsEvenWithLyricsWindowHidden() {
+        val playing = FloatingLyricsSession().withPlayback(FloatingLyricsPlayback.PLAYING, song, "session")
+            .copy(clock = FloatingLyricsClock(1_000, 10_000, 1f))
+            .hide(FloatingLyricsRecovery.OFF)
+        val clock = requireNotNull(playing.clockFor(song, "session"))
+
+        assertEquals(listOf(1_000L, 1_120L, 1_240L, 1_360L), (10_000L..10_360L step 120L).map(clock::positionAt))
+        assertNull(playing.clockFor(song, "previous session"))
+        assertNull(playing.clockFor(song.copy(mediaId = "other track"), "session"))
+
+        val paused = playing.withPlayback(FloatingLyricsPlayback.PAUSED, song, "session")
+            .copy(clock = FloatingLyricsClock(1_400, 10_400, 0f))
+        assertEquals(1_400L, requireNotNull(paused.clockFor(song, "session")).positionAt(10_800))
+        val seek = playing.copy(clock = FloatingLyricsClock(600, 10_800, 2f))
+        assertEquals(840L, requireNotNull(seek.clockFor(song, "session")).positionAt(10_920))
+    }
 
     @Test
     fun closeForCurrentTrackSurvivesResumeAndIncompleteMetadata() {

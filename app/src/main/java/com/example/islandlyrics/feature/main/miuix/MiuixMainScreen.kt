@@ -34,6 +34,7 @@ import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
@@ -100,6 +101,7 @@ import androidx.palette.graphics.Palette
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -172,6 +174,9 @@ internal fun MiuixMainScreen(
     val repoCurrentLine by repo.liveCurrentLine.observeAsState()
     val repoLyricResolveState by repo.liveLyricResolveState.observeAsState(LyricRepository.LyricResolveState.PENDING)
     val previewWordLine = HomeLyricPreviewDisplay.wordLine(repoCurrentLine, repoParsedLyrics, repoLyric)
+    val previewSidecarTimings = remember(repoParsedLyrics, previewWordLine) {
+        repoParsedLyrics?.sidecarTimings?.forLine(previewWordLine)
+    }
     val repoNextLine = remember(repoParsedLyrics, repoCurrentLine) {
         val lines = repoParsedLyrics?.lines
         if (lines.isNullOrEmpty() || repoCurrentLine == null) {
@@ -516,6 +521,7 @@ internal fun MiuixMainScreen(
                                     primaryMetadata = repoMetadata,
                                     primaryLyricPreview = primaryLyricPreview,
                                     primaryWordLine = previewWordLine,
+                                    primarySidecarTimings = previewSidecarTimings,
                                     primaryLyricSource = primaryLyricSourceText,
                                     primaryIsInstrumental = isCurrentTrackInstrumental,
                                     primaryHasTimeline = repoParsedLyrics?.lines?.isNotEmpty() == true,
@@ -573,6 +579,7 @@ internal fun MiuixMainScreen(
                                 primaryMetadata = repoMetadata,
                                 primaryLyricPreview = primaryLyricPreview,
                                 primaryWordLine = previewWordLine,
+                                primarySidecarTimings = previewSidecarTimings,
                                 primaryLyricSource = primaryLyricSourceText,
                                 primaryIsInstrumental = isCurrentTrackInstrumental,
                                 primaryHasTimeline = repoParsedLyrics?.lines?.isNotEmpty() == true,
@@ -612,6 +619,7 @@ private fun MiuixSessionPagerSection(
     primaryMetadata: LyricRepository.MediaInfo?,
     primaryLyricPreview: HomeLyricPreviewDisplay.Preview?,
     primaryWordLine: LyricLine?,
+    primarySidecarTimings: LineSidecarTimings?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
     primaryHasTimeline: Boolean,
@@ -639,6 +647,7 @@ private fun MiuixSessionPagerSection(
                 primaryMetadata = if (isPrimary) primaryMetadata else null,
                 primaryLyric = if (isPrimary) primaryLyricPreview else null,
                 primaryWordLine = primaryWordLine.takeIf { isPrimary },
+                primarySidecarTimings = primarySidecarTimings.takeIf { isPrimary },
                 primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                 primaryIsInstrumental = isPrimary && primaryIsInstrumental,
                 primaryHasTimeline = isPrimary && primaryHasTimeline,
@@ -1038,6 +1047,7 @@ private fun MiuixMediaSessionCard(
     primaryMetadata: LyricRepository.MediaInfo?,
     primaryLyric: HomeLyricPreviewDisplay.Preview?,
     primaryWordLine: LyricLine?,
+    primarySidecarTimings: LineSidecarTimings?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
     primaryHasTimeline: Boolean,
@@ -1289,6 +1299,7 @@ private fun MiuixMediaSessionCard(
                 MiuixHomeLyricText(
                     preview = lyric,
                     wordLine = primaryWordLine,
+                    sidecarTimings = primarySidecarTimings,
                     color = animatedAccent,
                     playbackState = localPlaybackState,
                     fallbackPositionMs = primaryProgress?.position,
@@ -1445,16 +1456,30 @@ private fun MiuixMediaSessionCard(
 private fun MiuixHomeLyricText(
     preview: HomeLyricPreviewDisplay.Preview,
     wordLine: LyricLine?,
+    sidecarTimings: LineSidecarTimings?,
     color: Color,
     playbackState: PlaybackState?,
     fallbackPositionMs: Long?,
 ) {
+    val highlighted = rememberHighlightedLyricPreview(preview, wordLine, color, playbackState, fallbackPositionMs, sidecarTimings)
+    if (preview.secondary == null) {
+        MiuixHomeLyricLine(highlighted, color, lines = 2)
+    } else {
+        Column {
+            MiuixHomeLyricLine(highlighted.subSequence(0, preview.primary.length), color, lines = 1)
+            MiuixHomeLyricLine(highlighted.subSequence(preview.primary.length + 1, highlighted.length), color, lines = 1)
+        }
+    }
+}
+
+@Composable
+private fun MiuixHomeLyricLine(text: AnnotatedString, color: Color, lines: Int) {
     Text(
-        text = rememberHighlightedLyricPreview(preview, wordLine, color, playbackState, fallbackPositionMs),
+        text = text,
         fontSize = 18.sp,
         fontWeight = FontWeight.Normal,
-        minLines = 2,
-        maxLines = 2,
+        minLines = lines,
+        maxLines = lines,
         overflow = TextOverflow.Ellipsis,
         color = color,
         lineHeight = 24.sp,
