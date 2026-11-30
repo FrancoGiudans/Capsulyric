@@ -45,6 +45,11 @@ internal data class ParsedLyricDisplayState(
         }
     }
 
+    fun sharedTranslationInGap(position: Long): OnlineLyricFetcher.SharedTranslation? =
+        lines?.firstNotNullOfOrNull { it.sharedTranslation?.takeIf { shared ->
+            position >= shared.startTime && position < shared.endTime
+        } }
+
     fun currentLineIndex(position: Long): Int {
         val currentLines = lines ?: return -1
         return if (timelineCapability == LyricRepository.TimelineCapability.ACTIVE_LINE_ONLY) {
@@ -114,5 +119,6 @@ internal fun OnlineLyricFetcher.LyricLine.toDisplayLine() = LyricPresentation.Di
     translation = translation?.takeIf(String::isNotBlank),
     startTime = startTime,
     endTime = endTime,
-    syllables = syllables
+    syllables = syllables,
+    sharedTranslation = sharedTranslation,
 )

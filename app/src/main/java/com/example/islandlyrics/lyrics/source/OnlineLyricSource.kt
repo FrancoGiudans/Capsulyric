@@ -377,8 +377,9 @@ class OnlineLyricSource(private val context: Context) {
                 {
                     // Save raw unfiltered parsed lines to cache so toggling info-line filtering
                     // or duet alignment later can reprocess losslessly without re-fetching.
-                    val rawLinesWithSidecars = OnlineLyricSidecarMerger.withSidecars(result, rule, filterInfoLines = false)
-                    val cacheResult = result.copy(parsedLines = rawLinesWithSidecars)
+                    val cacheResult = if (result.translationReference != null) result else {
+                        result.copy(parsedLines = OnlineLyricSidecarMerger.withSidecars(result, rule, filterInfoLines = false))
+                    }
                     val currentMetadata = LyricRepository.getInstance().liveMetadata.value
                     if (currentMetadata?.packageName == packageName) {
                         withContext(Dispatchers.IO) {

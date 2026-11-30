@@ -54,7 +54,8 @@ data class LyricPresentation(
         val translation: String? = null,
         val startTime: Long = 0L,
         val endTime: Long = 0L,
-        val syllables: List<OnlineLyricFetcher.SyllableInfo>? = null
+        val syllables: List<OnlineLyricFetcher.SyllableInfo>? = null,
+        val sharedTranslation: OnlineLyricFetcher.SharedTranslation? = null,
     ) {
         val hasSyllables: Boolean
             get() = !syllables.isNullOrEmpty()

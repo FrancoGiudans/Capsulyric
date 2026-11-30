@@ -115,7 +115,7 @@ class LyricDisplayManager(private val context: Context) {
     // Current parsed lyrics info
     private var parsedLyricState = ParsedLyricDisplayState()
     private var sidecarTimings = SidecarTimingIndex.EMPTY
-    private val visibleSidecar = VisibleSidecarTiming<Pair<OnlineLyricFetcher.LyricLine, String>, TimedSidecarText>()
+    private val visibleSidecar = VisibleSidecarTiming<SidecarSelection, TimedSidecarText>()
     private var playbackSession = FloatingLyricsSession()
     private var previousTrackClock: FloatingLyricsClock? = null
     private var lastStableDisplayLyric = ""
@@ -135,6 +135,12 @@ class LyricDisplayManager(private val context: Context) {
     private var cachedPresentationLineIndex: Int = -2
     private var cachedPresentationTrackKey: String = ""
     private var cachedPresentationContentKey: PresentationContentKey? = null
+
+    private data class SidecarSelection(
+        val mode: String,
+        val line: OnlineLyricFetcher.LyricLine? = null,
+        val shared: OnlineLyricFetcher.SharedTranslation? = null,
+    )
 
     /**
      * The line index alone is not enough to identify a presentation. Media
@@ -355,15 +361,29 @@ class LyricDisplayManager(private val context: Context) {
         val currentPosition = clock?.positionAt(now)?.coerceIn(0L, duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
             ?: progressInfo?.position ?: 0L
         val currentLine = effectiveParsedLyricState.currentLine(currentPosition)
-        val lineText = currentLine?.let { resolvePreferredLineText(it.text, lyricInfo, it) }
         val mode = displayConfig.lyricTextDisplayMode
-        val selection = currentLine?.takeIf {
-            !displayConfig.disableScrolling &&
-                (mode == LyricTextDisplayMode.TRANSLATION || mode == LyricTextDisplayMode.ROMANIZATION)
-        }?.let { it to mode }
-        val sidecarTiming = visibleSidecar.select(selection) { (line, selectedMode) ->
-            val timings = sidecarTimings.forLine(line)
-            val timing = if (selectedMode == LyricTextDisplayMode.TRANSLATION) timings?.translation else timings?.romanization
+        val shared = if (mode == LyricTextDisplayMode.TRANSLATION) {
+            if (currentLine == null) effectiveParsedLyricState.sharedTranslationInGap(currentPosition)
+            else currentLine.sharedTranslation
+        } else null
+        val liveLyric = lyricInfo?.takeUnless {
+            mode == LyricTextDisplayMode.TRANSLATION &&
+                effectiveParsedLyricState.timelineCapability == LyricRepository.TimelineCapability.MULTI_LINE &&
+                (repo.liveCurrentLine.value != currentLine || it.lyric != currentLine?.text)
+        }
+        val lineText = shared?.text ?: currentLine?.let { resolvePreferredLineText(it.text, liveLyric, it) }
+        val selection = when {
+            displayConfig.disableScrolling -> null
+            shared != null -> SidecarSelection(mode, shared = shared)
+            currentLine != null && (mode == LyricTextDisplayMode.TRANSLATION || mode == LyricTextDisplayMode.ROMANIZATION) ->
+                SidecarSelection(mode, line = currentLine)
+            else -> null
+        }
+        val sidecarTiming = visibleSidecar.select(selection) { selected ->
+            val timing = if (selected.shared != null) sidecarTimings.forSharedTranslation(selected.shared) else {
+                val timings = sidecarTimings.forLine(selected.line)
+                if (selected.mode == LyricTextDisplayMode.TRANSLATION) timings?.translation else timings?.romanization
+            }
             timing?.takeIf { it.text == lineText }
         }
 
@@ -433,17 +453,20 @@ class LyricDisplayManager(private val context: Context) {
             }
             scrollState = ScrollState.DONE
             isStatic = true
-        } else if (sidecarTiming != null && currentLine != null) {
-            displayLyric = LyricTextWindowCalculator.sidecarWindow(
-                timing = sidecarTiming,
-                position = currentPosition,
-                maxDisplayWeight = maxDisplayWeight,
-                leftColumnWeight = leftColumnWeight,
-                centered = displayConfig.lyricVisualCenterEnabled,
-            ) ?: LyricTextWindowCalculator.lrcWindow(
-                sidecarTiming.text, currentLine.startTime, currentLine.endTime, currentPosition, maxDisplayWeight,
+        } else if (lineText != null && (shared != null || (sidecarTiming != null && currentLine != null))) {
+            displayLyric = sidecarTiming?.let {
+                LyricTextWindowCalculator.sidecarWindow(
+                    timing = it,
+                    position = currentPosition,
+                    maxDisplayWeight = maxDisplayWeight,
+                    leftColumnWeight = leftColumnWeight,
+                    centered = displayConfig.lyricVisualCenterEnabled,
+                )
+            } ?: LyricTextWindowCalculator.lrcWindow(
+                lineText, shared?.startTime ?: checkNotNull(currentLine).startTime,
+                shared?.endTime ?: checkNotNull(currentLine).endTime, currentPosition, maxDisplayWeight,
             )
-            fullLyricForDisplay = sidecarTiming.text
+            fullLyricForDisplay = lineText
             scrollState = ScrollState.SCROLLING
         } else if (effectiveParsedLyricState.useSyllableScrolling && effectiveParsedLyricState.lines != null) {
             if (currentLine != null && lineText != null && !currentLine.syllables.isNullOrEmpty()) {
@@ -550,6 +573,7 @@ class LyricDisplayManager(private val context: Context) {
                     position = currentPosition, now = now,
                     shiftDelay = adaptiveDelay, initialPause = initialPauseDuration, finalPause = finalPauseDuration,
                     sidecarTiming = sidecarTiming,
+                    sharedTranslation = shared,
                 )
                 displayLyric = result.text
                 isStatic = result.done

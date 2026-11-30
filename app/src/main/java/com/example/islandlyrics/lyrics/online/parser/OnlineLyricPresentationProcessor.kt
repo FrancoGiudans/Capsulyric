@@ -101,9 +101,25 @@ internal object OnlineLyricPresentationProcessor {
             stripPrefixes = true
         )
         return ProcessedOnlineLyrics(
-            lines = aligned,
+            lines = validateSharedTranslations(aligned),
             writers = filtered.writers,
             removedInfoLineCount = filtered.removedCount
         )
+    }
+
+    private fun validateSharedTranslations(lines: List<OnlineLyricFetcher.LyricLine>): List<OnlineLyricFetcher.LyricLine> {
+        val groups = lines.filter { it.sharedTranslation != null }.groupBy { checkNotNull(it.sharedTranslation) }
+        if (groups.isEmpty()) return lines
+        val checked = groups.mapValues { (group, members) ->
+            val text = members.first().translation
+            if (!text.isNullOrBlank() && members.map { it.startTime } == group.memberStarts &&
+                members.all { it.translation == text }
+            ) group.copy(text = text) else null
+        }
+        return lines.map { line ->
+            val group = line.sharedTranslation ?: return@map line
+            val replacement = checked[group]
+            line.copy(translation = replacement?.text, sharedTranslation = replacement)
+        }
     }
 }

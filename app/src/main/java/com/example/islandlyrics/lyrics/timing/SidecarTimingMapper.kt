@@ -1,6 +1,7 @@
 package com.example.islandlyrics.lyrics.timing
 
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SharedTranslation
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SyllableInfo
 import java.text.Normalizer
 import java.util.Locale
@@ -61,10 +62,15 @@ internal class TimedSidecarText(
 internal data class LineSidecarTimings(val translation: TimedSidecarText?, val romanization: TimedSidecarText?)
 
 /** Timing belongs to the accepted parsed lyrics in memory, never to a cached lyric document. */
-class SidecarTimingIndex private constructor(private val entries: Map<LineKey, LineSidecarTimings>) {
+class SidecarTimingIndex private constructor(
+    private val entries: Map<LineKey, LineSidecarTimings>,
+    private val sharedTranslations: Map<SharedTranslation, TimedSidecarText> = emptyMap(),
+) {
     internal fun forLine(line: LyricLine?): LineSidecarTimings? = line?.let {
-        forLine(it.text, it.startTime, it.endTime, it.syllables, it.translation, it.roma)
+        forLine(it.text, it.startTime, it.endTime, it.syllables, it.translation, it.roma, it.sharedTranslation)
     }
+
+    internal fun forSharedTranslation(shared: SharedTranslation): TimedSidecarText? = sharedTranslations[shared]
 
     internal fun forLine(
         text: String,
@@ -73,9 +79,12 @@ class SidecarTimingIndex private constructor(private val entries: Map<LineKey, L
         syllables: List<SyllableInfo>?,
         translation: String?,
         romanization: String?,
+        shared: SharedTranslation? = null,
     ): LineSidecarTimings? {
-        if (entries.isEmpty() || syllables.isNullOrEmpty()) return null
-        return entries[key(text, startTime, endTime, syllables, translation, romanization)]
+        if (syllables.isNullOrEmpty()) return null
+        val line = entries[key(text, startTime, endTime, syllables, translation, romanization)]
+        val sharedTiming = shared?.takeIf { it.text == translation }?.let(::forSharedTranslation)
+        return if (sharedTiming == null) line else LineSidecarTimings(sharedTiming, line?.romanization)
     }
 
     private data class LineKey(
@@ -97,6 +106,15 @@ class SidecarTimingIndex private constructor(private val entries: Map<LineKey, L
             receiveRomanization: Boolean,
             checkCancellation: () -> Unit,
         ): SidecarTimingIndex {
+            val shared = buildMap {
+                if (receiveTranslation) {
+                    val groups = lines.filter { it.sharedTranslation != null }.groupBy { checkNotNull(it.sharedTranslation) }
+                    for ((group, members) in groups) {
+                        checkCancellation()
+                        SidecarTimingMapper.mapSharedTranslation(group, members, analysis)?.let { put(group, it) }
+                    }
+                }
+            }
             val entries = buildMap {
                 for (line in lines) {
                     checkCancellation()
@@ -105,7 +123,7 @@ class SidecarTimingIndex private constructor(private val entries: Map<LineKey, L
                     put(key(line.text, line.startTime, line.endTime, syllables, line.translation, line.roma), timing)
                 }
             }
-            return if (entries.isEmpty()) EMPTY else SidecarTimingIndex(entries)
+            return if (entries.isEmpty() && shared.isEmpty()) EMPTY else SidecarTimingIndex(entries, shared)
         }
 
         private fun key(
@@ -137,13 +155,12 @@ internal object SidecarTimingMapper {
         receiveTranslation: Boolean = true,
         receiveRomanization: Boolean = true,
     ): LineSidecarTimings? {
-        val translation = line.translation?.takeIf { receiveTranslation && it.hasWordText() }
+        val translation = line.translation?.takeIf { receiveTranslation && line.sharedTranslation == null && it.hasWordText() }
         val romanization = line.roma?.takeIf { receiveRomanization && it.hasWordText() }
         if (translation == null && romanization == null) return null
         val syllables = line.syllables?.takeIf { it.size >= 2 } ?: return null
         val sourceText = syllables.joinToString("") { it.text }
-        if (sungText(sourceText) != sungText(line.text)) return null
-        val words = sourceWords(line, syllables)?.takeIf { it.size >= 2 } ?: return null
+        val words = sourceWords(line, syllables, sourceText)?.takeIf { it.size >= 2 } ?: return null
         val source = words.map { it.timing }
         val identical = if (translation == line.text || romanization == line.text) {
             mapIdenticalText(line.text, sourceText, words, analysis)
@@ -160,8 +177,32 @@ internal object SidecarTimingMapper {
         ).takeIf { it.translation != null || it.romanization != null }
     }
 
-    private fun sourceWords(line: LyricLine, syllables: List<SyllableInfo>): List<SourceWord>? {
+    internal fun mapSharedTranslation(
+        shared: SharedTranslation,
+        members: List<LyricLine>,
+        analysis: LyricTextAnalysis,
+    ): TimedSidecarText? {
+        if (members.size < 2 || members.map { it.startTime } != shared.memberStarts ||
+            members.any { it.translation != shared.text } || !shared.text.hasWordText()
+        ) return null
+        val source = buildList {
+            for ((index, line) in members.withIndex()) {
+                val syllables = line.syllables ?: return null
+                val end = minOf(line.endTime, members.getOrNull(index + 1)?.startTime ?: shared.endTime)
+                val words = sourceWords(line.copy(endTime = end), syllables)?.takeIf { it.size >= 2 } ?: return null
+                addAll(words.map { it.timing })
+            }
+        }
+        return mapText(shared.text, source, analysis, null)
+    }
+
+    private fun sourceWords(
+        line: LyricLine,
+        syllables: List<SyllableInfo>,
+        sourceText: String = syllables.joinToString("") { it.text },
+    ): List<SourceWord>? {
         if (line.startTime < 0 || line.endTime <= line.startTime) return null
+        if (sungText(sourceText) != sungText(line.text)) return null
 
         val words = mutableListOf<SourceWord>()
         var offset = 0

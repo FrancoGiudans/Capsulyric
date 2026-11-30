@@ -83,8 +83,24 @@ class OnlineLyricFetcher(
         val syllables: List<SyllableInfo>? = null,  // 逐字信息
         val translation: String? = null,
         val roma: String? = null,
-        val alignment: LyricAlignment = LyricAlignment.UNSPECIFIED
+        val alignment: LyricAlignment = LyricAlignment.UNSPECIFIED,
+        val sharedTranslation: SharedTranslation? = null,
     )
+
+    /** Playback association for one translation that belongs to multiple original rows. */
+    data class SharedTranslation(
+        val text: String,
+        val memberStarts: List<Long>,
+        val endTime: Long,
+    ) {
+        val startTime: Long get() = memberStarts.first()
+        val lastMemberStart: Long get() = memberStarts.last()
+    }
+
+    data class TranslationReferenceLine(val startTime: Long, val endTime: Long, val text: String)
+
+    /** Original rows belonging to the selected translation provider's payload. */
+    data class TranslationReference(val providerId: String, val lines: List<TranslationReferenceLine>)
     
     // 逐字信息数据类
     data class SyllableInfo(
@@ -111,7 +127,10 @@ class OnlineLyricFetcher(
         var identityEvidence: String? = null,
         val translationLyrics: String? = null,
         val romanLyrics: String? = null,
-        val error: String? = null            // 错误信息
+        val error: String? = null,           // 错误信息
+        val translationReference: TranslationReference? = null,
+        // Raw provider results own their translation clock. Older composed cache entries cannot prove this.
+        val translationUsesOwnTimeline: Boolean = true,
     )
 
     data class ProviderAttempt(

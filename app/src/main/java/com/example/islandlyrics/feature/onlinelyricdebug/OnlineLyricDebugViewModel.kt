@@ -305,14 +305,11 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
         translationResult: OnlineLyricFetcher.LyricResult?,
         romanResult: OnlineLyricFetcher.LyricResult?
     ): OnlineLyricFetcher.LyricResult {
-        val translationLyrics = translationResult?.translationLyrics
-            ?.takeIf { resultTranslationText(translationResult).isNotBlank() }
-        val romanLyrics = romanResult?.romanLyrics
-            ?.takeIf { resultRomanText(romanResult).isNotBlank() }
-        return mainResult.copy(
+        return OnlineLyricSidecarMerger.combineSidecars(
+            main = mainResult,
+            translationSource = translationResult?.takeIf { resultTranslationText(it).isNotBlank() },
+            romanSource = romanResult?.takeIf { resultRomanText(it).isNotBlank() },
             api = buildCombinedApiLabel(mainResult, translationResult, romanResult),
-            translationLyrics = translationLyrics,
-            romanLyrics = romanLyrics
         )
     }
 
