@@ -94,6 +94,8 @@ import com.example.islandlyrics.feature.settings.miuix.MiuixLocalLyricDirectorie
 import com.example.islandlyrics.ui.miuix.theme.MiuixAppTheme
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixPopupHostAvailable
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixRootBackdrop
 import com.example.islandlyrics.feature.update.material.UpdateDialog
 import com.example.islandlyrics.feature.update.miuix.MiuixUpdateDialog
 import com.example.islandlyrics.feature.main.material.MainScreen
@@ -741,6 +743,7 @@ class MainActivity : BaseActivity() {
         CompositionLocalProvider(
             LocalMiuixBlurBackdrop provides backdrop,
             LocalMiuixBlurEnabled provides blurEnabled,
+            LocalMiuixPopupHostAvailable provides true,
             LocalRelatedSettingsNavigator provides ::handleNavigate
         ) {
             MiuixScaffold(
@@ -867,77 +870,81 @@ class MainActivity : BaseActivity() {
                                                             ?: AppPage.CapsuleNotification()
                                                         val selectedTarget = (navViewModel.selectedSettingsDetail
                                                             ?: AppPage.CapsuleNotification()).toSettingsDetailTarget()
-                                                        AdaptiveTwoPane(
-                                                            startWeight = 0.38f,
-                                                            dividerColor = MiuixTheme.colorScheme.dividerLine,
-                                                            modifier = Modifier.fillMaxSize(),
-                                                            startPane = {
-                                                                MiuixSettingsScreen(
-                                                                    thirdPartyImporter = thirdPartyImporter,
-                                                                    onCheckUpdate = { performUpdateCheckFromMain() },
-                                                                    onShowDiagnostics = { selectSettingsDetail(AppPage.Diagnostics) },
-                                                                    updateVersionText = getVersionNameForUi(),
-                                                                    updateCodenameText = BuildConfig.VERSION_CODENAME,
-                                                                    updateBuildText = BuildConfig.GIT_COMMIT_HASH,
-                                                                    onOpenCustomSettings = { selectSettingsDetail(AppPage.CustomSettings()) },
-                                                                    onOpenCapsuleNotification = { selectSettingsDetail(AppPage.CapsuleNotification()) },
-                                                                    onOpenDesktopLyrics = { selectSettingsDetail(AppPage.DesktopLyrics()) },
-                                                                    onOpenCommunity = { selectSettingsDetail(AppPage.Community) },
-                                                                    onOpenFaq = { selectSettingsDetail(AppPage.Faq) },
-                                                                    onOpenAbout = { selectSettingsDetail(AppPage.About) },
-                                                                    onOpenLocalLyricDirectories = { selectSettingsDetail(AppPage.LocalLyricDirectories) },
-                                                                    onOpenLocalLyricDirectory = { uri, name ->
-                                                                        navViewModel.settingsDetailSubStack.add(
-                                                                            AppPage.LocalLyricDirectory(uri.toString(), name)
-                                                                        )
-                                                                    },
-                                                                    onOpenOnlineLyricRematch = { selectSettingsDetail(AppPage.OnlineLyricDebug) },
-                                                                    onOpenLastFm = { selectSettingsDetail(AppPage.LastFm) },
-                                                                    onOpenCacheManagement = { selectSettingsDetail(AppPage.CacheManagement) },
-                                                                    onOpenLab = { selectSettingsDetail(AppPage.Lab()) },
-                                                                    onNavigateAction = { action -> action.toAppPage()?.let(selectSettingsDetail) },
-                                                                    showBackButton = false,
-                                                                    extraBottomPadding = 0.dp,
-                                                                    onBottomBarVisibilityChange = { bottomBarVisible = it },
-                                                                    isMasterPane = true,
-                                                                    selectedDetailTarget = selectedTarget
-                                                                )
-                                                            },
-                                                            endPane = {
-                                                                CompositionLocalProvider(LocalAdaptiveHasStartRail provides true) {
-                                                                    Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
-                                                                        key(activeDetail) {
-                                                                            MiuixAppPage(
-                                                                                page = activeDetail,
-                                                                                showBackButton = navViewModel.settingsDetailSubStack.isNotEmpty(),
-                                                                                onBack = {
-                                                                                    if (navViewModel.settingsDetailSubStack.isNotEmpty()) {
-                                                                                        navViewModel.settingsDetailSubStack.removeAt(
-                                                                                            navViewModel.settingsDetailSubStack.lastIndex
-                                                                                        )
-                                                                                    }
-                                                                                },
-                                                                                onPushPage = { pushed ->
-                                                                                    navViewModel.settingsDetailSubStack.add(pushed)
-                                                                                },
-                                                                                onNavigate = { action ->
-                                                                                    action.toAppPage()?.let { targetPage ->
-                                                                                        if (targetPage is AppPage.LocalLyricDirectory ||
-                                                                                            targetPage is AppPage.LogViewer ||
-                                                                                            targetPage is AppPage.ParserRuleEditor
-                                                                                        ) {
-                                                                                            navViewModel.settingsDetailSubStack.add(targetPage)
-                                                                                        } else {
-                                                                                            selectSettingsDetail(targetPage)
+                                                        CompositionLocalProvider(
+                                                            LocalMiuixRootBackdrop provides backdrop
+                                                        ) {
+                                                            AdaptiveTwoPane(
+                                                                startWeight = 0.38f,
+                                                                dividerColor = MiuixTheme.colorScheme.dividerLine,
+                                                                modifier = Modifier.fillMaxSize(),
+                                                                startPane = {
+                                                                    MiuixSettingsScreen(
+                                                                        thirdPartyImporter = thirdPartyImporter,
+                                                                        onCheckUpdate = { performUpdateCheckFromMain() },
+                                                                        onShowDiagnostics = { selectSettingsDetail(AppPage.Diagnostics) },
+                                                                        updateVersionText = getVersionNameForUi(),
+                                                                        updateCodenameText = BuildConfig.VERSION_CODENAME,
+                                                                        updateBuildText = BuildConfig.GIT_COMMIT_HASH,
+                                                                        onOpenCustomSettings = { selectSettingsDetail(AppPage.CustomSettings()) },
+                                                                        onOpenCapsuleNotification = { selectSettingsDetail(AppPage.CapsuleNotification()) },
+                                                                        onOpenDesktopLyrics = { selectSettingsDetail(AppPage.DesktopLyrics()) },
+                                                                        onOpenCommunity = { selectSettingsDetail(AppPage.Community) },
+                                                                        onOpenFaq = { selectSettingsDetail(AppPage.Faq) },
+                                                                        onOpenAbout = { selectSettingsDetail(AppPage.About) },
+                                                                        onOpenLocalLyricDirectories = { selectSettingsDetail(AppPage.LocalLyricDirectories) },
+                                                                        onOpenLocalLyricDirectory = { uri, name ->
+                                                                            navViewModel.settingsDetailSubStack.add(
+                                                                                AppPage.LocalLyricDirectory(uri.toString(), name)
+                                                                            )
+                                                                        },
+                                                                        onOpenOnlineLyricRematch = { selectSettingsDetail(AppPage.OnlineLyricDebug) },
+                                                                        onOpenLastFm = { selectSettingsDetail(AppPage.LastFm) },
+                                                                        onOpenCacheManagement = { selectSettingsDetail(AppPage.CacheManagement) },
+                                                                        onOpenLab = { selectSettingsDetail(AppPage.Lab()) },
+                                                                        onNavigateAction = { action -> action.toAppPage()?.let(selectSettingsDetail) },
+                                                                        showBackButton = false,
+                                                                        extraBottomPadding = 0.dp,
+                                                                        onBottomBarVisibilityChange = { bottomBarVisible = it },
+                                                                        isMasterPane = true,
+                                                                        selectedDetailTarget = selectedTarget
+                                                                    )
+                                                                },
+                                                                endPane = {
+                                                                    CompositionLocalProvider(LocalAdaptiveHasStartRail provides true) {
+                                                                        Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
+                                                                            key(activeDetail) {
+                                                                                MiuixAppPage(
+                                                                                    page = activeDetail,
+                                                                                    showBackButton = navViewModel.settingsDetailSubStack.isNotEmpty(),
+                                                                                    onBack = {
+                                                                                        if (navViewModel.settingsDetailSubStack.isNotEmpty()) {
+                                                                                            navViewModel.settingsDetailSubStack.removeAt(
+                                                                                                navViewModel.settingsDetailSubStack.lastIndex
+                                                                                            )
+                                                                                        }
+                                                                                    },
+                                                                                    onPushPage = { pushed ->
+                                                                                        navViewModel.settingsDetailSubStack.add(pushed)
+                                                                                    },
+                                                                                    onNavigate = { action ->
+                                                                                        action.toAppPage()?.let { targetPage ->
+                                                                                            if (targetPage is AppPage.LocalLyricDirectory ||
+                                                                                                targetPage is AppPage.LogViewer ||
+                                                                                                targetPage is AppPage.ParserRuleEditor
+                                                                                            ) {
+                                                                                                navViewModel.settingsDetailSubStack.add(targetPage)
+                                                                                            } else {
+                                                                                                selectSettingsDetail(targetPage)
+                                                                                            }
                                                                                         }
                                                                                     }
-                                                                                }
-                                                                            )
+                                                                                )
+                                                                            }
                                                                         }
                                                                     }
                                                                 }
-                                                            }
-                                                        )
+                                                            )
+                                                        }
                                                     } else {
                                                         MiuixSettingsScreen(
                                                             thirdPartyImporter = thirdPartyImporter,
