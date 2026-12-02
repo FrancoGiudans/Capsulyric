@@ -28,6 +28,9 @@
 package com.example.islandlyrics.lyrics.online.parser
 
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricResult
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.TranslationReference
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.TranslationReferenceLine
 import com.example.islandlyrics.lyrics.online.provider.AppleMusicIsrc
 import com.example.islandlyrics.lyrics.online.selection.CandidateMatcher
 import com.example.islandlyrics.lyrics.online.selection.MatchNormalizer
@@ -47,12 +50,21 @@ internal object OnlineLyricSidecarMerger {
         val lines = result.parsedLines.orEmpty()
         if (lines.isEmpty()) return emptyList()
         val sidecars = result.buildSidecars(rule, filterInfoLines)
-        if (sidecars.translationByTime.isEmpty() && sidecars.romanByTime.isEmpty()) return lines
+        val aligned = result.translationReference?.let { reference ->
+            OnlineTranslationAligner.align(lines, reference.lines, sidecars.translationByTime, SIDECAR_TIME_TOLERANCE_MS)
+        }
+        if (aligned == null && sidecars.translationByTime.isEmpty() && sidecars.romanByTime.isEmpty()) return lines
 
-        return lines.map { line ->
+        return lines.mapIndexed { index, line ->
+            val translation = if (aligned != null) {
+                aligned[index]?.text
+            } else {
+                sidecars.translationByTime.closestText(line.startTime) ?: line.translation
+            }
             line.copy(
-                translation = sidecars.translationByTime.closestText(line.startTime) ?: line.translation,
-                roma = sidecars.romanByTime.closestText(line.startTime) ?: line.roma
+                translation = translation,
+                roma = sidecars.romanByTime.closestText(line.startTime) ?: line.roma,
+                sharedTranslation = aligned?.get(index)?.shared,
             )
         }
     }
@@ -223,7 +235,7 @@ internal object OnlineLyricSidecarMerger {
                 targetArtist = targetArtist,
                 targetAlbum = targetAlbum,
                 targetDurationMs = targetDurationMs
-            )?.translationLyrics
+            )
         } else {
             null
         }
@@ -236,12 +248,47 @@ internal object OnlineLyricSidecarMerger {
                 targetArtist = targetArtist,
                 targetAlbum = targetAlbum,
                 targetDurationMs = targetDurationMs
-            )?.romanLyrics
+            )
         } else {
             null
         }
-        if (translation == main.translationLyrics && roman == main.romanLyrics) return main
-        return main.copy(translationLyrics = translation, romanLyrics = roman)
+        return combineSidecars(main, translation, roman)
+    }
+
+    fun combineSidecars(
+        main: LyricResult,
+        translationSource: LyricResult?,
+        romanSource: LyricResult?,
+        api: String = main.api,
+    ): LyricResult {
+        val translation = translationSource?.takeIf { !it.translationLyrics.isNullOrBlank() }
+        val ownTimeline = translation?.let { it.translationUsesOwnTimeline && main.sharesOriginalTimeline(it) }
+            ?: main.translationUsesOwnTimeline
+        val reference = translation?.translationReference ?: translation
+            ?.takeIf { !ownTimeline && it.translationUsesOwnTimeline }
+            ?.let { donor ->
+                TranslationReference(donor.provider.id, donor.parsedLines.orEmpty().map {
+                    TranslationReferenceLine(it.startTime, it.endTime, it.text)
+                })
+            }
+        val combined = main.copy(
+            api = api,
+            translationLyrics = translation?.translationLyrics,
+            romanLyrics = romanSource?.romanLyrics,
+            translationReference = reference,
+            translationUsesOwnTimeline = ownTimeline,
+        )
+        return if (combined == main) main else combined
+    }
+
+    private fun LyricResult.sharesOriginalTimeline(other: LyricResult): Boolean {
+        if (this === other) return true
+        if (provider != other.provider) return false
+        val original = parsedLines ?: return false
+        val otherOriginal = other.parsedLines ?: return false
+        return original.isNotEmpty() && original.size == otherOriginal.size && original.indices.all { index ->
+            original[index].startTime == otherOriginal[index].startTime && original[index].text == otherOriginal[index].text
+        }
     }
 
     private data class SidecarTimeline(
@@ -254,7 +301,9 @@ internal object OnlineLyricSidecarMerger {
         filterInfoLines: Boolean
     ): SidecarTimeline {
         val translationByTime = if (rule.receiveOnlineTranslation) {
-            translationLyrics?.let { parseSidecarLrc(it, filterInfoLines) }.orEmpty()
+            translationLyrics?.let {
+                parseSidecarLrc(it, filterInfoLines, rejectConflictingTimes = translationReference != null)
+            }.orEmpty()
         } else {
             emptyMap()
         }
@@ -276,14 +325,22 @@ internal object OnlineLyricSidecarMerger {
             ?.takeIf { it.isNotBlank() }
     }
 
-    private fun parseSidecarLrc(content: String, filterInfoLines: Boolean): Map<Long, String> {
-        val lrcLines = parseLrcTimestampLines(content, filterInfoLines)
-        if (lrcLines.isNotEmpty()) return lrcLines
-
-        return parseQrcTimestampLines(content, filterInfoLines)
+    private fun parseSidecarLrc(
+        content: String,
+        filterInfoLines: Boolean,
+        rejectConflictingTimes: Boolean = false,
+    ): Map<Long, String> {
+        val rows = parseLrcTimestampLines(content, filterInfoLines)
+            .ifEmpty { parseQrcTimestampLines(content, filterInfoLines) }
+        if (!rejectConflictingTimes) return rows.toMap()
+        return buildMap {
+            for ((time, texts) in rows.groupBy({ it.first }, { it.second })) {
+                if (texts.all { it == texts.first() }) put(time, texts.first())
+            }
+        }
     }
 
-    private fun parseLrcTimestampLines(content: String, filterInfoLines: Boolean): Map<Long, String> {
+    private fun parseLrcTimestampLines(content: String, filterInfoLines: Boolean): List<Pair<Long, String>> {
         val timestampRegex = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
         return content.lineSequence()
             .mapNotNull { rawLine ->
@@ -295,14 +352,14 @@ internal object OnlineLyricSidecarMerger {
                 matches.map { match -> match.toMillis() to text }
             }
             .flatten()
-            .toMap()
+            .toList()
     }
 
-    private fun parseQrcTimestampLines(content: String, filterInfoLines: Boolean): Map<Long, String> {
+    private fun parseQrcTimestampLines(content: String, filterInfoLines: Boolean): List<Pair<Long, String>> {
         val lineHeaderRegex = Regex("""\[(\d+),(\d+)]""")
         val wordTokenRegex = Regex("""(?:<|\()\d+,\d+(?:,\d+)?(?:>|\))""")
         val headers = lineHeaderRegex.findAll(content).toList()
-        if (headers.isEmpty()) return emptyMap()
+        if (headers.isEmpty()) return emptyList()
 
         return headers.mapIndexedNotNull { index, match ->
             val startTime = match.groupValues[1].toLongOrNull() ?: return@mapIndexedNotNull null
@@ -321,7 +378,7 @@ internal object OnlineLyricSidecarMerger {
             } else {
                 startTime to text
             }
-        }.toMap()
+        }
     }
 
     private fun MatchResult.toMillis(): Long {

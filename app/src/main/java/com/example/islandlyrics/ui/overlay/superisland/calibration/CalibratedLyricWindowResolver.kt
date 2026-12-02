@@ -1,6 +1,7 @@
 package com.example.islandlyrics.ui.overlay.superisland.calibration
 
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandLyricLayout
 
 /** Owns only the calibrated Super Island window; other renderers keep their existing metrics. */
@@ -28,7 +29,9 @@ internal class CalibratedLyricWindowResolver {
         now: Long,
         shiftDelay: Long,
         initialPause: Long,
-        finalPause: Long
+        finalPause: Long,
+        sidecarTiming: TimedSidecarText? = null,
+        sharedTranslation: OnlineLyricFetcher.SharedTranslation? = null,
     ): Result {
         val key = Triple(text, policy.calibration, leftLimit)
         if (windowKey != key) {
@@ -37,9 +40,19 @@ internal class CalibratedLyricWindowResolver {
         }
         val window = checkNotNull(cachedWindow)
         if (disabled || window.fits(text)) return Result(window.prefix(), true)
-        if (line != null) {
-            val syllables = line.syllables
-            if (syllablesEnabled && text == line.text && !syllables.isNullOrEmpty()) {
+        if (sidecarTiming != null && sidecarTiming.text == text) {
+            val range = sidecarTiming.currentRange(position) ?: return Result(window.prefix(), false)
+            val wholeRangeFits = window.fits(text.substring(range.startOffset, range.endOffset))
+            if (range === sidecarTiming.ranges.last() && (wholeRangeFits || position >= sidecarTiming.endMs)) {
+                return Result(window.suffix(), false)
+            }
+            val focus = if (wholeRangeFits) range.startOffset until range.endOffset else sidecarTiming.graphemeAt(range, position)
+            return Result(window.atFocus(focus, centered, preferWholeFocus = wholeRangeFits), false)
+        }
+        val shared = sharedTranslation?.takeIf { it.text == text }
+        if (line != null || shared != null) {
+            val syllables = line?.syllables
+            if (shared == null && syllablesEnabled && text == line?.text && !syllables.isNullOrEmpty()) {
                 val focus = focusedRange(text, syllables, position)
                 if (focus != null) {
                     val last = syllables.lastOrNull { it.text.isNotBlank() }
@@ -51,13 +64,15 @@ internal class CalibratedLyricWindowResolver {
                     return Result(visible, false)
                 }
             }
-            val duration = line.endTime - line.startTime
+            val startTime = shared?.startTime ?: checkNotNull(line).startTime
+            val endTime = shared?.endTime ?: checkNotNull(line).endTime
+            val duration = endTime - startTime
             // Reach the final suffix before the next line replaces this one.
             val startHold = minOf(initialPause, duration.coerceAtLeast(0L) / 4)
             val endHold = minOf(finalPause, duration.coerceAtLeast(0L) / 4)
             val scrollDuration = duration - startHold - endHold
             val progress = if (scrollDuration > 0) {
-                ((position - line.startTime - startHold).toDouble() / scrollDuration).toFloat()
+                ((position - startTime - startHold).toDouble() / scrollDuration).toFloat()
             } else 0f
             return Result(window.atProgress(progress), false)
         }

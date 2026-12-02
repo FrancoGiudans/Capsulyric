@@ -1,16 +1,169 @@
 package com.example.islandlyrics.ui.overlay.display
 
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
+import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
+import com.example.islandlyrics.lyrics.timing.TimedTextRange
+import com.example.islandlyrics.lyrics.timing.TimingSlice
+import com.example.islandlyrics.ui.overlay.model.VisibleSidecarTiming
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandLyricLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.text.BreakIterator
 import java.util.Locale
 
 class LyricTextWindowCalculatorTest {
+    @Test
+    fun sharedTranslationKeepsTheSameSelectionAcrossMemberRowsAndTheirGap() {
+        val text = "一二三四五六七八九十"
+        val shared = OnlineLyricFetcher.SharedTranslation(text, listOf(1_000L, 3_300L), 5_000)
+        val rows = listOf(
+            OnlineLyricFetcher.LyricLine(1_000, 3_000, "第一行", translation = text, sharedTranslation = shared),
+            OnlineLyricFetcher.LyricLine(3_300, 5_000, "第二行", translation = text, sharedTranslation = shared),
+        )
+        val state = ParsedLyricDisplayState.from(LyricRepository.ParsedLyricsInfo(
+            rows, hasSyllable = false, timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE,
+        ))
+        val ready = TimedSidecarText(text, listOf(
+            TimedTextRange(0, text.length, listOf(TimingSlice(1_100.0, 5_000.0))),
+        ), IntArray(text.length + 1) { it })
+        val visible = VisibleSidecarTiming<OnlineLyricFetcher.SharedTranslation, TimedSidecarText>()
+        fun groupAt(position: Long) = state.currentLine(position)?.sharedTranslation ?: state.sharedTranslationInGap(position)
+        assertNull(visible.select(groupAt(2_800)) { null })
+        assertNull(state.currentLine(3_100))
+        assertSame(shared, groupAt(3_100))
+        assertNull(visible.select(groupAt(3_100)) { ready })
+        assertNull(visible.select(groupAt(3_300)) { ready })
+        val continued = LyricTextWindowCalculator.lrcWindow(text, shared.startTime, shared.endTime, 3_300, 6)
+        assertTrue(continued != LyricTextWindowCalculator.lrcWindow(text, 3_300, 5_000, 3_300, 6))
+        assertNull(visible.select(groupAt(5_000)) { ready })
+        assertSame(ready, visible.select(groupAt(3_300)) { ready })
+    }
+
+    @Test
+    fun timingReadyMidLineIsUsedOnlyAfterTheLineOrDisplayChoiceChanges() {
+        val text = "Alpha bravo charlie delta echo foxtrot"
+        val mapped = TimedSidecarText(text, listOf(
+            TimedTextRange(0, 20, listOf(TimingSlice(1_000.0, 1_600.0))),
+            TimedTextRange(20, text.length, listOf(TimingSlice(3_500.0, 4_100.0))),
+        ), IntArray(text.length + 1) { it })
+        val selection = VisibleSidecarTiming<Pair<Long, String>, TimedSidecarText>()
+        val translation = 1_000L to "translation"
+        val romanization = 1_000L to "romanization"
+        var available: TimedSidecarText? = null
+        fun window() = selection.select(translation) { available }?.let {
+            LyricTextWindowCalculator.sidecarWindow(it, 3_300, 10, null, false)
+        } ?: LyricTextWindowCalculator.lrcWindow(text, 1_000, 4_100, 3_300, 10)
+
+        val displayed = window()
+        available = mapped
+        assertEquals(displayed, window())
+        assertSame(mapped, selection.select(4_100L to "translation") { available })
+        assertSame(mapped, selection.select(romanization) { available })
+        assertSame(mapped, selection.select(translation) { available })
+        selection.reset()
+        assertSame(mapped, selection.select(translation) { available })
+    }
+
+    @Test
+    fun uncenteredSidecarWindowKeepsTheFullWordInEitherColumnLayout() {
+        val text = "love beautiful tomorrow"
+        val timing = TimedSidecarText(text, listOf(
+            TimedTextRange(0, 5, listOf(TimingSlice(1_000.0, 1_500.0))),
+            TimedTextRange(5, 15, listOf(TimingSlice(1_500.0, 2_200.0))),
+            TimedTextRange(15, text.length, listOf(TimingSlice(2_200.0, 3_000.0))),
+        ), IntArray(text.length + 1) { it })
+
+        for (leftColumn in listOf(null, 4)) {
+            val window = LyricTextWindowCalculator.sidecarWindow(timing, 1_900, 10, leftColumn, false).orEmpty()
+            assertTrue(window, "beautiful" in window)
+            assertTrue(window, LyricTextWindowCalculator.weight(window) <= 10)
+        }
+    }
+
+    @Test
+    fun fallbackAndIslandTrimmingSkipAnOversizedGraphemeAsAWhole() {
+        val family = "👨‍👩‍👧‍👦"
+        val text = "$family Stay with me"
+        val fallback = LyricTextWindowCalculator.lrcWindow(text, 1_000, 3_000, 1_000, 10)
+
+        assertEquals("Stay with me", fallback)
+        assertEquals(fallback, SuperIslandLyricLayout.takeByWeight(text, 10))
+        assertEquals(family, SuperIslandLyricLayout.takeByWeight("${family}x", 11))
+    }
+
+    @Test
+    fun sidecarWindowUsesTargetTimingAndHoldsTheWindowDuringASilentGap() {
+        val text = "一二三四五六七八九十"
+        val timing = TimedSidecarText(text, listOf(
+            TimedTextRange(0, 2, listOf(TimingSlice(100.0, 400.0))),
+            TimedTextRange(2, 5, listOf(TimingSlice(700.0, 1_000.0))),
+            TimedTextRange(5, 8, listOf(TimingSlice(1_000.0, 1_400.0))),
+            TimedTextRange(8, 10, listOf(TimingSlice(1_400.0, 2_000.0))),
+        ), IntArray(text.length + 1) { it })
+        fun window(position: Long, centered: Boolean = true) =
+            LyricTextWindowCalculator.sidecarWindow(timing, position, 6, null, centered)
+
+        assertEquals("一二三", window(0))
+        assertEquals(window(400), window(699))
+        assertEquals("三四五", window(700))
+        assertEquals("八九十", window(1_400))
+        assertEquals("八九十", window(1_400, centered = false))
+    }
+
+    @Test
+    fun oversizedSidecarRangeCanReachTheTailWithoutBreakingGraphemes() {
+        val text = "abu\u0308\u030cdefghijkl"
+        val timing = TimedSidecarText(text, listOf(
+            TimedTextRange(0, text.length, listOf(TimingSlice(0.0, 2_000.0))),
+        ), intArrayOf(0, 1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14))
+        fun window(position: Long) = LyricTextWindowCalculator.sidecarWindow(timing, position, 6, null, true)!!
+
+        assertTrue(window(300).contains("u\u0308\u030c"))
+        assertTrue(window(1_999).endsWith("kl"))
+        val windows = (0L..2_000L step 20L).map(::window)
+        assertTrue(windows.none { it.first() in "\u0308\u030c" || it.endsWith("u") || it.endsWith("u\u0308") })
+    }
+
+    @Test
+    fun sidecarWindowKeepsMovingForwardAfterAnOversizedRangeWithCenteringOff() {
+        val text = "一二三四五六七八九十甲乙"
+        val timing = TimedSidecarText(text, listOf(
+            TimedTextRange(0, 7, listOf(TimingSlice(0.0, 700.0))),
+            TimedTextRange(7, 8, listOf(TimingSlice(700.0, 800.0))),
+            TimedTextRange(8, 12, listOf(TimingSlice(800.0, 1_200.0))),
+        ), IntArray(text.length + 1) { it })
+        fun window(position: Long) = LyricTextWindowCalculator.sidecarWindow(timing, position, 10, null, false)!!
+
+        val before = window(699)
+        val after = window(700)
+        assertTrue("七" in before && "八" in after)
+        assertTrue(text.indexOf(after) >= text.indexOf(before))
+    }
+
+    @Test
+    fun sidecarWindowDoesNotPrematurelyPinFinalRangeThatOverflowsHalfCharColumnSplit() {
+        val text = "前文一二三四五六七八九十甲乙"
+        val timing = TimedSidecarText(text, listOf(
+            TimedTextRange(0, 2, listOf(TimingSlice(0.0, 200.0))),
+            TimedTextRange(2, text.length, listOf(TimingSlice(200.0, 1_400.0))),
+        ), IntArray(text.length + 1) { it })
+        fun window(position: Long) = LyricTextWindowCalculator.sidecarWindow(
+            timing = timing,
+            position = position,
+            maxDisplayWeight = 24,
+            leftColumnWeight = 11,
+            centered = true,
+        )!!
+
+        assertTrue("First char of last range should stay visible at start", "一" in window(200))
+        assertEquals("二三四五六七八九十甲乙", window(1_400))
+    }
+
     @Test
     fun lrcWindowMovesLongLinesFromStartToTail() {
         val examples = listOf(

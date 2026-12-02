@@ -22,6 +22,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -142,7 +143,11 @@ import com.example.islandlyrics.feature.main.rememberWhitelistedMediaSessions
 import com.example.islandlyrics.feature.main.selectHomePlaybackController
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricAlignment
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SharedTranslation
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
+import com.example.islandlyrics.lyrics.timing.SidecarTimingIndex
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
@@ -152,6 +157,8 @@ import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsClock
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
 import com.example.islandlyrics.ui.overlay.floating.toLyricsClock
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
+import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
+import com.example.islandlyrics.ui.overlay.model.forSecondary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -507,6 +514,7 @@ private fun LyricsPlaybackContent(
                 key(trackIdentity) {
                     LyricsPlaybackList(
                         lines = lines,
+                        sidecarTimings = parsed?.sidecarTimings ?: SidecarTimingIndex.EMPTY,
                         writersText = writersText,
                         duetAlignment = duetAlignment,
                         showTranslation = showTranslation,
@@ -541,6 +549,7 @@ private fun LyricsPlaybackContent(
                     currentLine = currentLineState.value?.takeUnless { SecondaryTextResolver.isPlaceholder(it.text) } ?: parsed?.takeIf {
                         it.timelineCapability == LyricRepository.TimelineCapability.ACTIVE_LINE_ONLY
                     }?.lines?.firstOrNull(),
+                    sidecarTimings = parsed?.sidecarTimings ?: SidecarTimingIndex.EMPTY,
                     lyric = lyricState.value,
                     resolveState = resolveState,
                     position = position,
@@ -808,15 +817,16 @@ private fun playbackSecondaryText(
     translation: String?,
     showRomanization: Boolean,
     showTranslation: Boolean,
-): List<String> = listOfNotNull(
-    romanization.takeIf { showRomanization },
-    translation.takeIf { showTranslation },
-).filterNot(SecondaryTextResolver::isPlaceholder).distinct()
+): List<SecondaryTextResolver.Resolved> = listOfNotNull(
+    romanization?.takeIf { showRomanization }?.let { SecondaryTextResolver.Resolved(SecondaryTextMode.ROMANIZATION, it) },
+    translation?.takeIf { showTranslation }?.let { SecondaryTextResolver.Resolved(SecondaryTextMode.TRANSLATION, it) },
+).filterNot { SecondaryTextResolver.isPlaceholder(it.text) }.distinctBy { it.text }
 
 @Composable
 private fun PlaybackLyricFallback(
     hasTrack: Boolean,
     currentLine: LyricLine?,
+    sidecarTimings: SidecarTimingIndex,
     lyric: LyricRepository.LyricInfo?,
     resolveState: LyricRepository.LyricResolveState,
     position: State<Long?>,
@@ -828,6 +838,7 @@ private fun PlaybackLyricFallback(
     modifier: Modifier = Modifier,
 ) {
     val line = currentLine?.takeIf { hasTrack && !SecondaryTextResolver.isPlaceholder(it.text) }
+    val timing = remember(line, showTranslation, showRomanization) { sidecarTimings.forLine(line) }
     val text = lyric?.takeIf { hasTrack && !SecondaryTextResolver.isPlaceholder(it.lyric) }
     Box(modifier, contentAlignment = Alignment.CenterStart) {
         Column {
@@ -852,8 +863,15 @@ private fun PlaybackLyricFallback(
                 if (line != null) line.translation else text?.translation,
                 showRomanization,
                 showTranslation,
-            ).forEach {
-                Text(it, style = secondaryStyle, color = lyricColor.copy(alpha = PlaybackFocusedSecondaryAlpha))
+            ).forEach { secondary ->
+                PlaybackSidecarText(
+                    text = secondary.text,
+                    timing = timing?.forSecondary(secondary.mode, secondary.text),
+                    current = true,
+                    position = position,
+                    style = secondaryStyle,
+                    color = lyricColor.copy(alpha = PlaybackFocusedSecondaryAlpha),
+                )
             }
         }
     }
@@ -1070,6 +1088,7 @@ private fun LyricsPlaybackTrackInfo(
 @Composable
 private fun LyricsPlaybackList(
     lines: List<LyricLine>,
+    sidecarTimings: SidecarTimingIndex,
     writersText: String?,
     duetAlignment: Boolean,
     showTranslation: Boolean,
@@ -1114,6 +1133,15 @@ private fun LyricsPlaybackList(
     val textMeasurer = rememberTextMeasurer()
     val interludeHeight = textMeasurer.measure("•••", style = mainStyle, maxLines = 1).size.height
     val interludes = remember(lines) { lines.playbackInterludes() }
+    val sharedTranslations = remember(lines) { lines.mapNotNull { it.sharedTranslation }.distinct() }
+    val activeSharedTranslation by remember(position, sharedTranslations, showTranslation) {
+        derivedStateOf {
+            val now = position.value
+            if (!showTranslation || now == null) null else sharedTranslations.firstOrNull {
+                now >= it.startTime && now < it.endTime
+            }
+        }
+    }
     val target by remember(lines, position) {
         derivedStateOf {
             val playbackMs = position.value
@@ -1366,9 +1394,15 @@ private fun LyricsPlaybackList(
         items(count = lines.size, key = { it }) { index ->
             val line = lines[index]
             val isRightAligned = duetAlignment && line.alignment == LyricAlignment.RIGHT
-            val secondary = remember(line, showTranslation, showRomanization) {
-                playbackSecondaryText(line.roma, line.translation, showRomanization, showTranslation)
+            val shared = line.sharedTranslation?.takeIf { showTranslation }
+            val hostedTranslation = shared?.takeIf { it.lastMemberStart == line.startTime }
+            val sharedTiming = remember(sidecarTimings, hostedTranslation) {
+                hostedTranslation?.let(sidecarTimings::forSharedTranslation)
             }
+            val secondary = remember(line, showTranslation, showRomanization) {
+                playbackSecondaryText(line.roma, line.translation, showRomanization, showTranslation && shared == null)
+            }
+            val timing = remember(sidecarTimings, line) { sidecarTimings.forLine(line) }
             Column {
                 if (index == 0 && interludes.containsKey(0)) {
                     PlaybackInterludeSpace(
@@ -1383,6 +1417,10 @@ private fun LyricsPlaybackList(
                 PlaybackLyricRow(
                     line = line,
                     secondary = secondary,
+                    sidecarTimings = timing,
+                    sharedTranslation = hostedTranslation,
+                    sharedTiming = sharedTiming,
+                    sharedActive = hostedTranslation != null && hostedTranslation == activeSharedTranslation,
                     index = index,
                     isRightAligned = isRightAligned,
                     frame = frame,
@@ -1562,7 +1600,11 @@ private fun rememberRowWaveTranslationY(
 @Composable
 private fun PlaybackLyricRow(
     line: LyricLine,
-    secondary: List<String>,
+    secondary: List<SecondaryTextResolver.Resolved>,
+    sidecarTimings: LineSidecarTimings?,
+    sharedTranslation: SharedTranslation?,
+    sharedTiming: TimedSidecarText?,
+    sharedActive: Boolean,
     index: Int,
     isRightAligned: Boolean,
     frame: State<PlaybackLyricFrame>,
@@ -1604,6 +1646,7 @@ private fun PlaybackLyricRow(
     val sweeping by remember(frame, index) {
         derivedStateOf { frame.value.activation(index) > 0f }
     }
+    val activeSidecarTimings = if (sweeping) remember(line, secondary) { sidecarTimings } else null
     val mainTextHeight = remember { mutableIntStateOf(0) }
     val linePadding = with(LocalDensity.current) { LyricVerticalPadding.roundToPx() }
     val depth = remember(frame, index, listState, landscape, linePadding, waveTranslationY) {
@@ -1622,6 +1665,10 @@ private fun PlaybackLyricRow(
             playbackLyricDepth(distance, landscape)
         }
     }
+    val rowBlur = {
+        if (blurEnabled && isRowVisibleInViewport(listState, index, waveTranslationY.value)) depth.value.mainBlur else 0f
+    }
+    val rowAlignment = if (isRightAligned) Alignment.End else Alignment.Start
     BoxWithConstraints(
         contentAlignment = if (isRightAligned) Alignment.TopEnd else Alignment.TopStart,
         modifier = Modifier.fillMaxWidth()
@@ -1661,53 +1708,90 @@ private fun PlaybackLyricRow(
                     scaleX = scale
                     scaleY = scale
                     transformOrigin = TransformOrigin(if (isRightAligned) 1f else 0f, 0.5f)
-                    val radius = if (blurEnabled && isRowVisibleInViewport(listState, index, waveTranslationY.value)) {
-                        depth.value.mainBlur.dp.toPx()
-                    } else {
-                        0f
-                    }
-                    renderEffect = blurCache.resolve(radius)
+                    renderEffect = if (sharedTranslation == null) blurCache.resolve(rowBlur().dp.toPx()) else null
                 },
-            horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
+            horizontalAlignment = rowAlignment,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            val mainModifier = Modifier.graphicsLayer {
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-                val activation = frame.value.activation(index)
-                alpha = playbackLyricMainAlpha(depth.value.mainAlpha, activation, following)
-            }
-            val measuredMainModifier = if (landscape) {
-                mainModifier.onSizeChanged { mainTextHeight.intValue = it.height }
-            } else {
-                mainModifier
-            }
-            PlaybackLyricText(
-                line = line,
-                current = sweeping,
-                position = position,
-                color = color,
-                style = rowMainStyle,
-                modifier = measuredMainModifier,
-                sweepStrength = { frame.value.activation(index) },
-                unsungAlpha = {
-                    playbackLyricUnsungMaskAlpha(depth.value.mainAlpha, frame.value.activation(index), following)
-                },
-            )
-            if (secondary.isNotEmpty()) {
-                Column(
-                    modifier = Modifier.graphicsLayer {
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                        val activation = frame.value.activation(index)
-                        alpha = playbackLyricSecondaryAlpha(depth.value.secondaryAlpha, activation, following)
+            val lineContent: @Composable () -> Unit = {
+                val mainModifier = Modifier.graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    val activation = frame.value.activation(index)
+                    alpha = playbackLyricMainAlpha(depth.value.mainAlpha, activation, following)
+                }
+                val measuredMainModifier = if (landscape) {
+                    mainModifier.onSizeChanged { mainTextHeight.intValue = it.height }
+                } else {
+                    mainModifier
+                }
+                PlaybackLyricText(
+                    line = line,
+                    current = sweeping,
+                    position = position,
+                    color = color,
+                    style = rowMainStyle,
+                    modifier = measuredMainModifier,
+                    sweepStrength = { frame.value.activation(index) },
+                    unsungAlpha = {
+                        playbackLyricUnsungMaskAlpha(depth.value.mainAlpha, frame.value.activation(index), following)
                     },
-                    horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
+                )
+                if (secondary.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            val activation = frame.value.activation(index)
+                            alpha = playbackLyricSecondaryAlpha(depth.value.secondaryAlpha, activation, following)
+                        },
+                        horizontalAlignment = rowAlignment,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        secondary.forEach { content ->
+                            PlaybackSidecarText(
+                                text = content.text,
+                                timing = activeSidecarTimings?.forSecondary(content.mode, content.text),
+                                current = sweeping,
+                                position = position,
+                                style = rowSecondaryStyle,
+                                color = color,
+                                sweepStrength = { frame.value.activation(index) },
+                            )
+                        }
+                    }
+                }
+            }
+            if (sharedTranslation == null) {
+                lineContent()
+            } else {
+                // Keep the row geometry shared while the original and translation dim on their own clocks.
+                Column(
+                    modifier = Modifier.graphicsLayer { renderEffect = blurCache.resolve(rowBlur().dp.toPx()) },
+                    horizontalAlignment = rowAlignment,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    secondary.forEach { text ->
-                        Text(
-                            text = text,
+                    content = { lineContent() },
+                )
+                key(sharedTranslation) {
+                    val groupActivation by animateFloatAsState(
+                        targetValue = if (sharedActive) 1f else 0f,
+                        animationSpec = LyricScrollSpringSpec,
+                        label = "sharedTranslationActivation",
+                    )
+                    val sharedBlurCache = remember { CachedBlurEffect() }
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            val activation = groupActivation.coerceIn(0f, 1f)
+                            alpha = playbackLyricSecondaryAlpha(depth.value.secondaryAlpha, activation, following)
+                            renderEffect = sharedBlurCache.resolve((rowBlur() * (1f - activation)).dp.toPx())
+                        },
+                    ) {
+                        PlaybackSidecarText(
+                            text = sharedTranslation.text,
+                            timing = sharedTiming.takeIf { sharedActive },
+                            current = sharedActive,
+                            position = position,
                             style = rowSecondaryStyle,
                             color = color,
+                            sweepStrength = { groupActivation },
                         )
                     }
                 }
