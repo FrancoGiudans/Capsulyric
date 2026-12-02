@@ -22,6 +22,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -142,9 +143,11 @@ import com.example.islandlyrics.feature.main.rememberWhitelistedMediaSessions
 import com.example.islandlyrics.feature.main.selectHomePlaybackController
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricAlignment
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SharedTranslation
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
 import com.example.islandlyrics.lyrics.timing.SidecarTimingIndex
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
@@ -1139,9 +1142,6 @@ private fun LyricsPlaybackList(
             }
         }
     }
-    val sharedTiming = remember(activeSharedTranslation) {
-        activeSharedTranslation?.let(sidecarTimings::forSharedTranslation)
-    }
     val target by remember(lines, position) {
         derivedStateOf {
             val playbackMs = position.value
@@ -1395,6 +1395,10 @@ private fun LyricsPlaybackList(
             val line = lines[index]
             val isRightAligned = duetAlignment && line.alignment == LyricAlignment.RIGHT
             val shared = line.sharedTranslation?.takeIf { showTranslation }
+            val hostedTranslation = shared?.takeIf { it.lastMemberStart == line.startTime }
+            val sharedTiming = remember(sidecarTimings, hostedTranslation) {
+                hostedTranslation?.let(sidecarTimings::forSharedTranslation)
+            }
             val secondary = remember(line, showTranslation, showRomanization) {
                 playbackSecondaryText(line.roma, line.translation, showRomanization, showTranslation && shared == null)
             }
@@ -1414,6 +1418,9 @@ private fun LyricsPlaybackList(
                     line = line,
                     secondary = secondary,
                     sidecarTimings = timing,
+                    sharedTranslation = hostedTranslation,
+                    sharedTiming = sharedTiming,
+                    sharedActive = hostedTranslation != null && hostedTranslation == activeSharedTranslation,
                     index = index,
                     isRightAligned = isRightAligned,
                     frame = frame,
@@ -1431,27 +1438,6 @@ private fun LyricsPlaybackList(
                     onSeek = onSeek,
                     onSelect = { onSelect(index) },
                 )
-                if (shared?.lastMemberStart == line.startTime) {
-                    val active = shared == activeSharedTranslation
-                    Box(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(bottom = LyricVerticalPadding)
-                            .graphicsLayer {
-                                val depth = playbackLyricDepth(frame.value.distance(index), landscape)
-                                alpha = playbackLyricSecondaryAlpha(depth.secondaryAlpha, if (active) 1f else 0f, following)
-                            },
-                        contentAlignment = if (isRightAligned) Alignment.TopEnd else Alignment.TopStart,
-                    ) {
-                        PlaybackSidecarText(
-                            text = shared.text,
-                            timing = sharedTiming.takeIf { active },
-                            current = active,
-                            position = position,
-                            style = if (isRightAligned) secondaryStyle.copy(textAlign = TextAlign.End) else secondaryStyle,
-                            color = color,
-                        )
-                    }
-                }
                 if (interludes.containsKey(index + 1)) {
                     val nextRightAligned = duetAlignment &&
                         lines.getOrNull(index + 1)?.alignment == LyricAlignment.RIGHT
@@ -1616,6 +1602,9 @@ private fun PlaybackLyricRow(
     line: LyricLine,
     secondary: List<SecondaryTextResolver.Resolved>,
     sidecarTimings: LineSidecarTimings?,
+    sharedTranslation: SharedTranslation?,
+    sharedTiming: TimedSidecarText?,
+    sharedActive: Boolean,
     index: Int,
     isRightAligned: Boolean,
     frame: State<PlaybackLyricFrame>,
@@ -1676,6 +1665,10 @@ private fun PlaybackLyricRow(
             playbackLyricDepth(distance, landscape)
         }
     }
+    val rowBlur = {
+        if (blurEnabled && isRowVisibleInViewport(listState, index, waveTranslationY.value)) depth.value.mainBlur else 0f
+    }
+    val rowAlignment = if (isRightAligned) Alignment.End else Alignment.Start
     BoxWithConstraints(
         contentAlignment = if (isRightAligned) Alignment.TopEnd else Alignment.TopStart,
         modifier = Modifier.fillMaxWidth()
@@ -1715,57 +1708,90 @@ private fun PlaybackLyricRow(
                     scaleX = scale
                     scaleY = scale
                     transformOrigin = TransformOrigin(if (isRightAligned) 1f else 0f, 0.5f)
-                    val radius = if (blurEnabled && isRowVisibleInViewport(listState, index, waveTranslationY.value)) {
-                        depth.value.mainBlur.dp.toPx()
-                    } else {
-                        0f
-                    }
-                    renderEffect = blurCache.resolve(radius)
+                    renderEffect = if (sharedTranslation == null) blurCache.resolve(rowBlur().dp.toPx()) else null
                 },
-            horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
+            horizontalAlignment = rowAlignment,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            val mainModifier = Modifier.graphicsLayer {
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-                val activation = frame.value.activation(index)
-                alpha = playbackLyricMainAlpha(depth.value.mainAlpha, activation, following)
-            }
-            val measuredMainModifier = if (landscape) {
-                mainModifier.onSizeChanged { mainTextHeight.intValue = it.height }
-            } else {
-                mainModifier
-            }
-            PlaybackLyricText(
-                line = line,
-                current = sweeping,
-                position = position,
-                color = color,
-                style = rowMainStyle,
-                modifier = measuredMainModifier,
-                sweepStrength = { frame.value.activation(index) },
-                unsungAlpha = {
-                    playbackLyricUnsungMaskAlpha(depth.value.mainAlpha, frame.value.activation(index), following)
-                },
-            )
-            if (secondary.isNotEmpty()) {
-                Column(
-                    modifier = Modifier.graphicsLayer {
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                        val activation = frame.value.activation(index)
-                        alpha = playbackLyricSecondaryAlpha(depth.value.secondaryAlpha, activation, following)
+            val lineContent: @Composable () -> Unit = {
+                val mainModifier = Modifier.graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    val activation = frame.value.activation(index)
+                    alpha = playbackLyricMainAlpha(depth.value.mainAlpha, activation, following)
+                }
+                val measuredMainModifier = if (landscape) {
+                    mainModifier.onSizeChanged { mainTextHeight.intValue = it.height }
+                } else {
+                    mainModifier
+                }
+                PlaybackLyricText(
+                    line = line,
+                    current = sweeping,
+                    position = position,
+                    color = color,
+                    style = rowMainStyle,
+                    modifier = measuredMainModifier,
+                    sweepStrength = { frame.value.activation(index) },
+                    unsungAlpha = {
+                        playbackLyricUnsungMaskAlpha(depth.value.mainAlpha, frame.value.activation(index), following)
                     },
-                    horizontalAlignment = if (isRightAligned) Alignment.End else Alignment.Start,
+                )
+                if (secondary.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier.graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            val activation = frame.value.activation(index)
+                            alpha = playbackLyricSecondaryAlpha(depth.value.secondaryAlpha, activation, following)
+                        },
+                        horizontalAlignment = rowAlignment,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        secondary.forEach { content ->
+                            PlaybackSidecarText(
+                                text = content.text,
+                                timing = activeSidecarTimings?.forSecondary(content.mode, content.text),
+                                current = sweeping,
+                                position = position,
+                                style = rowSecondaryStyle,
+                                color = color,
+                                sweepStrength = { frame.value.activation(index) },
+                            )
+                        }
+                    }
+                }
+            }
+            if (sharedTranslation == null) {
+                lineContent()
+            } else {
+                // Keep the row geometry shared while the original and translation dim on their own clocks.
+                Column(
+                    modifier = Modifier.graphicsLayer { renderEffect = blurCache.resolve(rowBlur().dp.toPx()) },
+                    horizontalAlignment = rowAlignment,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    secondary.forEach { content ->
+                    content = { lineContent() },
+                )
+                key(sharedTranslation) {
+                    val groupActivation by animateFloatAsState(
+                        targetValue = if (sharedActive) 1f else 0f,
+                        animationSpec = LyricScrollSpringSpec,
+                        label = "sharedTranslationActivation",
+                    )
+                    val sharedBlurCache = remember { CachedBlurEffect() }
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            val activation = groupActivation.coerceIn(0f, 1f)
+                            alpha = playbackLyricSecondaryAlpha(depth.value.secondaryAlpha, activation, following)
+                            renderEffect = sharedBlurCache.resolve((rowBlur() * (1f - activation)).dp.toPx())
+                        },
+                    ) {
                         PlaybackSidecarText(
-                            text = content.text,
-                            timing = activeSidecarTimings?.forSecondary(content.mode, content.text),
-                            current = sweeping,
+                            text = sharedTranslation.text,
+                            timing = sharedTiming.takeIf { sharedActive },
+                            current = sharedActive,
                             position = position,
                             style = rowSecondaryStyle,
                             color = color,
-                            sweepStrength = { frame.value.activation(index) },
+                            sweepStrength = { groupActivation },
                         )
                     }
                 }

@@ -44,6 +44,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.DisposableEffect
+import com.example.islandlyrics.feature.onlinelyricdebug.sameCandidate
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
@@ -121,6 +124,13 @@ fun MiuixOnlineLyricDebugScreen(
     val liveLyric by viewModel.liveLyric.observeAsState()
     val parsedLyrics by viewModel.liveParsedLyrics.observeAsState()
     val isFetching by viewModel.isFetching.observeAsState(false)
+    val applying by viewModel.isApplyingSelection.observeAsState(false)
+    val availableMain by viewModel.availableMain.observeAsState()
+    val busy = isFetching || applying
+    val activity = LocalActivity.current
+    DisposableEffect(viewModel) {
+        onDispose { if (activity?.isChangingConfigurations != true) viewModel.leavePage() }
+    }
     val selectedResult by viewModel.selectedResult.observeAsState()
     val selectedMainResult by viewModel.selectedMainResult.observeAsState()
     val selectedTranslationResult by viewModel.selectedTranslationResult.observeAsState()
@@ -137,15 +147,10 @@ fun MiuixOnlineLyricDebugScreen(
     var dialogTitle by remember { mutableStateOf<String?>(null) }
     var dialogText by remember { mutableStateOf("") }
     var dialogResult by remember { mutableStateOf<OnlineLyricFetcher.LyricResult?>(null) }
-    var dialogRole by remember { mutableStateOf<OnlineLyricDebugViewModel.ResultRole?>(null) }
 
-    LaunchedEffect(songKey) { viewModel.syncTrackIdSong() }
-
-    LaunchedEffect(mediaInfo?.packageName, mediaInfo?.title, mediaInfo?.artist, mediaInfo?.album) {
-        if (mediaInfo != null) {
-            viewModel.syncProviderOrderFromCurrentRule()
-            viewModel.syncCurrentSongQuery()
-        }
+    LaunchedEffect(songKey, mediaInfo?.mediaId, mediaInfo?.album, mediaInfo?.rawTitle, mediaInfo?.rawArtist) {
+        viewModel.syncTrackIdSong()
+        if (mediaInfo != null) viewModel.syncProviderOrderFromCurrentRule()
     }
 
     val currentFullLyrics = remember(parsedLyrics) {
@@ -157,21 +162,15 @@ fun MiuixOnlineLyricDebugScreen(
     val duration = liveProgress?.duration?.takeIf { it > 0 } ?: mediaInfo?.duration ?: 0L
     val currentFullLyricsTitle = stringResource(R.string.online_lyric_rematch_current_full_lyrics)
     val resultFullLyricsTitle = stringResource(R.string.online_lyric_rematch_result_full_lyrics)
-    val mainCandidates = viewModel.groupAttemptsByProvider(
-        attempts = attempts,
-        role = OnlineLyricDebugViewModel.ResultRole.MAIN,
-        selectedResult = selectedMainResult
-    )
-    val translationCandidates = viewModel.groupAttemptsByProvider(
-        attempts = attempts,
-        role = OnlineLyricDebugViewModel.ResultRole.TRANSLATION,
-        selectedResult = selectedTranslationResult
-    )
-    val romanizationCandidates = viewModel.groupAttemptsByProvider(
-        attempts = attempts,
-        role = OnlineLyricDebugViewModel.ResultRole.ROMANIZATION,
-        selectedResult = selectedRomanResult
-    )
+    val mainCandidates = remember(attempts, selectedMainResult) {
+        viewModel.groupAttemptsByProvider(attempts, OnlineLyricDebugViewModel.ResultRole.MAIN, selectedMainResult)
+    }
+    val translationCandidates = remember(attempts, selectedTranslationResult) {
+        viewModel.groupAttemptsByProvider(attempts, OnlineLyricDebugViewModel.ResultRole.TRANSLATION, selectedTranslationResult)
+    }
+    val romanizationCandidates = remember(attempts, selectedRomanResult) {
+        viewModel.groupAttemptsByProvider(attempts, OnlineLyricDebugViewModel.ResultRole.ROMANIZATION, selectedRomanResult)
+    }
     val hasOtherResults = mainCandidates.isNotEmpty() ||
         translationCandidates.isNotEmpty() || selectedTranslationResult != null ||
         romanizationCandidates.isNotEmpty() || selectedRomanResult != null
@@ -217,7 +216,6 @@ fun MiuixOnlineLyricDebugScreen(
                             dialogTitle = currentFullLyricsTitle
                             dialogText = currentFullLyrics.ifBlank { liveLyric?.lyric.orEmpty() }
                             dialogResult = null
-                            dialogRole = null
                         }
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -232,7 +230,7 @@ fun MiuixOnlineLyricDebugScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
                             onClick = { viewModel.rematchWithCurrentPlayback() },
-                            enabled = !isFetching && !offlineModeEnabled,
+                            enabled = !busy && !offlineModeEnabled,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
@@ -256,7 +254,7 @@ fun MiuixOnlineLyricDebugScreen(
                                         viewModel.markCurrentSongInstrumental()
                                     }
                                 },
-                                enabled = !isFetching,
+                                enabled = !busy,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
@@ -277,7 +275,7 @@ fun MiuixOnlineLyricDebugScreen(
                                         viewModel.markCurrentAlbumInstrumental()
                                     }
                                 },
-                                enabled = !isFetching && !mediaInfo?.album.isNullOrBlank(),
+                                enabled = !busy && !mediaInfo?.album.isNullOrBlank(),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
@@ -315,7 +313,7 @@ fun MiuixOnlineLyricDebugScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
                             onClick = { viewModel.rematchLyrics() },
-                            enabled = !isFetching && !offlineModeEnabled,
+                            enabled = !busy && !offlineModeEnabled,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
@@ -335,7 +333,7 @@ fun MiuixOnlineLyricDebugScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(
                             onClick = { viewModel.rematchSidecarLyrics() },
-                            enabled = !isFetching && !offlineModeEnabled,
+                            enabled = !busy && !offlineModeEnabled,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
@@ -355,7 +353,7 @@ fun MiuixOnlineLyricDebugScreen(
             }
 
             item {
-                TrackIdInputCard(viewModel, isFetching, offlineModeEnabled, isInstrumental || isAlbumInstrumental)
+                TrackIdInputCard(viewModel, busy, offlineModeEnabled, isInstrumental || isAlbumInstrumental)
             }
             }
             val rightItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
@@ -371,7 +369,6 @@ fun MiuixOnlineLyricDebugScreen(
                                 dialogTitle = resultFullLyricsTitle
                                 dialogText = rematchedLyrics
                                 dialogResult = selectedResult
-                                dialogRole = null
                             }
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -402,8 +399,7 @@ fun MiuixOnlineLyricDebugScreen(
                                 selectedResult = selectedMainResult,
                                 preview = { viewModel.resultLyricsText(it) },
                                 onOpen = {
-                                    dialogRole = OnlineLyricDebugViewModel.ResultRole.MAIN
-                                    viewModel.openAttempt(it)
+                                    viewModel.openAttempt(OnlineLyricDebugViewModel.ResultRole.MAIN, it)
                                 }
                             )
                             CandidateSection(
@@ -412,12 +408,12 @@ fun MiuixOnlineLyricDebugScreen(
                                 selectedResult = selectedTranslationResult,
                                 preview = { viewModel.resultTranslationText(it) },
                                 clearTitle = stringResource(R.string.online_lyric_debug_no_translation_match),
+                                clearEnabled = !applying && availableMain != null,
                                 onClear = {
                                     viewModel.clearSidecarForRole(OnlineLyricDebugViewModel.ResultRole.TRANSLATION)
                                 },
                                 onOpen = {
-                                    dialogRole = OnlineLyricDebugViewModel.ResultRole.TRANSLATION
-                                    viewModel.openAttempt(it)
+                                    viewModel.openAttempt(OnlineLyricDebugViewModel.ResultRole.TRANSLATION, it)
                                 }
                             )
                             CandidateSection(
@@ -426,12 +422,12 @@ fun MiuixOnlineLyricDebugScreen(
                                 selectedResult = selectedRomanResult,
                                 preview = { viewModel.resultRomanText(it) },
                                 clearTitle = stringResource(R.string.online_lyric_debug_no_romanization_match),
+                                clearEnabled = !applying && availableMain != null,
                                 onClear = {
                                     viewModel.clearSidecarForRole(OnlineLyricDebugViewModel.ResultRole.ROMANIZATION)
                                 },
                                 onOpen = {
-                                    dialogRole = OnlineLyricDebugViewModel.ResultRole.ROMANIZATION
-                                    viewModel.openAttempt(it)
+                                    viewModel.openAttempt(OnlineLyricDebugViewModel.ResultRole.ROMANIZATION, it)
                                 }
                             )
                         }
@@ -527,7 +523,6 @@ fun MiuixOnlineLyricDebugScreen(
                 onDismissRequest = {
                     dialogTitle = null
                     dialogResult = null
-                    dialogRole = null
                 }
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
@@ -544,7 +539,6 @@ fun MiuixOnlineLyricDebugScreen(
                         onClick = {
                             dialogTitle = null
                             dialogResult = null
-                            dialogRole = null
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -562,15 +556,16 @@ fun MiuixOnlineLyricDebugScreen(
                 romanText = viewModel.resultRomanText(preview.attempt.result),
                 canSelect = viewModel.canUseAttemptForRole(preview.attempt, OnlineLyricDebugViewModel.ResultRole.MAIN),
                 selectLabel = stringResource(R.string.online_lyric_debug_use_as_main),
-                isFetching = isFetching,
+                applying = applying,
                 onSelect = viewModel::applyTrackIdPreview,
                 onDismiss = viewModel::closeTrackIdPreview,
                 details = viewModel.trackIdPreviewDetails(preview)
             )
         }
 
-        dialogAttempt?.let { attempt ->
-            val role = dialogRole ?: OnlineLyricDebugViewModel.ResultRole.MAIN
+        dialogAttempt?.let { preview ->
+            val attempt = preview.attempt
+            val role = preview.role
             AttemptResultDialog(
                 attempt = attempt,
                 text = viewModel.resultLyricsText(attempt.result),
@@ -582,17 +577,10 @@ fun MiuixOnlineLyricDebugScreen(
                     OnlineLyricDebugViewModel.ResultRole.TRANSLATION -> stringResource(R.string.online_lyric_debug_use_as_translation)
                     OnlineLyricDebugViewModel.ResultRole.ROMANIZATION -> stringResource(R.string.online_lyric_debug_use_as_romanization)
                 },
-                isFetching = isFetching,
-                onSelect = {
-                    viewModel.selectAttemptForRole(
-                        role,
-                        attempt
-                    )
-                },
-                onDismiss = {
-                    dialogRole = null
-                    viewModel.closeDialog()
-                }
+                applying = applying,
+                needsMain = role != OnlineLyricDebugViewModel.ResultRole.MAIN && availableMain == null,
+                onSelect = { viewModel.confirmPreview(preview) },
+                onDismiss = viewModel::closeDialog
             )
         }
 
@@ -756,6 +744,7 @@ private fun CandidateSection(
     selectedResult: OnlineLyricFetcher.LyricResult?,
     preview: (OnlineLyricFetcher.LyricResult?) -> String,
     clearTitle: String? = null,
+    clearEnabled: Boolean = true,
     onClear: (() -> Unit)? = null,
     onOpen: (OnlineLyricFetcher.ProviderAttempt) -> Unit
 ) {
@@ -773,17 +762,17 @@ private fun CandidateSection(
         SourceResultRow(
             title = clearTitle.orEmpty(),
             preview = "",
-            enabled = true,
+            enabled = clearEnabled,
             selected = false,
             onClick = onClear
         )
     }
     attempts.forEach { attempt ->
         val result = attempt.result
-        val selected = result != null && result == selectedResult
+        val selected = sameCandidate(result, selectedResult)
         SourceResultRow(
             title = attempt.provider.displayName(context),
-            preview = preview(result),
+            preview = remember(result) { preview(result) },
             enabled = true,
             selected = selected,
             onClick = { onOpen(attempt) }
@@ -841,9 +830,10 @@ private fun AttemptResultDialog(
     romanText: String,
     canSelect: Boolean,
     selectLabel: String,
-    isFetching: Boolean,
+    applying: Boolean,
     onSelect: () -> Unit,
     onDismiss: () -> Unit,
+    needsMain: Boolean = false,
     details: String? = null
 ) {
     MiuixBlurDialog(
@@ -857,7 +847,7 @@ private fun AttemptResultDialog(
                 } ?: text.ifBlank { stringResource(R.string.online_lyric_rematch_no_lyrics) }
             ResultTextSections(
                 mainText = bodyText,
-                details = details,
+                details = if (needsMain) stringResource(R.string.online_lyric_debug_need_main) else details,
                 translationText = if (attempt.result?.error == null) translationText else "",
                 romanText = if (attempt.result?.error == null) romanText else "",
                 modifier = Modifier
@@ -871,12 +861,12 @@ private fun AttemptResultDialog(
             ) {
                 if (canSelect) {
                     Button(
-                    onClick = onSelect,
-                    enabled = !isFetching,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(selectLabel)
-                }
+                        onClick = onSelect,
+                        enabled = !applying && !needsMain,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (applying) stringResource(R.string.online_lyric_debug_applying) else selectLabel)
+                    }
                 }
                 Button(onClick = onDismiss, modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.online_lyric_debug_close))

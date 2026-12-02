@@ -11,6 +11,7 @@ internal object OnlineTranslationAligner {
     data class Binding(val text: String, val shared: SharedTranslation? = null)
 
     private data class Match(val first: Int, val last: Int = first)
+    private data class TextMatch(val match: Match? = null, val ambiguous: Boolean = false)
 
     fun align(
         main: List<LyricLine>,
@@ -18,74 +19,149 @@ internal object OnlineTranslationAligner {
         translations: Map<Long, String>,
         toleranceMs: Long,
     ): Map<Int, Binding> {
-        if (main.isEmpty() || donor.isEmpty() || translations.isEmpty()) return emptyMap()
-        val mainStarts = main.map { it.startTime }
+        if (main.isEmpty() || translations.isEmpty()) return emptyMap()
+        val originalIndices = main.indices.filter { main[it].text.isNotBlank() }
+        val primary = originalIndices.map(main::get)
+        val references = donor.filter { it.text.isNotBlank() }
+        val mainStarts = primary.map { it.startTime }
         if (mainStarts.zipWithNext().any { (a, b) -> a > b } ||
-            donor.zipWithNext().any { (a, b) -> a.startTime > b.startTime }
+            references.zipWithNext().any { (a, b) -> a.startTime > b.startTime }
         ) return emptyMap()
+        val translationStarts = translations.keys.sorted()
+        if (references.isEmpty()) {
+            if (primary.size < 2 || mainStarts != translationStarts || primary.indices.any { index ->
+                    matchingText(primary[index].text).isEmpty() ||
+                        !mainStarts.isSeparateLine(index, primary[index].endTime, primary.getOrNull(index - 1)?.endTime)
+                }
+            ) return emptyMap()
+            return originalIndices.associateWith { Binding(translations.getValue(main[it].startTime)) }
+        }
 
-        val mainText = main.map { matchingText(it.text) }
-        val donorText = donor.map { matchingText(it.text) }
+        val mainText = primary.map { matchingText(it.text) }
+        val donorText = references.map { matchingText(it.text) }
         val uniqueMain = uniqueTextIndices(mainText)
         val uniqueDonor = uniqueTextIndices(donorText)
         val anchors = uncrossed(donorText.mapIndexed { index, text ->
             uniqueMain[text]?.takeIf {
-                uniqueDonor[text] == index && main[it].endTime > main[it].startTime &&
-                    donor[index].endTime > donor[index].startTime
+                uniqueDonor[text] == index && primary[it].endTime > primary[it].startTime &&
+                    references[index].endTime > references[index].startTime
             }?.let { Match(it) }
         })
         val offsets = anchors.mapIndexedNotNull { index, match ->
-            match?.let { mainStarts[it.first] - donor[index].startTime }
+            match?.let { mainStarts[it.first] - references[index].startTime }
         }.sorted()
         val offset = offsets.getOrNull(offsets.size / 2)?.takeIf { median ->
             val agreeing = offsets.count { abs(it - median) <= toleranceMs }
             agreeing >= 2 && agreeing > offsets.size / 2
         } ?: 0L
         val timedAnchors = anchors.mapIndexed { index, match ->
-            match?.takeIf { abs(mainStarts[it.first] - donor[index].startTime - offset) <= toleranceMs }
+            match?.takeIf { abs(mainStarts[it.first] - references[index].startTime - offset) <= toleranceMs }
         }
 
-        val upperBounds = IntArray(donor.size)
-        var upper = main.lastIndex
-        for (index in donor.indices.reversed()) {
+        val upperBounds = IntArray(references.size)
+        var upper = primary.lastIndex
+        for (index in references.indices.reversed()) {
             upperBounds[index] = upper
             timedAnchors[index]?.let { upper = it.first - 1 }
         }
-        val donorStartCounts = donor.groupingBy { it.startTime }.eachCount()
+        val donorStartCounts = references.groupingBy { it.startTime }.eachCount()
         val donorStarts = donorStartCounts.keys.toList()
-        val translationStarts = translations.keys.sorted()
+        val attached = references.map { reference ->
+            translationStarts.nearest(reference.startTime, toleranceMs)
+                ?.takeIf { donorStartCounts[reference.startTime] == 1 &&
+                    donorStarts.nearest(it, toleranceMs) == reference.startTime }
+                ?.let(translations::get)
+        }
         var lower = 0
-        val proposed = donor.mapIndexed { index, reference ->
+        val proposed = references.mapIndexed { index, reference ->
             val anchor = timedAnchors[index]
             val text = donorText[index]
-            val attached = if (donorStartCounts[reference.startTime] != 1) null else {
-                translationStarts.nearest(reference.startTime, toleranceMs)
-                    ?.takeIf { donorStarts.nearest(it, toleranceMs) == reference.startTime }
-                    ?.let(translations::get)
-            }
-            val match = if (text.isEmpty() || reference.endTime <= reference.startTime) null else attached?.let {
-                (anchor ?: findMatch(
-                    main, mainStarts, mainText, reference, text, offset, toleranceMs, lower, upperBounds[index],
-                ))?.let { match -> match to it }
+            val match = when {
+                attached[index] == null || text.isEmpty() || reference.endTime <= reference.startTime -> TextMatch()
+                anchor != null -> TextMatch(anchor)
+                else -> findMatch(
+                    primary, mainStarts, mainText, reference, text, offset, toleranceMs, lower, upperBounds[index],
+                )
             }
             if (anchor != null) lower = anchor.last + 1
             match
         }
-        val accepted = uncrossed(proposed.map { it?.first })
+        val accepted = uncrossed(proposed.map { it.match })
+        val boundaries = uncrossed(accepted.mapIndexed { index, match -> match ?: timedAnchors[index] })
+        val mainKeys = mainText.toHashSet()
+        val timingMatches = matchOneToOneByTime(primary, mainStarts, references, boundaries, offset, toleranceMs) { row, index ->
+            val search = proposed[index]
+            mainText[row].isNotEmpty() && donorText[index].isNotEmpty() && donorText[index] !in mainKeys &&
+                search.match == null && !search.ambiguous
+        }
         return buildMap {
-            for ((index, match) in accepted.withIndex()) {
-                if (match == null) continue
-                val text = checkNotNull(proposed[index]).second
+            for (index in references.indices) {
+                val match = accepted[index] ?: timingMatches[index] ?: continue
+                val text = attached[index] ?: continue
                 val shared = if (match.first == match.last) null else SharedTranslation(
                     text = text,
                     memberStarts = mainStarts.subList(match.first, match.last + 1).toList(),
-                    endTime = main[match.last].endTime,
+                    endTime = primary[match.last].endTime,
                 )
                 val binding = Binding(text, shared)
-                for (member in match.first..match.last) put(member, binding)
+                for (member in match.first..match.last) put(originalIndices[member], binding)
             }
         }
     }
+
+    /** A whole unmatched span must agree in both directions before any line can borrow a clock match. */
+    private fun matchOneToOneByTime(
+        primary: List<LyricLine>,
+        mainStarts: List<Long>,
+        references: List<TranslationReferenceLine>,
+        boundaries: List<Match?>,
+        offset: Long,
+        toleranceMs: Long,
+        canUsePair: (row: Int, reference: Int) -> Boolean,
+    ): Map<Int, Match> = buildMap {
+        val referenceStarts = references.map { it.startTime }
+        var firstReference = 0
+        var firstRow = 0
+        for (nextReference in 0..references.size) {
+            val boundary = if (nextReference == references.size) Match(primary.size)
+                else boundaries[nextReference] ?: continue
+            val count = nextReference - firstReference
+            if (count > 0 && count == boundary.first - firstRow) {
+                val rows = firstRow until boundary.first
+                val donorRows = firstReference until nextReference
+                val exact = rows.all { row -> mainStarts[row] == referenceStarts[firstReference + row - firstRow] + offset }
+                val bounded = firstReference > 0 && nextReference < references.size
+                val startTolerance = if (bounded && !exact) toleranceMs else 0L
+                val paired = rows.all { row ->
+                    val index = firstReference + row - firstRow
+                    val line = primary[row]
+                    val reference = references[index]
+                    canUsePair(row, index) &&
+                        mainStarts.isSeparateLine(row, line.endTime, primary.getOrNull(row - 1)?.endTime) &&
+                        referenceStarts.isSeparateLine(index, reference.endTime, references.getOrNull(index - 1)?.endTime) &&
+                        mainStarts.isUniqueInWindow(row, rows, reference.startTime + offset, startTolerance) &&
+                        referenceStarts.isUniqueInWindow(index, donorRows, line.startTime - offset, startTolerance) &&
+                        line.startTime < reference.endTime + offset && reference.startTime + offset < line.endTime &&
+                        abs(line.endTime - reference.endTime - offset) <= toleranceMs
+                }
+                if (paired) for (row in rows) put(firstReference + row - firstRow, Match(row))
+            }
+            firstReference = nextReference + 1
+            firstRow = boundary.last + 1
+        }
+    }
+
+    private fun List<Long>.isSeparateLine(index: Int, end: Long, previousEnd: Long?): Boolean {
+        val start = this[index]
+        return start >= 0 && end > start &&
+            (index == 0 || this[index - 1] < start) && (previousEnd == null || previousEnd <= start) &&
+            (index == lastIndex || end <= this[index + 1])
+    }
+
+    private fun List<Long>.isUniqueInWindow(index: Int, span: IntRange, time: Long, toleranceMs: Long): Boolean =
+        abs(this[index] - time) <= toleranceMs &&
+            (index == span.first || this[index - 1] < time - toleranceMs) &&
+            (index == span.last || this[index + 1] > time + toleranceMs)
 
     private fun findMatch(
         main: List<LyricLine>,
@@ -97,11 +173,12 @@ internal object OnlineTranslationAligner {
         toleranceMs: Long,
         lower: Int,
         upper: Int,
-    ): Match? {
+    ): TextMatch {
         val targetStart = reference.startTime + offset
         val targetEnd = reference.endTime + offset
         val firstPossible = starts.lowerBound(targetStart - toleranceMs).coerceAtLeast(lower)
         var match: Match? = null
+        var conflictingBoundary = false
         for (first in firstPossible..upper) {
             if (starts[first] > targetStart + toleranceMs) break
             var offsetInText = 0
@@ -118,14 +195,17 @@ internal object OnlineTranslationAligner {
                 if (offsetInText == expected.length) {
                     if (first != last && (starts.getOrNull(first - 1) == starts[first] ||
                             starts.getOrNull(last + 1) == starts[last])
-                    ) break
-                    if (match != null) return null
+                    ) {
+                        conflictingBoundary = true
+                        break
+                    }
+                    if (match != null) return TextMatch(ambiguous = true)
                     match = Match(first, last)
                     break
                 }
             }
         }
-        return match
+        return TextMatch(match, conflictingBoundary)
     }
 
     /** Reject both sides of a conflict when they cannot be placed in a monotonic, non-overlapping order. */
@@ -155,7 +235,9 @@ internal object OnlineTranslationAligner {
     }
 
     private fun matchingText(text: String): String = buildString {
-        Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT).codePoints().forEach { codePoint ->
+        val lyrics = OnlineLyricDuetAligner.textWithoutExplicitRole(text)
+        val normalized = LyricChineseNormalizer.toSimplified(Normalizer.normalize(lyrics, Normalizer.Form.NFKC))
+        normalized.lowercase(Locale.ROOT).codePoints().forEach { codePoint ->
             val type = Character.getType(codePoint)
             if (Character.isLetterOrDigit(codePoint) || type == Character.NON_SPACING_MARK.toInt() ||
                 type == Character.COMBINING_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt()

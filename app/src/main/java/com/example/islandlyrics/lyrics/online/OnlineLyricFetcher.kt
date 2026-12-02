@@ -54,9 +54,14 @@ import javax.net.ssl.HostnameVerifier
  * 在线歌词获取器
  * 支持从多个在线源(酷狗/网易/LrcApi)获取带时间轴的歌词
  */
-class OnlineLyricFetcher(
-    private val networkAllowed: () -> Boolean = { true }
+class OnlineLyricFetcher internal constructor(
+    private val networkAllowed: () -> Boolean,
+    private val providerLookup: (suspend (LyricQuery, OnlineLyricProvider) -> LyricResult?)?,
+    private val trackIdLookup: (suspend (OnlineLyricProvider, String) -> LyricResult?)? = null,
+    private val diagnosticFetchTimeoutMs: Long = DIAGNOSTIC_FETCH_TIMEOUT_MS
 ) {
+    constructor(networkAllowed: () -> Boolean = { true }) : this(networkAllowed, null)
+
 
     data class LyricQuery(
         val title: String,
@@ -131,7 +136,26 @@ class OnlineLyricFetcher(
         val translationReference: TranslationReference? = null,
         // Raw provider results own their translation clock. Older composed cache entries cannot prove this.
         val translationUsesOwnTimeline: Boolean = true,
-    )
+    ) {
+        val hasTranslationContent: Boolean get() = !translationLyrics.isNullOrBlank() ||
+            parsedLines.orEmpty().any { !it.translation.isNullOrBlank() }
+        val hasRomanContent: Boolean get() = !romanLyrics.isNullOrBlank() ||
+            parsedLines.orEmpty().any { !it.roma.isNullOrBlank() }
+
+        internal fun withoutClearedSidecars(translation: Boolean, roman: Boolean): LyricResult {
+            if (!translation && !roman) return this
+            return copy(
+                translationLyrics = translationLyrics.takeUnless { translation },
+                translationReference = translationReference.takeUnless { translation },
+                romanLyrics = romanLyrics.takeUnless { roman },
+                parsedLines = parsedLines?.map { line ->
+                    line.copy(translation = line.translation.takeUnless { translation },
+                        sharedTranslation = line.sharedTranslation.takeUnless { translation },
+                        roma = line.roma.takeUnless { roman })
+                }
+            )
+        }
+    }
 
     data class ProviderAttempt(
         val provider: OnlineLyricProvider,
@@ -148,6 +172,11 @@ class OnlineLyricFetcher(
         val bestResult: LyricResult?,
         val attempts: List<ProviderAttempt>,
         val usedCleanTitleFallback: Boolean
+    )
+
+    data class DiagnosticProgress(
+        val attempts: List<ProviderAttempt>,
+        val usableMain: LyricResult?
     )
 
     private data class DiagnosticQueryPlan(
@@ -196,7 +225,7 @@ class OnlineLyricFetcher(
         val id = provider.normalizeTrackId(trackId) ?: return null
         if (!networkAllowed()) return null
         currentCoroutineContext().ensureActive()
-        val result = when (provider) {
+        val result = if (trackIdLookup != null) trackIdLookup(provider, id) else when (provider) {
             OnlineLyricProvider.QQMusic -> qqMusicProvider.fetchById(id)
             OnlineLyricProvider.Kugou -> kugouProvider.fetchById(id)
             OnlineLyricProvider.SodaMusic -> sodaMusicProvider.fetchById(id)
@@ -245,7 +274,8 @@ class OnlineLyricFetcher(
         providerOrderIds: List<String> = OnlineLyricProvider.defaultIds(),
         useSmartSelection: Boolean = true,
         disabledProviderIds: Set<String> = emptySet(),
-        collectAllResults: Boolean = false
+        collectAllResults: Boolean = false,
+        onDiagnosticProgress: ((DiagnosticProgress) -> Unit)? = null
     ): FetchOutcome {
         val providerOrder = OnlineLyricProvider.normalizeOrder(providerOrderIds)
             .filterNot { it.id in disabledProviderIds }
@@ -268,7 +298,8 @@ class OnlineLyricFetcher(
                 providerOrder = providerOrder,
                 useSmartSelection = useSmartSelection,
                 cachedAppleAliases = cachedAppleAliases,
-                onAppleAliasesResolved = onAppleAliasesResolved
+                onAppleAliasesResolved = onAppleAliasesResolved,
+                onProgress = onDiagnosticProgress
             )
         }
 
@@ -536,7 +567,8 @@ class OnlineLyricFetcher(
         providerOrder: List<OnlineLyricProvider>,
         useSmartSelection: Boolean,
         cachedAppleAliases: List<AppleMusicCatalogAlias>,
-        onAppleAliasesResolved: (suspend (List<AppleMusicCatalogAlias>) -> Unit)?
+        onAppleAliasesResolved: (suspend (List<AppleMusicCatalogAlias>) -> Unit)?,
+        onProgress: ((DiagnosticProgress) -> Unit)?
     ): FetchOutcome = coroutineScope {
         val plans = mutableListOf(
             DiagnosticQueryPlan(query, providerOrder, "exact", false)
@@ -589,22 +621,20 @@ class OnlineLyricFetcher(
             )
         }
 
-        suspend fun execute(plan: DiagnosticQueryPlan): DiagnosticQueryResult {
-            val versionRefTitle = if (plan.variant.startsWith("apple_alias:")) {
-                "${query.title} ${plan.query.title}".trim()
-            } else {
-                query.title
-            }
-            val attempts = fetchAllProviders(
-                query = plan.query,
-                providerOrder = plan.providers,
-                usedCleanTitleFallback = plan.isFallback,
-                queryVariant = plan.variant,
-                collectAllResults = true,
-                useSmartSelection = useSmartSelection,
-                versionReferenceTitle = versionRefTitle
-            )
-            val best = selector.selectBestResult(
+        val providerPriority = providerOrder.withIndex().associate { it.value to it.index }
+        val resultOrder = compareByDescending<LyricResult> { it.score }
+            .thenByDescending { it.hasSyllable }
+            .thenBy { providerPriority[it.provider] ?: Int.MAX_VALUE }
+        val attemptOrder = compareBy<ProviderAttempt> { providerPriority[it.provider] ?: Int.MAX_VALUE }
+            .thenByDescending { it.result?.score ?: Int.MIN_VALUE }
+            .thenBy { it.queryVariant }
+
+        fun versionReference(plan: DiagnosticQueryPlan): String =
+            if (plan.variant.startsWith("apple_alias:")) "${query.title} ${plan.query.title}".trim()
+            else query.title
+
+        fun select(plan: DiagnosticQueryPlan, attempts: List<ProviderAttempt>): LyricResult? =
+            selector.selectBestResult(
                 attempts = attempts,
                 targetTitle = plan.query.title,
                 targetArtist = plan.query.artist,
@@ -612,12 +642,65 @@ class OnlineLyricFetcher(
                 useSmartSelection = useSmartSelection,
                 targetAlbum = plan.query.album,
                 targetDurationMs = plan.query.durationMs,
-                versionReferenceTitle = versionRefTitle
+                versionReferenceTitle = versionReference(plan)
             )
+
+        // Each bounded query contributes at most one event per source. Scoring and UI work
+        // stay outside the provider timeout, and never touch the objects used for final scoring.
+        val completed = onProgress?.let {
+            Channel<Triple<Int, DiagnosticQueryPlan, ProviderAttempt>>(Channel.UNLIMITED)
+        }
+        val publisher = completed?.let { channel ->
+            launch {
+                val batches = sortedMapOf<Int, MutableList<ProviderAttempt>>()
+                val scored = sortedMapOf<Int, DiagnosticQueryResult>()
+                for ((index, plan, attempt) in channel) {
+                    val batch = batches.getOrPut(index) { mutableListOf() }.apply { add(attempt) }
+                    val progress = withContext(Dispatchers.Default) {
+                        val copies = batch.sortedBy { providerPriority[it.provider] }
+                            .map { it.copy(result = it.result?.copy()) }
+                        val best = select(plan, copies)
+                        fun isSafeBase(result: LyricResult?): Boolean = selector.isAcceptableMatch(
+                            result, plan.query.title, plan.query.artist, plan.query.album,
+                            plan.query.durationMs, versionReference(plan)
+                        )
+                        val safeMain = best?.takeIf(::isSafeBase) ?: select(
+                            plan, copies.filter { isSafeBase(it.result) }.map { it.copy(result = it.result?.copy()) }
+                        )
+                        scored[index] = DiagnosticQueryResult(plan, copies, safeMain)
+                        DiagnosticProgress(
+                            attempts = scored.values.flatMap { it.attempts }.sortedWith(attemptOrder),
+                            usableMain = scored.values.mapNotNull { it.bestResult }.minWithOrNull(resultOrder)
+                        )
+                    }
+                    onProgress(progress)
+                }
+            }
+        }
+
+        suspend fun execute(index: Int, plan: DiagnosticQueryPlan): DiagnosticQueryResult {
+            val attempts = fetchAllProviders(
+                query = plan.query,
+                providerOrder = plan.providers,
+                usedCleanTitleFallback = plan.isFallback,
+                queryVariant = plan.variant,
+                collectAllResults = true,
+                useSmartSelection = useSmartSelection,
+                versionReferenceTitle = versionReference(plan),
+                onAttemptCompleted = completed?.let { channel ->
+                    { attempt ->
+                        val result = attempt.result
+                        if (result != null && result.error == null) {
+                            channel.trySend(Triple(index, plan, attempt.copy(result = result.copy())))
+                        }
+                    }
+                }
+            )
+            val best = withContext(Dispatchers.Default) { select(plan, attempts) }
             return DiagnosticQueryResult(plan, attempts, best)
         }
 
-        val baseResults = plans.map { plan -> async { execute(plan) } }.awaitAll()
+        val baseResults = plans.mapIndexed { index, plan -> async { execute(index, plan) } }.awaitAll()
         val aliasResolution = aliasesDeferred.await()
         val filteredAliases = aliasResolution.aliases
             .filterNot {
@@ -634,7 +717,7 @@ class OnlineLyricFetcher(
         val aliases = (filteredAliases.ifEmpty { aliasResolution.aliases.take(1) })
             .take(MAX_DIAGNOSTIC_ALIAS_QUERIES)
         val aliasProviders = providerOrder.filterNot { it == OnlineLyricProvider.AppleMusic }
-        val aliasResults = aliases.map { alias ->
+        val aliasResults = aliases.mapIndexed { index, alias ->
             val aliasQuery = query.copy(
                 title = alias.title,
                 artist = alias.artist,
@@ -643,6 +726,7 @@ class OnlineLyricFetcher(
             )
             async {
                 execute(
+                    plans.size + index,
                     DiagnosticQueryPlan(
                         query = aliasQuery,
                         providers = aliasProviders,
@@ -652,16 +736,11 @@ class OnlineLyricFetcher(
                 )
             }
         }.awaitAll()
+        completed?.close()
+        publisher?.join()
 
         val results = baseResults + aliasResults
-        val providerPriority = providerOrder.withIndex().associate { it.value to it.index }
-        val best = results.mapNotNull { it.bestResult }
-            .sortedWith(
-                compareByDescending<LyricResult> { it.score }
-                    .thenByDescending { it.hasSyllable }
-                    .thenBy { providerPriority[it.provider] ?: Int.MAX_VALUE }
-            )
-            .firstOrNull()
+        val best = results.mapNotNull { it.bestResult }.minWithOrNull(resultOrder)
         val isrcBridgeAttempt = if (shouldResolveAliases) {
             val verifiedAliases = aliasResolution.aliases
             val canonicalIsrc = verifiedAliases.firstNotNullOfOrNull { it.isrc }
@@ -700,11 +779,7 @@ class OnlineLyricFetcher(
             null
         }
         val allAttempts = (results.flatMap { it.attempts } + listOfNotNull(isrcBridgeAttempt))
-            .sortedWith(
-                compareBy<ProviderAttempt> { providerPriority[it.provider] ?: Int.MAX_VALUE }
-                    .thenByDescending { it.result?.score ?: Int.MIN_VALUE }
-                    .thenBy { it.queryVariant }
-            )
+            .sortedWith(attemptOrder)
         FetchOutcome(
             query = query,
             bestResult = best,
@@ -723,7 +798,8 @@ class OnlineLyricFetcher(
         queryVariant: String = if (usedCleanTitleFallback) "fallback" else "exact",
         collectAllResults: Boolean = false,
         useSmartSelection: Boolean = true,
-        versionReferenceTitle: String = query.title
+        versionReferenceTitle: String = query.title,
+        onAttemptCompleted: ((ProviderAttempt) -> Unit)? = null
     ): List<ProviderAttempt> {
         return withContext(Dispatchers.IO) {
             raceProviders(
@@ -734,9 +810,10 @@ class OnlineLyricFetcher(
                 collectAllResults = collectAllResults,
                 useSmartSelection = useSmartSelection,
                 versionReferenceTitle = versionReferenceTitle,
-                fetchTimeoutMs = if (collectAllResults) DIAGNOSTIC_FETCH_TIMEOUT_MS else FETCH_TIMEOUT_MS,
+                fetchTimeoutMs = if (collectAllResults) diagnosticFetchTimeoutMs else FETCH_TIMEOUT_MS,
+                onAttemptCompleted = onAttemptCompleted,
                 fetchSingleProvider = { provider ->
-                    when (provider) {
+                    if (providerLookup != null) providerLookup(query, provider) else when (provider) {
                         OnlineLyricProvider.QQMusic -> qqMusicProvider.fetch(
                             query.title,
                             query.artist,
@@ -814,6 +891,7 @@ class OnlineLyricFetcher(
         lrcWaitForSyllableMs: Long = LRC_WAIT_FOR_SYLLABLE_MS,
         plainNoSyllableGraceMs: Long = PLAIN_NO_SYLLABLE_GRACE_MS,
         prioritySidecarGraceMs: Long = PRIORITY_SIDECAR_GRACE_MS,
+        onAttemptCompleted: ((ProviderAttempt) -> Unit)? = null,
         fetchSingleProvider: suspend (OnlineLyricProvider) -> LyricResult?
     ): List<ProviderAttempt> = supervisorScope {
         if (providerOrder.isEmpty()) return@supervisorScope emptyList()
@@ -852,17 +930,21 @@ class OnlineLyricFetcher(
         try {
             if (collectAllResults) {
                 val completedResults = linkedMapOf<OnlineLyricProvider, ProviderAttempt>()
+                fun record(attempt: ProviderAttempt) {
+                    if (completedResults.putIfAbsent(attempt.provider, attempt) == null) {
+                        onAttemptCompleted?.invoke(attempt)
+                    }
+                }
                 withTimeoutOrNull(fetchTimeoutMs) {
                     while (completedResults.size < providerOrder.size) {
-                        val attempt = attemptChannel.receive()
-                        completedResults[attempt.provider] = attempt
+                        record(attemptChannel.receive())
                     }
                 }
                 deferreds.forEach { deferred ->
                     if (deferred.isCompleted && !deferred.isCancelled) {
                         runCatching { deferred.getCompleted() }
                             .getOrNull()
-                            ?.let { completedResults.putIfAbsent(it.provider, it) }
+                            ?.let(::record)
                     } else {
                         deferred.cancel()
                     }

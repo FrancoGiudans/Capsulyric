@@ -1114,6 +1114,8 @@
     <string name="online_lyric_debug_reset_order">恢复默认顺序</string>
     <string name="online_lyric_debug_fetch">获取歌词</string>
     <string name="online_lyric_debug_fetch_cached">优先使用缓存获取歌词</string>
+    <string name="online_lyric_debug_applying">正在应用…</string>
+    <string name="online_lyric_debug_need_main">请先选用主歌词，或等待匹配的主歌词返回。</string>
     <string name="online_lyric_debug_fetching">获取中...</string>
     <string name="online_lyric_debug_force_refresh">忽略缓存并强制联网刷新</string>
     <string name="online_lyric_debug_fetch_mode_smart">获取模式: 智能获取</string>
