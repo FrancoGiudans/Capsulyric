@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
@@ -118,7 +119,8 @@ fun MiuixBlurScaffold(
     
     CompositionLocalProvider(
         LocalMiuixBlurBackdrop provides backdrop,
-        LocalMiuixBlurEnabled provides blurEnabled
+        LocalMiuixBlurEnabled provides blurEnabled,
+        LocalMiuixPopupHostAvailable provides true,
     ) {
         Scaffold(
             modifier = modifier,
@@ -131,7 +133,11 @@ fun MiuixBlurScaffold(
             contentWindowInsets = effectiveWindowInsets,
             popupHost = popupHost
         ) { paddingValues ->
-            Box(modifier = if (blurEnabled) Modifier.layerBackdrop(backdrop) else Modifier) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (blurEnabled) Modifier.layerBackdrop(backdrop) else Modifier)
+            ) {
                 content(paddingValues)
             }
         }
