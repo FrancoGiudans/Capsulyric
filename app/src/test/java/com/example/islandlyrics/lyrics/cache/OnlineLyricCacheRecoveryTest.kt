@@ -127,7 +127,10 @@ class OnlineLyricCacheRecoveryTest {
         val dir = temporaryFolder.newFolder()
         val media = LyricRepository.MediaInfo("Title", "Artist", "test.music", 200_000)
         val original = listOf(LyricLine(1_000, 3_000, "走れ"), LyricLine(3_200, 5_000, "声を上げて"))
-        val reference = TranslationReference("netease", listOf(TranslationReferenceLine(1_000, 5_000, "走れ、声を上げて")))
+        val reference = TranslationReference("netease", listOf(
+            TranslationReferenceLine(1_000, 1_000, ""),
+            TranslationReferenceLine(1_000, 5_000, "走れ、声を上げて"),
+        ))
         val incoming = cachedResult().copy(
             lyrics = "[00:01.000]走れ\n[00:03.200]声を上げて", parsedLines = original, hasSyllable = false,
             translationLyrics = "[00:01.000]跑吧，让声音响起", romanLyrics = null,
@@ -151,6 +154,31 @@ class OnlineLyricCacheRecoveryTest {
         assertNull(legacy.translationReference)
         assertFalse(legacy.translationUsesOwnTimeline)
         assertEquals(original, legacy.parsedLines)
+        val legacyLines = OnlineLyricPresentationProcessor.prepare(legacy, rule, filterInfoLines = false).lines
+        assertEquals(listOf("跑吧，让声音响起", null), legacyLines.map { it.translation })
+    }
+
+    @Test
+    fun emptyTranslationReferenceKeepsItsExactClockAfterCacheReload() {
+        val dir = temporaryFolder.newFolder()
+        val media = LyricRepository.MediaInfo("Title", "Artist", "test.music", 200_000)
+        val reference = TranslationReference("netease", emptyList())
+        val incoming = cachedResult().copy(
+            lyrics = "[00:01.000]First\n[00:04.000]Second",
+            parsedLines = listOf(LyricLine(1_000, 3_000, "First"), LyricLine(4_000, 6_000, "Second")),
+            hasSyllable = false,
+            translationLyrics = "[00:01.000]第一句\n[00:04.000]第二句",
+            translationReference = reference,
+            translationUsesOwnTimeline = false,
+        )
+        cacheStore(dir).saveLyricResult(media, media.title, media.artist, incoming)
+
+        val restored = requireNotNull(cacheStore(dir).getCachedLyric(media, media.title, media.artist)).result
+        assertEquals(reference, restored.translationReference)
+        val rule = ParserRule(media.packageName, receiveOnlineTranslation = true)
+        val lines = OnlineLyricPresentationProcessor.prepare(restored, rule, filterInfoLines = false).lines
+        assertEquals(listOf("第一句", "第二句"), lines.map { it.translation })
+        assertTrue(lines.all { it.sharedTranslation == null })
     }
 
     @Test

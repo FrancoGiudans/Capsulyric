@@ -220,6 +220,12 @@ internal object OnlineLyricDuetAligner {
         val isMultiArtistTrack: Boolean
     )
 
+    private val emptyArtistMatcher = ArtistMatcher(emptySet(), emptyMap(), isMultiArtistTrack = false)
+
+    /** Applies built-in speaker labels to the comparison text. */
+    internal fun textWithoutExplicitRole(text: String): String =
+        stripMatchingSidecarPrefix(text, emptyArtistMatcher, emptySet()) ?: text
+
     private fun applyTextSpeakerAlignment(
         lines: List<LyricLine>,
         context: TrackFilterContext,
@@ -548,9 +554,7 @@ internal object OnlineLyricDuetAligner {
             }
         val rawArtists = (listOfNotNull(context.artist, context.rawArtist, context.matchedArtist) + featuredFromTitles)
             .filter { it.isNotBlank() }
-        if (rawArtists.isEmpty()) {
-            return ArtistMatcher(emptySet(), emptyMap(), isMultiArtistTrack = false)
-        }
+        if (rawArtists.isEmpty()) return emptyArtistMatcher
 
         val canonicalTokens = LinkedHashSet<String>()
         val aliasToCanonical = LinkedHashMap<String, String>()

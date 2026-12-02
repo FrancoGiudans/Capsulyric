@@ -546,9 +546,9 @@ class OnlineLyricDebugViewModel internal constructor(
                     _usedCleanTitleFallback.value = usedCleanTitleFallback
                 }
                 showSelection(selection, combined, updateAvailableMain = updatesCurrentCandidates)
-                if (mainUpdate == MainSelectionUpdate.MANUAL) {
+                if (mainUpdate == MainSelectionUpdate.MANUAL && updatesCurrentCandidates) {
                     userSelectedDuringSearch = true
-                    selectedAttempts = if (updatesCurrentCandidates) (chosen + listOfNotNull(idAttempt)).distinct() else emptyList()
+                    selectedAttempts = (chosen + listOfNotNull(idAttempt)).distinct()
                 }
                 _cacheStatus.value = s(R.string.online_lyric_debug_cache_written_fmt, combined.api)
             }
