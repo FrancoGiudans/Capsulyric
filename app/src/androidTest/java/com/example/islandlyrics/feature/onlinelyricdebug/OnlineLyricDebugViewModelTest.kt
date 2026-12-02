@@ -27,12 +27,14 @@ import com.example.islandlyrics.lyrics.source.OnlineLyricSource
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -186,23 +188,178 @@ class OnlineLyricDebugViewModelTest {
         assertNull(disk.translationReference)
     }
 
-    @Test fun restartedSearchAndRapidReturnToTheSameSongInvalidateOldPreviews() = runBlocking {
-        val allowSlow = CompletableDeferred<Unit>()
+    @Test fun automaticSidecarUpdateKeepsManualMainWhenAForcedRefreshStartsAfterward() = runBlocking {
+        val translationAvailable = AtomicBoolean(false)
         val vm = viewModel { provider ->
-            when (provider) {
-                fast -> lyric(fast)
-                slow -> {
-                    allowSlow.await()
-                    lyric(slow)
-                }
+            when {
+                provider == fast -> lyric(fast)
+                provider == slow && translationAvailable.get() -> lyric(slow, translation = "New translation")
                 else -> null
             }
         }
         onMain { vm.fetchLyrics(forceRefresh = true) }
+        eventually { vm.isFetching.value == false && vm.selectedMainResult.value?.provider == fast }
+        val attempt = awaitAttempt(vm, fast)
+        onMain { vm.confirmPreview(open(vm, attempt, ResultRole.MAIN)) }
+        eventually { vm.isApplyingSelection.value == false && vm.dialogAttempt.value == null }
+
+        translationAvailable.set(true)
+        onMain { vm.rematchSidecarLyrics() }
+        eventually { vm.isFetching.value == false }
+        onMain {
+            assertEquals("New translation", repo.liveParsedLyrics.value?.lines?.first()?.translation)
+        }
+
+        val resolved = CompletableDeferred<Boolean>()
+        val replacementReturned = AtomicBoolean(false)
+        onMain {
+            playback = OnlineLyricSource(app, OnlineLyricFetcher({ true }, providerLookup = { _, provider ->
+                if (provider == slow) {
+                    replacementReturned.set(true)
+                    lyric(slow, text = "Automatic replacement")
+                } else null
+            })).also { source ->
+                source.fetchFor(title, artist, player, forceRefresh = true) { resolved.complete(it) }
+            }
+        }
+        assertTrue(withTimeout(9_000) { resolved.await() })
+        assertTrue(replacementReturned.get())
+        onMain {
+            val line = repo.liveParsedLyrics.value?.lines?.first()
+            assertEquals("Original line", line?.text)
+            assertEquals("New translation", line?.translation)
+        }
+        val disk = requireNotNull(cache.getCachedLyric(metadata, title, artist)).result
+        assertEquals(fast, disk.provider)
+        assertTrue(disk.translationLyrics.orEmpty().contains("New translation"))
+    }
+
+    @Test fun failedTrialQueryStillUsesTheAppliedCacheAfterReturningToTheSong() = runBlocking {
+        val appliedTitle = "Accepted correction"
+        val vm = newModel(OnlineLyricFetcher({ true }, providerLookup = { query, provider ->
+            if (provider == fast && query.title == appliedTitle) lyric(fast).copy(matchedTitle = appliedTitle) else null
+        }))
+        onMain {
+            vm.updateCustomMatchTitle(appliedTitle)
+            vm.updateCustomMatchArtist(artist)
+            vm.rematchLyrics()
+        }
+        eventually { vm.isFetching.value == false && vm.selectedMainResult.value?.provider == fast }
+        onMain {
+            vm.updateCustomMatchTitle("Failed correction")
+            vm.rematchLyrics()
+        }
+        eventually { vm.isFetching.value == false && !vm.error.value.isNullOrBlank() }
+
+        assertReplayUsesCache()
+        assertEquals(appliedTitle, cache.resolveQuery(metadata, title, artist, false).first)
+    }
+
+    @Test fun replayRecoversAnExistingCacheFromBeforeTheFailedQueryFix() = runBlocking {
+        val appliedTitle = "Previously applied title"
+        cache.saveLyricResult(metadata, appliedTitle, artist, lyric(fast).copy(matchedTitle = appliedTitle),
+            matchOverride = appliedTitle to artist)
+        val id = cache.getLyricCacheSummaries().single { it.packageName == player && it.title == title }.id
+        val file = File(app.filesDir, "cache_store/lyrics/${id.take(2)}/$id.json")
+        file.writeText(JSONObject(file.readText()).put("cachedAt", 1_000L)
+            .put("overrideUpdatedAt", 2_000L).put("overrideTitle", "Previously failed title").toString())
+
+        assertReplayUsesCache()
+        assertEquals(appliedTitle, cache.resolveQuery(metadata, title, artist, false).first)
+        assertNull(cache.getCachedLyric(metadata, "Previously failed title", artist))
+    }
+
+    @Test fun confirmingAnEarlyTrialResultCommitsItsQueryBeforeTheSlowSourceReturns() = runBlocking {
+        val trialTitle = "Trial correction"
+        val allowSlow = CompletableDeferred<Unit>()
+        val vm = newModel(OnlineLyricFetcher({ true }, providerLookup = { query, provider ->
+            when {
+                query.title == title && provider == fast -> lyric(fast, translation = "Old translation")
+                query.title == trialTitle && provider == fast -> lyric(fast, text = "Chosen correction").copy(matchedTitle = trialTitle)
+                query.title == trialTitle && provider == slow -> {
+                    allowSlow.await()
+                    lyric(slow, text = "Late alternative").copy(matchedTitle = trialTitle)
+                }
+                else -> null
+            }
+        }, diagnosticFetchTimeoutMs = 30_000L))
+        onMain { vm.fetchLyrics(forceRefresh = true) }
+        eventually { vm.isFetching.value == false && vm.selectedMainResult.value?.provider == fast }
+        onMain {
+            vm.updateCustomMatchTitle(trialTitle)
+            vm.updateCustomMatchArtist("")
+            vm.rematchLyrics()
+        }
+        val attempt = awaitAttempt(vm, fast)
+        assertEquals(title to artist, cache.resolveQuery(metadata, title, artist, false))
+        assertNull(cache.getCachedLyric(metadata, trialTitle, artist))
+        onMain {
+            assertEquals("Original line", repo.liveParsedLyrics.value?.lines?.first()?.text)
+            vm.clearSidecarForRole(ResultRole.TRANSLATION)
+        }
+        eventually { vm.isApplyingSelection.value == false && vm.selectedTranslationResult.value == null }
+        assertEquals(title to artist, cache.resolveQuery(metadata, title, artist, false))
+        assertFalse(requireNotNull(cache.getCachedLyric(metadata, title, artist)).result.hasTranslationContent)
+        onMain {
+            vm.syncCurrentSongQuery()
+            vm.confirmPreview(open(vm, attempt, ResultRole.MAIN))
+        }
+        eventually { vm.isApplyingSelection.value == false && vm.selectedMainResult.value?.matchedTitle == trialTitle }
+        onMain {
+            assertTrue(vm.isFetching.value == true)
+            assertEquals("Chosen correction", repo.liveParsedLyrics.value?.lines?.first()?.text)
+        }
+        assertEquals(trialTitle to artist, cache.resolveQuery(metadata, title, artist, false))
+        assertEquals("Chosen correction", cache.getCachedLyric(metadata, trialTitle, artist)?.result?.parsedLines?.first()?.text)
+        allowSlow.complete(Unit)
+        eventually { vm.isFetching.value == false }
+        onMain { assertEquals("Chosen correction", repo.liveParsedLyrics.value?.lines?.first()?.text) }
+    }
+
+    @Test fun aTrialReplacesTheSingleSongInstrumentalMarkerOnlyAfterFindingLyrics() = runBlocking {
+        val correctedTitle = "Find lyrics for this song"
+        val hasLyrics = AtomicBoolean(false)
+        val vm = newModel(OnlineLyricFetcher({ true }, providerLookup = { query, provider ->
+            if (hasLyrics.get() && query.title == correctedTitle && provider == fast) {
+                lyric(fast).copy(matchedTitle = correctedTitle)
+            } else null
+        }))
+        onMain { vm.markCurrentSongInstrumental() }
+        eventually { vm.isInstrumental.value == true && vm.isApplyingSelection.value == false }
+        onMain {
+            vm.updateCustomMatchTitle(correctedTitle)
+            vm.rematchLyrics()
+        }
+        eventually { vm.isFetching.value == false && !vm.error.value.isNullOrBlank() }
+        assertTrue(cache.getCurrentSongState(metadata, title, artist, false).isInstrumental)
+        assertEquals(title to artist, cache.resolveQuery(metadata, title, artist, false))
+
+        hasLyrics.set(true)
+        onMain { vm.rematchLyrics() }
+        eventually { vm.isFetching.value == false && vm.selectedMainResult.value?.matchedTitle == correctedTitle }
+        assertFalse(cache.getCurrentSongState(metadata, title, artist, false).isInstrumental)
+        assertEquals(correctedTitle to artist, cache.resolveQuery(metadata, title, artist, false))
+        onMain { assertEquals("Original line", repo.liveParsedLyrics.value?.lines?.first()?.text) }
+    }
+
+    @Test fun restartedSearchAndRapidReturnToTheSameSongInvalidateOldPreviews() = runBlocking {
+        val allowSlow = CompletableDeferred<Unit>()
+        val vm = newModel(OnlineLyricFetcher({ true }, providerLookup = { query, provider ->
+            when (provider) {
+                fast -> lyric(fast).copy(matchedTitle = query.title)
+                slow -> {
+                    allowSlow.await()
+                    lyric(slow).copy(matchedTitle = query.title)
+                }
+                else -> null
+            }
+        }))
+        onMain { vm.fetchLyrics(forceRefresh = true) }
         val firstAttempt = awaitAttempt(vm, fast)
         val first = onMain { open(vm, firstAttempt, ResultRole.MAIN) }
         onMain {
-            vm.fetchLyrics(forceRefresh = true)
+            vm.updateCustomMatchTitle("Abandoned correction")
+            vm.rematchLyrics()
             vm.confirmPreview(first)
             assertNull(vm.selectedMainResult.value)
         }
@@ -221,22 +378,24 @@ class OnlineLyricDebugViewModelTest {
             assertEquals(0, publications)
         }
         assertNull(cache.getCachedLyric(metadata, title, artist))
+        assertNull(cache.getCachedLyric(metadata, "Abandoned correction", artist))
+        assertEquals(title to artist, cache.resolveQuery(metadata, title, artist, false))
     }
 
     @Test fun automaticCompletionPublishesOnceAndFailedCorrectionKeepsThePreviousLyrics() = runBlocking {
         val slowRelease = CompletableDeferred<Unit>()
-        val correctedLyricsAvailable = AtomicBoolean(false)
+        val addSidecar = AtomicBoolean(false)
+        val draftWasSearchedAgain = AtomicBoolean(false)
         val vm = newModel(OnlineLyricFetcher({ true }, providerLookup = { query, provider ->
             when {
                 query.title == "Unmatched correction" -> {
-                    if (provider == fast && correctedLyricsAvailable.get()) {
-                        lyric(fast, text = "New main", translation = "New translation").copy(matchedTitle = query.title)
-                    } else null
+                    if (addSidecar.get()) draftWasSearchedAgain.set(true)
+                    null
                 }
                 provider == fast -> lyric(fast)
                 provider == slow -> {
                     slowRelease.await()
-                    lyric(slow)
+                    lyric(slow, translation = "New translation".takeIf { addSidecar.get() })
                 }
                 else -> null
             }
@@ -264,14 +423,15 @@ class OnlineLyricDebugViewModelTest {
         assertNull(cache.getCachedLyric(metadata, "Unmatched correction", artist))
         assertTrue(cache.getCachedLyric(metadata, title, artist) != null)
 
-        correctedLyricsAvailable.set(true)
+        addSidecar.set(true)
         onMain { vm.rematchSidecarLyrics() }
         eventually { vm.isFetching.value == false }
         onMain {
-            assertEquals(applied, repo.liveParsedLyrics.value)
-            assertEquals(1, publications)
-            assertTrue(vm.attempts.value.orEmpty().any { it.result?.translationLyrics?.contains("New translation") == true })
+            val line = repo.liveParsedLyrics.value?.lines?.first()
+            assertEquals("Original line", line?.text)
+            assertEquals("New translation", line?.translation)
         }
+        assertFalse(draftWasSearchedAgain.get())
         assertNull(cache.getCachedLyric(metadata, "Unmatched correction", artist))
     }
 
@@ -413,6 +573,27 @@ class OnlineLyricDebugViewModelTest {
                 event.recycle()
             }
             SystemClock.sleep(14)
+        }
+    }
+
+    private suspend fun assertReplayUsesCache() {
+        val resolved = CompletableDeferred<Boolean>()
+        val usedNetwork = AtomicBoolean(false)
+        onMain {
+            repo.updateMediaMetadata("Another song", artist, player, 0L, mediaId = "second")
+            repo.updateMediaMetadata(title, artist, player, 0L, mediaId = "first")
+            playback = OnlineLyricSource(app, OnlineLyricFetcher({ true }, providerLookup = { _, _ ->
+                usedNetwork.set(true)
+                null
+            })).also { source ->
+                source.fetchFor(title, artist, player) { resolved.complete(it) }
+            }
+        }
+        assertTrue("Replaying the song should resolve from the applied cache", withTimeout(9_000) { resolved.await() })
+        assertFalse(usedNetwork.get())
+        onMain {
+            assertEquals("Online Cache", repo.liveParsedLyrics.value?.apiPath)
+            assertEquals("Original line", repo.liveParsedLyrics.value?.lines?.first()?.text)
         }
     }
 

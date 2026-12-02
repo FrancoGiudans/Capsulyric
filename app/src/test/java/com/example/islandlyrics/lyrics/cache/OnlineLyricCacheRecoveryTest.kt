@@ -33,32 +33,63 @@ class OnlineLyricCacheRecoveryTest {
     private val lyrics = "[00:01.000]$body"
 
     @Test
-    fun savingANewQueryKeepsThePreviouslyAppliedPayloadUnderItsOriginalQuery() {
+    fun successfulCorrectionStoresTheNewQueryAndLyricsTogether() {
         val dir = temporaryFolder.newFolder()
         val media = LyricRepository.MediaInfo("Player title", "Artist", "test.player", 0)
         val store = cacheStore(dir)
         store.saveLyricResult(media, media.title, media.artist, cachedResult())
-        val id = store.getLyricCacheSummaries().single().id
-        val file = entryFile(dir, id)
-        file.writeText(JSONObject(file.readText()).apply { remove("queryTitle"); remove("queryArtist") }.toString())
-        store.saveMatchOverride(media, "Corrected title", media.artist)
+        val corrected = "Corrected title" to media.artist
+        val result = cachedResult().copy(lyrics = "[00:01.000]Replacement", hasSyllable = false,
+            parsedLines = listOf(LyricLine(1_000, 2_000, "Replacement")))
+
+        store.saveLyricResult(media, corrected.first, corrected.second, result, matchOverride = corrected)
+
         val reloaded = cacheStore(dir)
-        assertEquals("Corrected title", reloaded.resolveQuery(media, media.title, media.artist, false).first)
-        assertNull(reloaded.getCachedLyric(media, "Corrected title", media.artist))
-        assertNull(reloaded.getCurrentSongState(media, media.title, media.artist, false).cachedLyricUpdatedAt)
-        assertEquals(cachedResult().lyrics, reloaded.getCachedLyric(media, media.title, media.artist)?.result?.lyrics)
+        assertEquals(corrected, reloaded.resolveQuery(media, media.title, media.artist, false))
+        assertEquals(result.lyrics, reloaded.getCachedLyric(media, corrected.first, corrected.second)?.result?.lyrics)
+        assertNull(reloaded.getCachedLyric(media, media.title, media.artist))
     }
 
     @Test
-    fun correctingAnArtistOnlyQueryDoesNotTreatTheOldBlankTitleAsAWildcard() {
+    fun legacyFailedCorrectionRecoversTheExactAppliedArtistOnlyQuery() {
         val dir = temporaryFolder.newFolder()
         val media = LyricRepository.MediaInfo("", "Artist", "test.player", 0)
         val store = cacheStore(dir)
         store.saveLyricResult(media, "", media.artist, cachedResult())
-        assertTrue(store.saveMatchOverride(media, "Specific title", media.artist))
+        val file = entryFile(dir, store.getLyricCacheSummaries().single().id)
+        file.writeText(JSONObject(file.readText()).put("cachedAt", 1_000L)
+            .put("overrideUpdatedAt", 2_000L).put("overrideTitle", "Failed title").toString())
+
         val reloaded = cacheStore(dir)
-        assertNull(reloaded.getCachedLyric(media, "Specific title", media.artist))
+        assertEquals("" to media.artist, reloaded.resolveQuery(media, "", media.artist, false))
+        assertNull(reloaded.getCachedLyric(media, "Failed title", media.artist))
+        assertNull(reloaded.getCachedLyric(media.copy(packageName = "different.player"), "", media.artist))
         assertEquals(cachedResult().lyrics, reloaded.getCachedLyric(media, "", media.artist)?.result?.lyrics)
+
+        reloaded.saveLyricResult(media, "", media.artist, cachedResult().copy(api = "refresh"))
+        assertTrue(JSONObject(file.readText()).optString("overrideTitle").isEmpty())
+        assertEquals("" to media.artist, cacheStore(dir).resolveQuery(media, "", media.artist, false))
+        assertEquals("refresh", cacheStore(dir).getCachedLyric(media, "", media.artist)?.result?.api)
+    }
+
+    @Test
+    fun legacyRecoveryRequiresAnOlderCompleteCachedQuery() {
+        val dir = temporaryFolder.newFolder()
+        val media = LyricRepository.MediaInfo("Title", "Artist", "test.player", 0)
+        val store = cacheStore(dir)
+        store.saveLyricResult(media, media.title, media.artist, cachedResult())
+        val file = entryFile(dir, store.getLyricCacheSummaries().single().id)
+        val entry = JSONObject(file.readText()).put("cachedAt", 1_000L).put("overrideTitle", "Other query")
+        for (adjust in listOf<(JSONObject) -> Unit>(
+            { it.put("overrideUpdatedAt", 1_000L) },
+            { it.put("overrideUpdatedAt", 2_000L).remove("queryArtist") },
+            { it.put("overrideUpdatedAt", 2_000L).put("lyricifyImported", true) }
+        )) {
+            val fixture = JSONObject(entry.toString()).also(adjust)
+            file.writeText(fixture.toString())
+            val reloaded = cacheStore(dir)
+            assertEquals("Other query" to media.artist, reloaded.resolveQuery(media, media.title, media.artist, false))
+        }
     }
 
     @Test
@@ -66,7 +97,9 @@ class OnlineLyricCacheRecoveryTest {
         val dir = temporaryFolder.newFolder()
         val media = LyricRepository.MediaInfo("Title", "Artist", "test.player", 0)
         val store = cacheStore(dir)
-        store.saveLyricResult(media, media.title, media.artist, cachedResult())
+        val applied = "Applied correction" to media.artist
+        val attempted = "Interrupted correction" to media.artist
+        store.saveLyricResult(media, applied.first, applied.second, cachedResult(), matchOverride = applied)
         val id = store.getLyricCacheSummaries().single().id
         val file = entryFile(dir, id)
         val index = indexFile(dir)
@@ -76,12 +109,17 @@ class OnlineLyricCacheRecoveryTest {
         index.copyTo(File(old, "index.json"))
         File(journal, "manifest.json").writeText(JSONObject().put("ids", JSONArray(listOf(id)))
             .put("existingIds", JSONArray(listOf(id))).put("hadIndex", true).toString())
-        file.writeText(JSONObject(file.readText()).put("lyrics", "uncommitted").toString())
+        file.writeText(JSONObject(file.readText()).put("lyrics", "uncommitted")
+            .put("overrideTitle", attempted.first).put("queryTitle", attempted.first).toString())
+        index.writeText(JSONObject(index.readText()).put("entries", JSONObject()).toString())
         val reloaded = cacheStore(dir)
-        assertEquals(cachedResult().lyrics, reloaded.getCachedLyric(media, media.title, media.artist)?.result?.lyrics)
+        assertEquals(applied, reloaded.resolveQuery(media, media.title, media.artist, false))
+        assertEquals(cachedResult().lyrics, reloaded.getCachedLyric(media, applied.first, applied.second)?.result?.lyrics)
+        assertNull(reloaded.getCachedLyric(media, attempted.first, attempted.second))
         assertFalse(journal.exists())
-        reloaded.saveLyricResult(media, media.title, media.artist, cachedResult().copy(api = "retry"))
-        assertEquals("retry", reloaded.getCachedLyric(media, media.title, media.artist)?.result?.api)
+        reloaded.saveLyricResult(media, attempted.first, attempted.second, cachedResult().copy(api = "retry"), matchOverride = attempted)
+        assertEquals(attempted, reloaded.resolveQuery(media, media.title, media.artist, false))
+        assertEquals("retry", reloaded.getCachedLyric(media, attempted.first, attempted.second)?.result?.api)
     }
 
     @Test
@@ -231,8 +269,8 @@ class OnlineLyricCacheRecoveryTest {
         val instrumental = ordinary.copy(title = "Instrumental", rawTitle = "Instrumental")
         val lyric = cachedResult()
         store.saveLyricResult(ordinary, ordinary.title, ordinary.artist, lyric)
-        store.saveMatchOverride(customMatch, "Matched title", customMatch.artist)
-        store.saveLyricResult(customMatch, "Matched title", customMatch.artist, lyric)
+        store.saveLyricResult(customMatch, "Matched title", customMatch.artist, lyric,
+            matchOverride = "Matched title" to customMatch.artist)
         store.markInstrumental(instrumental)
         val before = store.getLyricCacheSummaries().single { it.title == customMatch.title }
         assertTrue(before.hasCachedLyrics && before.hasTranslation && before.hasRomanization)
@@ -259,8 +297,7 @@ class OnlineLyricCacheRecoveryTest {
         val filesDir = temporaryFolder.newFolder()
         val store = cacheStore(filesDir)
         val track = LyricRepository.MediaInfo("Imported", "Artist", "test.player", 200_000)
-        store.saveMatchOverride(track, track.title, track.artist)
-        store.saveLyricResult(track, track.title, track.artist, cachedResult())
+        store.saveLyricResult(track, track.title, track.artist, cachedResult(), matchOverride = track.title to track.artist)
         val id = store.getLyricCacheSummaries().single().id
         val file = entryFile(filesDir, id)
         val entry = JSONObject(file.readText())
@@ -297,8 +334,7 @@ class OnlineLyricCacheRecoveryTest {
         val missing = LyricRepository.MediaInfo("Missing", "Artist", "test.player", 200_000)
         val unreadable = missing.copy(title = "Unreadable", rawTitle = "Unreadable")
         for (track in listOf(missing, unreadable)) {
-            store.saveMatchOverride(track, track.title, track.artist)
-            store.saveLyricResult(track, track.title, track.artist, cachedResult())
+            store.saveLyricResult(track, track.title, track.artist, cachedResult(), matchOverride = track.title to track.artist)
         }
         val before = store.getLyricCacheSummaries().associateBy { it.title }
         val missingFile = entryFile(filesDir, before.getValue(missing.title).id)
@@ -327,7 +363,8 @@ class OnlineLyricCacheRecoveryTest {
         val store = cacheStore(filesDir)
         val match = LyricRepository.MediaInfo("Match", "Artist", "test.player", 200_000)
         val instrumental = match.copy(title = "Instrumental", rawTitle = "Instrumental")
-        store.saveMatchOverride(match, match.title, match.artist)
+        store.saveLyricResult(match, match.title, match.artist, cachedResult(), matchOverride = match.title to match.artist)
+        store.clearLyricCache()
         store.markInstrumental(instrumental)
         val entries = store.getLyricCacheSummaries()
         val indexFile = indexFile(filesDir)

@@ -1,5 +1,7 @@
 package com.example.islandlyrics.lyrics.online
 
+import com.example.islandlyrics.lyrics.online.OnlineLyricCommitCoordinator.MainSelectionUpdate
+import com.example.islandlyrics.lyrics.online.OnlineLyricCommitCoordinator.Outcome
 import com.example.islandlyrics.lyrics.state.LyricRepository.MediaInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -21,7 +23,7 @@ class OnlineLyricCommitCoordinatorTest {
                 started.complete(Unit)
                 release.await()
                 writes += "user"
-                commits.pageApplied(true)
+                commits.pageApplied(MainSelectionUpdate.MANUAL)
             }
         }
         started.await()
@@ -34,6 +36,22 @@ class OnlineLyricCommitCoordinatorTest {
         assertEquals(OnlineLyricCommitCoordinator.Outcome.PUBLISHED,
             commits.background(commits.ticket(), reapply = true) { writes += "reapply" })
         assertEquals(listOf("user", "reapply"), writes)
+    }
+
+    @Test fun keepingTheMainSelectionPreservesItsProtectionAndInvalidatesEarlierFetches() = runBlocking {
+        val commits = OnlineLyricCommitCoordinator().apply { observeTrack(first) }
+        commits.withCommit { commits.pageApplied(MainSelectionUpdate.MANUAL) }
+        val beforeSidecars = commits.ticket()
+        commits.withCommit { commits.pageApplied(MainSelectionUpdate.KEEP) }
+
+        assertEquals(Outcome.ALREADY_APPLIED,
+            commits.background(beforeSidecars, reapply = true, save = { fail("stale disk write") }) { fail("stale playback") })
+        assertEquals(Outcome.ALREADY_APPLIED,
+            commits.background(commits.ticket(), save = { fail("overwritten manual cache") }) { fail("overwritten manual lyrics") })
+
+        commits.withCommit { commits.pageApplied(MainSelectionUpdate.AUTOMATIC) }
+        commits.withCommit { commits.pageApplied(MainSelectionUpdate.KEEP) }
+        assertEquals(Outcome.PUBLISHED, commits.background(commits.ticket()) {})
     }
 
     @Test fun metadataEnrichmentPreservesPlaybackButDifferentIdsAndReturningSongsInvalidateIt() = runBlocking {

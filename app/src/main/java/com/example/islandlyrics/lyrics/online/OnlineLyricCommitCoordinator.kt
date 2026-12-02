@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.withLock
 internal class OnlineLyricCommitCoordinator {
     data class Ticket(val track: Long, val revision: Long)
     enum class Outcome { PUBLISHED, ALREADY_APPLIED, OBSOLETE }
+    enum class MainSelectionUpdate { KEEP, MANUAL, AUTOMATIC }
 
     private val commits = Mutex()
     private var metadata: LyricRepository.MediaInfo? = null
@@ -40,12 +41,14 @@ internal class OnlineLyricCommitCoordinator {
 
     suspend fun <T> withCommit(block: suspend () -> T): T = commits.withLock { block() }
 
-    fun queryChanged() { revision++ }
-
-    fun pageApplied(manualSelection: Boolean) {
+    fun pageApplied(update: MainSelectionUpdate) {
         revision++
         hasPageResult = true
-        manual = manualSelection
+        when (update) {
+            MainSelectionUpdate.KEEP -> Unit
+            MainSelectionUpdate.MANUAL -> manual = true
+            MainSelectionUpdate.AUTOMATIC -> manual = false
+        }
     }
 
     fun instrumentalChanged(marked: Boolean) {

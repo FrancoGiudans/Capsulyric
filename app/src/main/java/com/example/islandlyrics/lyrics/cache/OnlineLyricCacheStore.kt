@@ -253,10 +253,10 @@ class OnlineLyricCacheStore(context: Context) {
                 else null
             matchId?.let { readEntryFile(it) }
         }
-        val matchOverride = entry?.toMatchOverride()
-
         val rawFallbackTitle = mediaInfo.rawTitle.ifBlank { fallbackTitle }
         val rawFallbackArtist = mediaInfo.rawArtist.ifBlank { fallbackArtist }
+        val matchOverride = entry?.recoverAppliedMatchOverride(rawFallbackTitle, rawFallbackArtist)
+            ?: entry?.toMatchOverride()
 
         val effective = when {
             matchOverride != null && (!matchOverride.title.isNullOrBlank() || !matchOverride.artist.isNullOrBlank()) -> {
@@ -684,12 +684,23 @@ class OnlineLyricCacheStore(context: Context) {
         mediaInfo: LyricRepository.MediaInfo,
         queryTitle: String,
         queryArtist: String,
-        result: OnlineLyricFetcher.LyricResult
+        result: OnlineLyricFetcher.LyricResult,
+        matchOverride: Pair<String, String>? = null
     ) = synchronized(lock) {
         ensureMigrated()
         val id = buildEntryId(mediaInfo)
-        val existing = readEntryFile(id)
         val now = System.currentTimeMillis()
+        val existing = if (matchOverride == null) {
+            readEntryFile(id) ?: readEntryFile(buildLegacyEntryId(mediaInfo))
+        } else null
+        val savedOverride = if (matchOverride != null) {
+            MatchOverride(matchOverride.first.trim(), matchOverride.second.trim(), now)
+        } else {
+            existing?.recoverAppliedMatchOverride(
+                mediaInfo.rawTitle.ifBlank { mediaInfo.title },
+                mediaInfo.rawArtist.ifBlank { mediaInfo.artist }
+            )
+        }
         val merged = CacheEntry(
             id = id,
             packageName = mediaInfo.packageName,
@@ -698,9 +709,9 @@ class OnlineLyricCacheStore(context: Context) {
             rawTitle = mediaInfo.rawTitle,
             rawArtist = mediaInfo.rawArtist,
             duration = mediaInfo.duration,
-            overrideTitle = existing?.overrideTitle,
-            overrideArtist = existing?.overrideArtist,
-            overrideUpdatedAt = existing?.overrideUpdatedAt,
+            overrideTitle = savedOverride?.title ?: existing?.overrideTitle,
+            overrideArtist = savedOverride?.artist ?: existing?.overrideArtist,
+            overrideUpdatedAt = savedOverride?.updatedAt ?: existing?.overrideUpdatedAt,
             instrumental = false,
             instrumentalUpdatedAt = null,
             queryTitle = queryTitle,
@@ -726,37 +737,6 @@ class OnlineLyricCacheStore(context: Context) {
             updatedAt = now
         )
         writeSelectionEntry(merged)
-    }
-
-    fun saveMatchOverride(
-        mediaInfo: LyricRepository.MediaInfo, title: String, artist: String, useRawMetadata: Boolean = false
-    ) = synchronized(lock) {
-        ensureMigrated()
-        val sanitizedTitle = title.trim()
-        val sanitizedArtist = artist.trim()
-        val id = buildEntryId(mediaInfo)
-        val now = System.currentTimeMillis()
-        val previous = readEntryFile(id) ?: readEntryFile(buildLegacyEntryId(mediaInfo))
-        val oldQuery = resolveQuery(mediaInfo, mediaInfo.title, mediaInfo.artist, useRawMetadata)
-        val base = previous ?: CacheEntry(
-            id = id, packageName = mediaInfo.packageName, title = mediaInfo.title, artist = mediaInfo.artist,
-            rawTitle = mediaInfo.rawTitle, rawArtist = mediaInfo.rawArtist, duration = mediaInfo.duration
-        )
-        val merged = base.copy(
-            id = id,
-            queryTitle = base.queryTitle ?: oldQuery.first.takeIf { base.hasLyricContent() },
-            queryArtist = base.queryArtist ?: oldQuery.second.takeIf { base.hasLyricContent() },
-            overrideTitle = sanitizedTitle,
-            overrideArtist = sanitizedArtist,
-            overrideUpdatedAt = now,
-            instrumental = false,
-            instrumentalUpdatedAt = null,
-            updatedAt = now
-        )
-        writeSelectionEntry(merged)
-        val effectiveTitle = sanitizedTitle.ifBlank { mediaInfo.rawTitle.ifBlank { mediaInfo.title } }
-        val effectiveArtist = sanitizedArtist.ifBlank { mediaInfo.rawArtist.ifBlank { mediaInfo.artist } }
-        oldQuery != (effectiveTitle to effectiveArtist)
     }
 
     fun markInstrumental(mediaInfo: LyricRepository.MediaInfo) = synchronized(lock) {
@@ -1445,6 +1425,20 @@ class OnlineLyricCacheStore(context: Context) {
             artist = artist,
             updatedAt = overrideUpdatedAt ?: updatedAt
         )
+    }
+
+    private fun CacheEntry.recoverAppliedMatchOverride(fallbackTitle: String, fallbackArtist: String): MatchOverride? {
+        val stored = toMatchOverride() ?: return null
+        val appliedAt = cachedAt ?: return null
+        val overrideAt = overrideUpdatedAt ?: return null
+        val appliedTitle = queryTitle ?: return null
+        val appliedArtist = queryArtist ?: return null
+        // Older rematches saved the new search terms ahead of their result.
+        if (lyricifyImported || instrumental || !hasLyricContent() || overrideAt <= appliedAt ||
+            (appliedTitle.isBlank() && appliedArtist.isBlank()) ||
+            matchesQuery(stored.title ?: fallbackTitle, stored.artist ?: fallbackArtist)
+        ) return null
+        return MatchOverride(appliedTitle, appliedArtist, appliedAt)
     }
 
     private fun CacheEntry.hasLyricContent(): Boolean {
