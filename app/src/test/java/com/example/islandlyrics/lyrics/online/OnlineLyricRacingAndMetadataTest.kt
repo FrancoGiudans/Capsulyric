@@ -1,11 +1,15 @@
 package com.example.islandlyrics.lyrics.online
 
+import com.example.islandlyrics.lyrics.online.provider.AppleMusicCatalogAlias
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.lyrics.online.selection.OnlineLyricSelector
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.runtime.metadata.isSameTrackForOnlineFetch
 import com.example.islandlyrics.runtime.metadata.needsMetadataStabilizationDelay
 import com.example.islandlyrics.runtime.metadata.shouldRefetchOnMetadataEnriched
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -14,6 +18,98 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OnlineLyricRacingAndMetadataTest {
+
+    @Test
+    fun exhaustiveSearchPublishesIndependentSnapshotsBeforeTheSlowSource() = runBlocking {
+        val fast = OnlineLyricProvider.Lrclib
+        val slow = OnlineLyricProvider.QQMusic
+        for (smart in listOf(false, true)) {
+            val release = CompletableDeferred<Unit>()
+            val first = CompletableDeferred<OnlineLyricFetcher.DiagnosticProgress>()
+            val fetcher = OnlineLyricFetcher({ true }, providerLookup = { query, provider ->
+                if (provider == slow) release.await()
+                OnlineLyricFetcher.LyricResult(provider.id, "[00:01]line",
+                    listOf(OnlineLyricFetcher.LyricLine(1000, 2000, "line")), provider == slow, provider = provider,
+                    matchedTitle = query.title, matchedArtist = query.artist)
+            })
+            val order = listOf(slow, fast)
+            val disabled = OnlineLyricProvider.entries.filterNot { it in order }.map { it.id }.toSet()
+            suspend fun fetch(progress: ((OnlineLyricFetcher.DiagnosticProgress) -> Unit)?) = fetcher.fetchLyrics(
+                "Title", "Artist", providerOrderIds = order.map { it.id }, disabledProviderIds = disabled,
+                useSmartSelection = smart, collectAllResults = true, onDiagnosticProgress = progress)
+            val pending = async { fetch { first.complete(it) } }
+            val early = withTimeout(4000) { first.await() }
+            assertFalse(pending.isCompleted)
+            val preview = requireNotNull(early.attempts.single().result)
+            val originalScore = preview.score
+            assertEquals(fast, early.usableMain?.provider)
+            release.complete(Unit)
+            val complete = pending.await()
+            val baseline = fetch(null)
+            assertEquals(baseline.bestResult, complete.bestResult)
+            assertEquals(baseline.attempts.map { it.copy(durationMs = 0) }, complete.attempts.map { it.copy(durationMs = 0) })
+            assertEquals(order, complete.attempts.map { it.provider })
+            assertEquals(originalScore, preview.score)
+            if (!smart) {
+                assertEquals(150, originalScore)
+                assertEquals(0, complete.attempts.last().result?.score)
+            }
+        }
+    }
+
+    @Test
+    fun cleanTitleStreamsWhileExactIsPendingAndAliasesKeepTheirExistingOrder() = runBlocking {
+        val provider = OnlineLyricProvider.QQMusic
+        val exactTitle = "A song (Studio)"
+        val alias = AppleMusicCatalogAlias("Localized song", "Artist", "Album", 180_000, "123", null, "jp")
+        val exactRelease = CompletableDeferred<Unit>()
+        val aliasStarted = CompletableDeferred<Unit>()
+        val cleanReported = CompletableDeferred<OnlineLyricFetcher.DiagnosticProgress>()
+        val fetcher = OnlineLyricFetcher({ true }, providerLookup = { query, source ->
+            when (query.title) {
+                exactTitle -> exactRelease.await()
+                alias.title -> aliasStarted.complete(Unit)
+            }
+            OnlineLyricFetcher.LyricResult(source.id, "[00:01]${query.title}",
+                listOf(OnlineLyricFetcher.LyricLine(1000, 2000, query.title)), false, provider = source,
+                matchedTitle = query.title, matchedArtist = query.artist)
+        })
+        val pending = async {
+            fetcher.fetchLyrics(
+                title = exactTitle, artist = "Artist", album = "Album",
+                cachedAppleAliases = listOf(alias), collectAllResults = true,
+                disabledProviderIds = OnlineLyricProvider.entries.filterNot { it == provider }.map { it.id }.toSet(),
+                onDiagnosticProgress = { progress ->
+                    if (progress.attempts.any { it.queryVariant == "clean_title" }) cleanReported.complete(progress)
+                }
+            )
+        }
+        val early = withTimeout(4_000) { cleanReported.await() }
+        assertEquals("A song", early.attempts.single().queryTitle)
+        assertFalse(aliasStarted.isCompleted)
+        exactRelease.complete(Unit)
+        withTimeout(4_000) { aliasStarted.await() }
+        val outcome = pending.await()
+        assertEquals(setOf("exact", "clean_title", "apple_alias:jp"), outcome.attempts.filter { it.provider == provider }
+            .map { it.queryVariant }.toSet())
+    }
+
+    @Test
+    fun diagnosticTimeoutKeepsCompletedSourcesAndReportsUnfinishedProviders() = runBlocking {
+        val fast = OnlineLyricProvider.QQMusic
+        val slow = OnlineLyricProvider.Kugou
+        val reported = mutableListOf<OnlineLyricProvider>()
+        val attempts = OnlineLyricFetcher().raceProviders(
+            OnlineLyricFetcher.LyricQuery("Title", "Artist"), listOf(fast, slow), false, "exact", true, true,
+            fetchTimeoutMs = 150, onAttemptCompleted = { reported += it.provider }
+        ) { provider ->
+            if (provider == slow) CompletableDeferred<Unit>().await()
+            null
+        }
+        assertEquals(listOf(fast), reported)
+        assertEquals(listOf(fast, slow), attempts.map { it.provider })
+        assertTrue(attempts.last().result?.error.orEmpty().contains("Timed out"))
+    }
 
     @Test
     fun smartRaceWaitsForSlowerSyllableProviderInsteadOfCancellingAfterFastPlainLrc() = runBlocking {

@@ -33,6 +33,58 @@ class OnlineLyricCacheRecoveryTest {
     private val lyrics = "[00:01.000]$body"
 
     @Test
+    fun savingANewQueryKeepsThePreviouslyAppliedPayloadUnderItsOriginalQuery() {
+        val dir = temporaryFolder.newFolder()
+        val media = LyricRepository.MediaInfo("Player title", "Artist", "test.player", 0)
+        val store = cacheStore(dir)
+        store.saveLyricResult(media, media.title, media.artist, cachedResult())
+        val id = store.getLyricCacheSummaries().single().id
+        val file = entryFile(dir, id)
+        file.writeText(JSONObject(file.readText()).apply { remove("queryTitle"); remove("queryArtist") }.toString())
+        store.saveMatchOverride(media, "Corrected title", media.artist)
+        val reloaded = cacheStore(dir)
+        assertEquals("Corrected title", reloaded.resolveQuery(media, media.title, media.artist, false).first)
+        assertNull(reloaded.getCachedLyric(media, "Corrected title", media.artist))
+        assertNull(reloaded.getCurrentSongState(media, media.title, media.artist, false).cachedLyricUpdatedAt)
+        assertEquals(cachedResult().lyrics, reloaded.getCachedLyric(media, media.title, media.artist)?.result?.lyrics)
+    }
+
+    @Test
+    fun correctingAnArtistOnlyQueryDoesNotTreatTheOldBlankTitleAsAWildcard() {
+        val dir = temporaryFolder.newFolder()
+        val media = LyricRepository.MediaInfo("", "Artist", "test.player", 0)
+        val store = cacheStore(dir)
+        store.saveLyricResult(media, "", media.artist, cachedResult())
+        assertTrue(store.saveMatchOverride(media, "Specific title", media.artist))
+        val reloaded = cacheStore(dir)
+        assertNull(reloaded.getCachedLyric(media, "Specific title", media.artist))
+        assertEquals(cachedResult().lyrics, reloaded.getCachedLyric(media, "", media.artist)?.result?.lyrics)
+    }
+
+    @Test
+    fun interruptedSelectionRecoversBothFilesAndCanBeRetried() {
+        val dir = temporaryFolder.newFolder()
+        val media = LyricRepository.MediaInfo("Title", "Artist", "test.player", 0)
+        val store = cacheStore(dir)
+        store.saveLyricResult(media, media.title, media.artist, cachedResult())
+        val id = store.getLyricCacheSummaries().single().id
+        val file = entryFile(dir, id)
+        val index = indexFile(dir)
+        val journal = File(index.parentFile, "lyricify-import-transaction")
+        val old = File(journal, "old").also { assertTrue(it.mkdirs()) }
+        file.copyTo(File(old, "$id.json"))
+        index.copyTo(File(old, "index.json"))
+        File(journal, "manifest.json").writeText(JSONObject().put("ids", JSONArray(listOf(id)))
+            .put("existingIds", JSONArray(listOf(id))).put("hadIndex", true).toString())
+        file.writeText(JSONObject(file.readText()).put("lyrics", "uncommitted").toString())
+        val reloaded = cacheStore(dir)
+        assertEquals(cachedResult().lyrics, reloaded.getCachedLyric(media, media.title, media.artist)?.result?.lyrics)
+        assertFalse(journal.exists())
+        reloaded.saveLyricResult(media, media.title, media.artist, cachedResult().copy(api = "retry"))
+        assertEquals("retry", reloaded.getCachedLyric(media, media.title, media.artist)?.result?.api)
+    }
+
+    @Test
     fun cacheReloadRestoresTheDonorAndRebuildsTheSharedTranslation() {
         val dir = temporaryFolder.newFolder()
         val media = LyricRepository.MediaInfo("Title", "Artist", "test.music", 200_000)

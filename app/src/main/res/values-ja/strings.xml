@@ -1111,6 +1111,8 @@
     <string name="online_lyric_debug_reset_order">順序をリセット</string>
     <string name="online_lyric_debug_fetch">歌詞を取得</string>
     <string name="online_lyric_debug_fetch_cached">キャッシュから読み込み</string>
+    <string name="online_lyric_debug_applying">適用中…</string>
+    <string name="online_lyric_debug_need_main">先にメイン歌詞を選ぶか、一致する歌詞が見つかるまでお待ちください。</string>
     <string name="online_lyric_debug_fetching">取得中...</string>
     <string name="online_lyric_debug_force_refresh">強制更新</string>
     <string name="online_lyric_debug_fetch_mode_smart">スマートモード</string>

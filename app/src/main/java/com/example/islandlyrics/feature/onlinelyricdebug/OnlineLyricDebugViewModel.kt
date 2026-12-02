@@ -31,6 +31,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.islandlyrics.core.logging.AppLogger
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetchSnapshotStore
@@ -40,6 +41,12 @@ import com.example.islandlyrics.lyrics.online.parser.OnlineLyricSidecarMerger
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import com.example.islandlyrics.lyrics.online.OnlineLyricCommitCoordinator
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetchSnapshotStore.Selection
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricResult
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.ProviderAttempt
+import com.example.islandlyrics.lyrics.online.provider.AppleMusicIsrc
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,11 +63,14 @@ internal fun retainTrackIdAttempt(
         it.result?.providerTrackId == attempt.result?.providerTrackId
 } + attempt
 
+internal fun sameCandidate(a: LyricResult?, b: LyricResult?): Boolean =
+    a != null && b != null && (a === b || LyricifyDatabaseImporter.candidateKey(a) == LyricifyDatabaseImporter.candidateKey(b))
+
 internal fun preferredProviderAttempt(
     attempts: List<OnlineLyricFetcher.ProviderAttempt>,
     selectedResult: OnlineLyricFetcher.LyricResult?
 ): OnlineLyricFetcher.ProviderAttempt? =
-    attempts.firstOrNull { it.result == selectedResult }
+    attempts.firstOrNull { sameCandidate(it.result, selectedResult) }
         ?: attempts.lastOrNull { it.queryVariant == "track_id" }
         ?: attempts.maxByOrNull { it.result?.score ?: Int.MIN_VALUE }
 
@@ -68,9 +78,13 @@ internal fun restoredMainResult(
     snapshot: OnlineLyricFetchSnapshotStore.Snapshot,
     cachedResult: OnlineLyricFetcher.LyricResult?
 ): OnlineLyricFetcher.LyricResult? =
-    if (snapshot.songKey != null) snapshot.bestResult else cachedResult ?: snapshot.bestResult
+    if (snapshot.selection != null) snapshot.bestResult else cachedResult ?: snapshot.bestResult
 
-class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(application) {
+class OnlineLyricDebugViewModel internal constructor(
+    application: Application, private val fetcher: OnlineLyricFetcher
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, OnlineLyricFetcher { !OfflineModeManager.isEnabled(application) })
+
     enum class ResultRole {
         MAIN,
         TRANSLATION,
@@ -79,11 +93,23 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
 
     private val repo = LyricRepository.getInstance()
     private val appContext = application.applicationContext
-    private val fetcher = OnlineLyricFetcher(networkAllowed = { !OfflineModeManager.isEnabled(appContext) })
     private val cacheStore = OnlineLyricCacheStore(application)
 
     private val _isFetching = MutableLiveData(false)
     val isFetching: LiveData<Boolean> = _isFetching
+
+    private val _isApplyingSelection = MutableLiveData(false)
+    val isApplyingSelection: LiveData<Boolean> = _isApplyingSelection
+    private val commits = OnlineLyricCommitCoordinator.playback
+    private var playback = commits.ticket()
+    private var page = commits.page
+    private var searchJob: Job? = null
+    private var applyJob: Job? = null
+    private var hydrateJob: Job? = null
+    private var userSelectedDuringSearch = false
+    private var selectedAttempts = emptyList<ProviderAttempt>()
+    private val _availableMain = MutableLiveData<LyricResult?>(null)
+    val availableMain: LiveData<LyricResult?> = _availableMain
 
     private val _error = MutableLiveData<String?>(null)
     val error: LiveData<String?> = _error
@@ -118,12 +144,15 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
     val usedCleanTitleFallback: LiveData<Boolean> = _usedCleanTitleFallback
     private var hydratedSnapshotKey: String? = null
 
-    private val _dialogAttempt = MutableLiveData<OnlineLyricFetcher.ProviderAttempt?>(null)
-    val dialogAttempt: LiveData<OnlineLyricFetcher.ProviderAttempt?> = _dialogAttempt
+    data class AttemptPreview(val role: ResultRole, val attempt: ProviderAttempt, val page: Long)
+    private val _dialogAttempt = MutableLiveData<AttemptPreview?>(null)
+    val dialogAttempt: LiveData<AttemptPreview?> = _dialogAttempt
 
     data class TrackIdPreview(
         val mediaInfo: LyricRepository.MediaInfo,
-        val attempt: OnlineLyricFetcher.ProviderAttempt
+        val attempt: ProviderAttempt,
+        val page: Long,
+        val query: Pair<String, String>
     )
 
     private val _trackIdPreview = MutableLiveData<TrackIdPreview?>(null)
@@ -131,7 +160,7 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
     private val _trackIdError = MutableLiveData<String?>(null)
     val trackIdError: LiveData<String?> = _trackIdError
     private var trackIdJob: Job? = null
-    private var trackIdMediaKey: String? = null
+    private var searchQuery: Pair<String, String>? = null
 
     private val _customMatchTitle = MutableLiveData("")
     val customMatchTitle: LiveData<String> = _customMatchTitle
@@ -258,12 +287,14 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
     ): List<OnlineLyricFetcher.ProviderAttempt> {
         val (imported, online) = attempts.filter { canUseAttemptForRole(it, role) }
             .partition { it.queryVariant == "lyricify_import" }
+        val order = if (_useSmartSelection.value == true) OnlineLyricProvider.defaultOrderForPackage(liveMetadata.value?.packageName)
+            else _providerOrder.value.orEmpty()
         return (imported + online
             .groupBy { it.provider }
             .values
             .mapNotNull { providerAttempts ->
                 preferredProviderAttempt(providerAttempts, selectedResult)
-            }).distinctBy { it.result?.let(LyricifyDatabaseImporter::candidateKey) }
+            }.sortedBy { order.indexOf(it.provider) }).distinctBy { it.result?.let(LyricifyDatabaseImporter::candidateKey) }
     }
 
     private suspend fun importedAttempts(
@@ -372,7 +403,7 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
         mediaInfo: LyricRepository.MediaInfo,
         result: OnlineLyricFetcher.LyricResult,
         apiPath: String = "Online API"
-    ) {
+    ): Boolean {
         val rule = ParserRuleHelper.getRuleForPackage(getApplication(), mediaInfo.packageName)
             ?: ParserRuleHelper.createDefaultRule(mediaInfo.packageName)
         val processed = com.example.islandlyrics.lyrics.online.parser.OnlineLyricPresentationProcessor.prepare(
@@ -382,14 +413,17 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
             mediaInfo = mediaInfo
         )
         val lines = processed.lines
-        repo.updateParsedLyrics(
+        val accepted = repo.updateParsedLyrics(
             lines = lines,
             hasSyllable = result.hasSyllable,
             sourceLabel = result.api,
             apiPath = apiPath,
             timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE,
+            receiveTranslation = result.hasTranslationContent,
+            receiveRomanization = result.hasRomanContent,
             writers = processed.writers
         )
+        if (!accepted) return false
 
         val appLabel = ParserRuleHelper.getAppNameForPackage(getApplication(), mediaInfo.packageName)
         val position = liveProgress.value?.position ?: 0L
@@ -401,12 +435,15 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
             app = appLabel,
             apiPath = apiPath,
             translation = displayLine?.translation,
-            roma = displayLine?.roma
+            roma = displayLine?.roma,
+            receiveTranslation = result.hasTranslationContent,
+            receiveRomanization = result.hasRomanContent
         )
         AppLogger.getInstance().d(
             "OnlineLyricDebug",
             "Applied ${result.api}: lines=${lines.size}, translation=${displayLine?.translation != null}, roma=${displayLine?.roma != null}"
         )
+        return true
     }
 
     private fun applyNoLyricsState(mediaInfo: LyricRepository.MediaInfo) {
@@ -421,62 +458,61 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
         _attempts.value = emptyList()
     }
 
-    private suspend fun persistAndApplySelection(
-        mediaInfo: LyricRepository.MediaInfo,
-        queryTitle: String,
-        queryArtist: String,
-        mainResult: OnlineLyricFetcher.LyricResult,
-        translationResult: OnlineLyricFetcher.LyricResult?,
-        romanResult: OnlineLyricFetcher.LyricResult?,
-        cacheMessage: String? = null,
-        trackIdAttempt: OnlineLyricFetcher.ProviderAttempt? = null
+    private fun ownsPage(id: Long) = page == id && commits.page == id && commits.samePlayback(playback)
+
+    private fun currentSelection(): Selection? = _selectedMainResult.value?.let {
+        Selection(it, _selectedTranslationResult.value, _selectedRomanResult.value, translationDisabledByUser, romanDisabledByUser)
+    }
+
+    private fun showSelection(selection: Selection, combined: LyricResult) {
+        _selectedMainResult.value = selection.main
+        _selectedTranslationResult.value = selection.translation
+        _selectedRomanResult.value = selection.roman
+        translationDisabledByUser = selection.translationCleared
+        romanDisabledByUser = selection.romanCleared
+        _isCurrentSelectionFromCache.value = false
+        _selectedResult.value = combined
+        _availableMain.value = selection.main
+    }
+
+    /** Caller holds the shared commit mutex. Once persistence starts, finish the accepted selection. */
+    private suspend fun persistSelection(
+        id: Long, media: LyricRepository.MediaInfo, query: Pair<String, String>,
+        selection: Selection, manual: Boolean, idAttempt: ProviderAttempt? = null
     ) {
-        val songKey = trackIdSongKey(mediaInfo)
-        if (trackIdSongKey(liveMetadata.value) != songKey) return
-        val combinedResult = buildCombinedResult(mainResult, translationResult, romanResult)
-        withContext(Dispatchers.IO) {
-            cacheStore.saveLyricResult(
-                mediaInfo = mediaInfo,
-                queryTitle = queryTitle,
-                queryArtist = queryArtist,
-                result = combinedResult
-            )
+        val combined = buildCombinedResult(selection.main, selection.translation, selection.roman)
+            .withoutClearedSidecars(selection.translationCleared, selection.romanCleared)
+        val songKey = trackIdSongKey(media)
+        val capturedAttempts = _attempts.value.orEmpty()
+        val chosen = capturedAttempts.filter { attempt ->
+            listOf(selection.main, selection.translation, selection.roman).any { sameCandidate(it, attempt.result) }
         }
-        if (trackIdSongKey(liveMetadata.value) != songKey) return
-        val retained = OnlineLyricFetchSnapshotStore.getTrackId(songKey)
-        _attempts.value = retained?.attempts.orEmpty().fold(_attempts.value.orEmpty(), ::retainTrackIdAttempt)
-        if (trackIdAttempt != null) {
-            translationDisabledByUser = false
-            romanDisabledByUser = false
-            _usedCleanTitleFallback.value = false
-            _attempts.value = retainTrackIdAttempt(_attempts.value.orEmpty(), trackIdAttempt)
-        }
-        applyResultToRepository(mediaInfo, combinedResult)
-        setSelectionState(mainResult, translationResult, romanResult)
-        val previousSnapshot = OnlineLyricFetchSnapshotStore.get(
-            mediaInfo.packageName,
-            queryTitle,
-            queryArtist,
-            songKey
-        )
-        OnlineLyricFetchSnapshotStore.save(
-            OnlineLyricFetchSnapshotStore.Snapshot(
-                packageName = mediaInfo.packageName,
-                queryTitle = queryTitle,
-                queryArtist = queryArtist,
-                fetchedAt = previousSnapshot?.fetchedAt ?: System.currentTimeMillis(),
-                bestResult = combinedResult,
-                attempts = _attempts.value.orEmpty(),
-                usedCleanTitleFallback = _usedCleanTitleFallback.value == true,
-                songKey = songKey.takeIf { _attempts.value.orEmpty().any { it.queryVariant == "track_id" } }
+        val retained = OnlineLyricFetchSnapshotStore.getTrackId(songKey)?.attempts.orEmpty()
+        withContext(NonCancellable) {
+            withContext(Dispatchers.IO) { cacheStore.saveLyricResult(media, query.first, query.second, combined) }
+            if (commits.page != id) return@withContext
+            commits.pageApplied(manual)
+            var attempts = retained.fold(if (ownsPage(id)) _attempts.value.orEmpty() else capturedAttempts, ::retainTrackIdAttempt)
+            if (idAttempt != null) attempts = retainTrackIdAttempt(attempts, idAttempt)
+            val applied = applyResultToRepository(media, combined)
+            OnlineLyricFetchSnapshotStore.save(
+                OnlineLyricFetchSnapshotStore.Snapshot(
+                    media.packageName, query.first, query.second, System.currentTimeMillis(), combined, attempts,
+                    _usedCleanTitleFallback.value == true, songKey = songKey, selection = selection
+                ),
+                appliedToPlayback = applied
             )
-        )
-        hydratedSnapshotKey = OnlineLyricFetchSnapshotStore.buildKey(
-            mediaInfo.packageName,
-            queryTitle,
-            queryArtist
-        )
-        _cacheStatus.value = cacheMessage ?: s(R.string.online_lyric_debug_cache_written_fmt, combinedResult.api)
+            if (ownsPage(id)) {
+                hydratedSnapshotKey = OnlineLyricFetchSnapshotStore.buildKey(media.packageName, query.first, query.second)
+                _attempts.value = attempts
+                showSelection(selection, combined)
+                if (manual) {
+                    userSelectedDuringSearch = true
+                    selectedAttempts = (chosen + listOfNotNull(idAttempt)).distinct()
+                }
+                _cacheStatus.value = s(R.string.online_lyric_debug_cache_written_fmt, combined.api)
+            }
+        }
     }
 
     fun syncProviderOrderFromCurrentRule() {
@@ -519,25 +555,31 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
         }
         _customMatchTitle.value = mediaInfo.title.trim()
         _customMatchArtist.value = mediaInfo.artist.trim()
-        _error.value = null
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                cacheStore.saveMatchOverride(
-                    mediaInfo = mediaInfo,
-                    title = mediaInfo.title.trim(),
-                    artist = mediaInfo.artist.trim()
-                )
-            }
-            fetchLyrics(forceRefresh = true)
-        }
+        startSearch(forceRefresh = true, override = mediaInfo.title.trim() to mediaInfo.artist.trim())
     }
 
     fun syncCurrentSongQuery() {
+        syncTrackIdSong()
+        if (_isApplyingSelection.value == true) return
+        val id = page
         val mediaInfo = liveMetadata.value ?: return
+        if (_isFetching.value == true) {
+            val query = searchQuery ?: return
+            hydrateJob?.cancel()
+            hydrateJob = viewModelScope.launch {
+                val state = currentTrackIdSongState(mediaInfo)
+                if (ownsPage(id) && (state.isInstrumental || query != (state.effectiveTitle to state.effectiveArtist))) {
+                    leavePage()
+                    syncCurrentSongQuery()
+                }
+            }
+            return
+        }
         val songKey = trackIdSongKey(mediaInfo)
         val rule = ParserRuleHelper.getRuleForPackage(getApplication(), mediaInfo.packageName)
             ?: ParserRuleHelper.createDefaultRule(mediaInfo.packageName)
-        viewModelScope.launch {
+        hydrateJob?.cancel()
+        hydrateJob = viewModelScope.launch {
             val state = withContext(Dispatchers.IO) {
                 cacheStore.getCurrentSongState(
                     mediaInfo = mediaInfo,
@@ -559,7 +601,7 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
             }
             val imported = if (state.isInstrumental) emptyList() else
                 importedAttempts(mediaInfo, state.effectiveTitle, state.effectiveArtist)
-            if (trackIdSongKey(liveMetadata.value) != songKey) return@launch
+            if (!ownsPage(id)) return@launch
             val snapshot = if (!state.isInstrumental) {
                 OnlineLyricFetchSnapshotStore.get(
                     mediaInfo.packageName,
@@ -575,7 +617,9 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
                 state.effectiveTitle,
                 state.effectiveArtist
             )
-            if (hydratedSnapshotKey != snapshotKey) {
+            if (hydratedSnapshotKey != snapshotKey || state.isInstrumental) {
+                closeDialog()
+                closeTrackIdPreview()
                 hydratedSnapshotKey = null
                 _attempts.value = emptyList()
                 _usedCleanTitleFallback.value = false
@@ -591,12 +635,15 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
                 OnlineLyricCacheStore.QuerySource.RAW_METADATA -> s(R.string.online_lyric_debug_query_source_raw)
                 OnlineLyricCacheStore.QuerySource.DEFAULT_METADATA -> s(R.string.online_lyric_debug_query_source_default)
             }
+            searchQuery = state.effectiveTitle to state.effectiveArtist
             if (snapshot != null) {
                 hydratedSnapshotKey = snapshotKey
                 _attempts.value = snapshot.attempts
                 _usedCleanTitleFallback.value = snapshot.usedCleanTitleFallback
                 val main = restoredMainResult(snapshot, cachedHit?.result)
-                if (main != null) {
+                if (snapshot.selection != null && snapshot.bestResult != null) {
+                    showSelection(snapshot.selection, snapshot.bestResult)
+                } else if (main != null) {
                     setSelectionState(
                         mainResult = main,
                         translationResult = main.takeIf { !it.translationLyrics.isNullOrBlank() },
@@ -656,6 +703,7 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
                     else -> s(R.string.online_lyric_debug_no_cached_lyric)
                 }
             }
+            _availableMain.value = _selectedMainResult.value
             if (imported.isNotEmpty()) {
                 val current = (_selectedMainResult.value ?: cachedHit?.result)?.let {
                     OnlineLyricFetcher.ProviderAttempt(it.provider, it, 0L, false, queryVariant = "lyricify_import")
@@ -666,376 +714,297 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    fun markCurrentSongInstrumental() {
-        val mediaInfo = liveMetadata.value ?: run {
-            _error.value = s(R.string.online_lyric_debug_error_no_song)
-            return
-        }
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                cacheStore.markInstrumental(mediaInfo)
-            }
-            _error.value = null
-            _customMatchTitle.value = ""
-            _customMatchArtist.value = ""
-            _isInstrumental.value = true
-            applyNoLyricsState(mediaInfo)
-            _cacheStatus.value = s(R.string.online_lyric_debug_instrumental_marked)
-            syncCurrentSongQuery()
-        }
-    }
+    fun markCurrentSongInstrumental() = setInstrumental(album = false, marked = true)
+    fun clearCurrentSongInstrumentalMarker() = setInstrumental(album = false, marked = false)
+    fun markCurrentAlbumInstrumental() = setInstrumental(album = true, marked = true)
+    fun clearCurrentAlbumInstrumentalMarker() = setInstrumental(album = true, marked = false)
 
-    fun clearCurrentSongInstrumentalMarker() {
-        val mediaInfo = liveMetadata.value ?: return
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                cacheStore.clearInstrumentalMarker(mediaInfo)
-            }
-            _isInstrumental.value = false
-            _cacheStatus.value = s(R.string.online_lyric_debug_instrumental_cleared)
-            syncCurrentSongQuery()
-        }
-    }
-
-    fun markCurrentAlbumInstrumental() {
-        val mediaInfo = liveMetadata.value ?: run {
-            _error.value = s(R.string.online_lyric_debug_error_no_song)
-            return
-        }
-        val album = mediaInfo.album.trim()
-        if (album.isBlank()) {
+    private fun setInstrumental(album: Boolean, marked: Boolean) {
+        val media = liveMetadata.value ?: return
+        if (album && media.album.isBlank()) {
             _error.value = s(R.string.online_lyric_debug_error_no_album)
             return
         }
-        viewModelScope.launch {
+        if (_isFetching.value == true || _isApplyingSelection.value == true) return
+        syncTrackIdSong()
+        val id = page
+        applySelection(id) {
             withContext(Dispatchers.IO) {
-                cacheStore.markAlbumInstrumental(mediaInfo)
+                when {
+                    album && marked -> cacheStore.markAlbumInstrumental(media)
+                    album -> cacheStore.clearAlbumInstrumentalMarker(media)
+                    marked -> cacheStore.markInstrumental(media)
+                    else -> cacheStore.clearInstrumentalMarker(media)
+                }
             }
-            _error.value = null
-            _customMatchTitle.value = ""
-            _customMatchArtist.value = ""
-            _isInstrumental.value = true
-            _isAlbumInstrumental.value = true
-            applyNoLyricsState(mediaInfo)
-            _cacheStatus.value = s(R.string.online_lyric_debug_album_instrumental_marked, album)
-            syncCurrentSongQuery()
-        }
-    }
-
-    fun clearCurrentAlbumInstrumentalMarker() {
-        val mediaInfo = liveMetadata.value ?: return
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                cacheStore.clearAlbumInstrumentalMarker(mediaInfo)
+            if (commits.page == id) commits.instrumentalChanged(marked)
+            if (ownsPage(id)) {
+                OnlineLyricFetchSnapshotStore.clear()
+                if (marked) applyNoLyricsState(media)
+                _isInstrumental.value = marked
+                _isAlbumInstrumental.value = album && marked
+                _availableMain.value = null
+                _dialogAttempt.value = null
+                _trackIdPreview.value = null
             }
-            _isAlbumInstrumental.value = false
-            _cacheStatus.value = s(R.string.online_lyric_debug_album_instrumental_cleared)
-            syncCurrentSongQuery()
-        }
+        }.also { job -> job?.invokeOnCompletion { if (ownsPage(id)) syncCurrentSongQuery() } }
     }
 
     fun rematchLyrics() {
-        val mediaInfo = liveMetadata.value ?: run {
-            _error.value = s(R.string.online_lyric_debug_error_no_song)
-            return
-        }
         val title = _customMatchTitle.value.orEmpty().trim()
         val artist = _customMatchArtist.value.orEmpty().trim()
         if (title.isBlank() && artist.isBlank()) {
             _error.value = s(R.string.online_lyric_debug_error_empty_override)
             return
         }
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                cacheStore.saveMatchOverride(mediaInfo, title, artist)
-            }
-            fetchLyrics(forceRefresh = true)
-        }
+        startSearch(forceRefresh = true, override = title to artist)
     }
 
-    /**
-     * 单独匹配翻译/拼音歌词（不改变主歌词）。
-     * 放在“重新匹配”下方，复用当前有效查询，重新抓取所有源后仅刷新 sidecar，
-     * 主歌词保持当前选中不变，避免“经常什么结果都没有”时主歌词被意外替换。
-     */
-    fun rematchSidecarLyrics() {
-        val mediaInfo = liveMetadata.value ?: run {
-            _error.value = s(R.string.online_lyric_debug_error_no_song)
-            return
-        }
+    fun rematchSidecarLyrics() = startSearch(forceRefresh = true, sidecarOnly = true)
+    fun fetchLyrics(forceRefresh: Boolean = false) = startSearch(forceRefresh)
+
+    private fun startSearch(
+        forceRefresh: Boolean, sidecarOnly: Boolean = false, override: Pair<String, String>? = null
+    ) {
         if (OfflineModeManager.isEnabled(appContext)) {
             _error.value = s(R.string.offline_mode_network_blocked)
             return
         }
-        val rule = ParserRuleHelper.getRuleForPackage(getApplication(), mediaInfo.packageName)
-            ?: ParserRuleHelper.createDefaultRule(mediaInfo.packageName)
-        viewModelScope.launch {
-            _isFetching.value = true
-            _error.value = null
-            try {
-                val currentSongState = withContext(Dispatchers.IO) {
-                    cacheStore.getCurrentSongState(
-                        mediaInfo = mediaInfo,
-                        fallbackTitle = mediaInfo.title,
-                        fallbackArtist = mediaInfo.artist,
-                        useRawMetadata = rule.useRawMetadataForOnlineMatching
-                    )
-                }
-                val queryTitle = currentSongState.effectiveTitle
-                val queryArtist = currentSongState.effectiveArtist
-                if (queryTitle.isBlank() && queryArtist.isBlank()) {
-                    _error.value = s(R.string.online_lyric_debug_error_no_song)
-                    return@launch
-                }
-                // 复用当前主结果，若无则用最佳结果兜底
-                val preserveMain = _selectedMainResult.value ?: _selectedResult.value
-                val outcome = fetcher.fetchLyrics(
-                    title = queryTitle,
-                    artist = queryArtist,
-                    album = mediaInfo.album,
-                    durationMs = mediaInfo.duration,
-                    albumArtist = mediaInfo.albumArtist,
-                    mediaId = mediaInfo.mediaId,
-                    mediaUri = mediaInfo.mediaUri,
-                    providerOrderIds = if (rule.useSmartOnlineLyricSelection) {
-                        OnlineLyricProvider.defaultIdsForPackage(mediaInfo.packageName)
-                    } else {
-                        _providerOrder.value.orEmpty().map { it.id }
-                    },
-                    useSmartSelection = rule.useSmartOnlineLyricSelection,
-                    collectAllResults = true
-                )
-                _attempts.value = outcome.attempts + importedAttempts(mediaInfo, queryTitle, queryArtist)
-                _usedCleanTitleFallback.value = outcome.usedCleanTitleFallback
-                OnlineLyricFetchSnapshotStore.save(
-                    OnlineLyricFetchSnapshotStore.Snapshot(
-                        packageName = mediaInfo.packageName,
-                        queryTitle = queryTitle,
-                        queryArtist = queryArtist,
-                        fetchedAt = System.currentTimeMillis(),
-                        bestResult = outcome.bestResult,
-                        attempts = outcome.attempts,
-                        usedCleanTitleFallback = outcome.usedCleanTitleFallback
-                    )
-                )
-                val mainForSidecar = preserveMain ?: outcome.bestResult
-                if (mainForSidecar == null) {
-                    _error.value = s(R.string.online_lyric_debug_all_apis_failed)
-                    return@launch
-                }
-                val translationResult = selectBestSidecarResult(
-                    attempts = outcome.attempts,
-                    preferredMain = mainForSidecar,
-                    role = ResultRole.TRANSLATION,
-                    targetTitle = queryTitle,
-                    targetArtist = queryArtist,
-                    targetAlbum = mediaInfo.album,
-                    targetDurationMs = mediaInfo.duration
-                )
-                val romanResult = selectBestSidecarResult(
-                    attempts = outcome.attempts,
-                    preferredMain = mainForSidecar,
-                    role = ResultRole.ROMANIZATION,
-                    targetTitle = queryTitle,
-                    targetArtist = queryArtist,
-                    targetAlbum = mediaInfo.album,
-                    targetDurationMs = mediaInfo.duration
-                )
-                if (translationResult == null && romanResult == null) {
-                    _error.value = s(R.string.online_lyric_debug_no_translation_candidates)
-                    // 仍刷新 attempts 供用户查看
-                    return@launch
-                }
-                // 仅更新 sidecar，保留主歌词
-                persistAndApplySelection(
-                    mediaInfo = mediaInfo,
-                    queryTitle = queryTitle,
-                    queryArtist = queryArtist,
-                    mainResult = mainForSidecar,
-                    translationResult = translationResult ?: _selectedTranslationResult.value,
-                    romanResult = romanResult ?: _selectedRomanResult.value,
-                    cacheMessage = s(R.string.online_lyric_debug_cache_switched_fmt, mainForSidecar.api)
-                )
-                _cacheStatus.value = s(R.string.online_lyric_debug_cache_switched_fmt, mainForSidecar.api)
-            } catch (e: Exception) {
-                _error.value = s(R.string.online_lyric_debug_error_fetch_failed_fmt, e.message ?: "")
-            } finally {
-                _isFetching.value = false
-                syncCurrentSongQuery()
-            }
-        }
-    }
-
-    fun fetchLyrics(forceRefresh: Boolean = false) {
-        if (OfflineModeManager.isEnabled(appContext)) {
-            _isFetching.value = false
-            _error.value = s(R.string.offline_mode_network_blocked)
-            _usedCleanTitleFallback.value = false
-            syncCurrentSongQuery()
-            return
-        }
-        val mediaInfo = liveMetadata.value
-        if (mediaInfo == null) {
+        val media = liveMetadata.value ?: run {
             _error.value = s(R.string.online_lyric_debug_error_no_song)
             return
         }
-        val rule = ParserRuleHelper.getRuleForPackage(getApplication(), mediaInfo.packageName)
-            ?: ParserRuleHelper.createDefaultRule(mediaInfo.packageName)
-
+        syncTrackIdSong()
+        if (_isApplyingSelection.value == true) return
+        val rule = ParserRuleHelper.getRuleForPackage(appContext, media.packageName)
+            ?: ParserRuleHelper.createDefaultRule(media.packageName)
+        searchJob?.cancel()
+        hydrateJob?.cancel()
+        trackIdJob?.cancel()
+        closeDialog()
+        closeTrackIdPreview()
+        val id = commits.beginPageRequest()
+        page = id
+        userSelectedDuringSearch = false
+        selectedAttempts = emptyList()
+        searchQuery = null
+        _availableMain.value = null
         _isFetching.value = true
         _error.value = null
+        val previousAttempts = _attempts.value.orEmpty()
         _attempts.value = emptyList()
-        clearSelectionState()
         _usedCleanTitleFallback.value = false
-
-        viewModelScope.launch {
+        var refreshQuery = false
+        searchJob = viewModelScope.launch {
             try {
-                val currentSongState = withContext(Dispatchers.IO) {
-                    cacheStore.getCurrentSongState(
-                        mediaInfo = mediaInfo,
-                        fallbackTitle = mediaInfo.title,
-                        fallbackArtist = mediaInfo.artist,
-                        useRawMetadata = rule.useRawMetadataForOnlineMatching
-                    )
+                if (override != null) commits.withCommit {
+                    if (!ownsPage(id)) return@withCommit
+                    val changed = withContext(Dispatchers.IO) {
+                        cacheStore.saveMatchOverride(media, override.first, override.second, rule.useRawMetadataForOnlineMatching)
+                    }
+                    if (changed && ownsPage(id)) commits.queryChanged()
                 }
-                val queryTitle = currentSongState.effectiveTitle
-                val queryArtist = currentSongState.effectiveArtist
-                _effectiveQuery.value = queryTitle to queryArtist
-                _isInstrumental.value = currentSongState.isInstrumental
-                _isAlbumInstrumental.value = currentSongState.isAlbumInstrumental
-                _querySourceLabel.value = when (currentSongState.querySource) {
+                val state = currentTrackIdSongState(media)
+                if (!ownsPage(id)) return@launch
+                val query = state.effectiveTitle to state.effectiveArtist
+                val key = OnlineLyricFetchSnapshotStore.buildKey(media.packageName, query.first, query.second)
+                searchQuery = query
+                _effectiveQuery.value = query
+                _querySourceLabel.value = when (state.querySource) {
                     OnlineLyricCacheStore.QuerySource.CUSTOM_OVERRIDE -> s(R.string.online_lyric_debug_query_source_custom)
                     OnlineLyricCacheStore.QuerySource.RAW_METADATA -> s(R.string.online_lyric_debug_query_source_raw)
                     OnlineLyricCacheStore.QuerySource.DEFAULT_METADATA -> s(R.string.online_lyric_debug_query_source_default)
                 }
-                if (currentSongState.isInstrumental) {
-                    applyNoLyricsState(mediaInfo)
-                    _cacheStatus.value = if (currentSongState.isAlbumInstrumental) {
-                        s(R.string.online_lyric_debug_album_instrumental_status)
-                    } else {
-                        s(R.string.online_lyric_debug_instrumental_status)
-                    }
+                _isInstrumental.value = state.isInstrumental
+                _isAlbumInstrumental.value = state.isAlbumInstrumental
+                if (state.isInstrumental) {
+                    applyNoLyricsState(media)
                     return@launch
                 }
-                if (queryTitle.isBlank() && queryArtist.isBlank()) {
+                if (query.first.isBlank() && query.second.isBlank()) {
                     _error.value = s(R.string.online_lyric_debug_error_no_song)
                     return@launch
                 }
-
-                if (!forceRefresh) {
-                    val cacheHit = withContext(Dispatchers.IO) {
-                        cacheStore.getCachedLyric(mediaInfo, queryTitle, queryArtist)
-                    }
-                    if (cacheHit != null) {
-                        setSelectionState(
-                            mainResult = cacheHit.result,
-                            translationResult = cacheHit.result.takeIf { !it.translationLyrics.isNullOrBlank() },
-                            romanResult = cacheHit.result.takeIf { !it.romanLyrics.isNullOrBlank() },
-                            fromCache = true
-                        )
-                        _attempts.value = listOf(
-                            OnlineLyricFetcher.ProviderAttempt(
-                                provider = cacheHit.result.provider,
-                                result = cacheHit.result,
-                                durationMs = 0L,
-                                usedCleanTitleFallback = false,
-                                queryVariant = "lyricify_import"
-                            )
-                        ) + importedAttempts(mediaInfo, queryTitle, queryArtist)
-                        hydratedSnapshotKey = OnlineLyricFetchSnapshotStore.buildKey(
-                            mediaInfo.packageName,
-                            queryTitle,
-                            queryArtist
-                        )
-                        _cacheStatus.value = s(R.string.online_lyric_debug_cache_hit)
-                        applyResultToRepository(mediaInfo, cacheHit.result, apiPath = "Online Cache")
-                        return@launch
-                    }
+                val sameQuery = key == hydratedSnapshotKey
+                val hit = if (!forceRefresh || !sameQuery || _selectedMainResult.value == null) withContext(Dispatchers.IO) {
+                    cacheStore.getCachedLyric(media, query.first, query.second)
+                } else null
+                val imported = importedAttempts(media, query.first, query.second)
+                if (!ownsPage(id)) return@launch
+                if (hit != null && (!sameQuery || _selectedMainResult.value == null)) {
+                    setSelectionState(hit.result, hit.result.takeIf { canUseResultForRole(it, ResultRole.TRANSLATION) },
+                        hit.result.takeIf { canUseResultForRole(it, ResultRole.ROMANIZATION) }, fromCache = true)
+                    translationDisabledByUser = false
+                    romanDisabledByUser = false
+                    hydratedSnapshotKey = key
                 }
-
+                val initialMain = _selectedMainResult.value.takeIf { hydratedSnapshotKey == key }
+                val retainedIds = OnlineLyricFetchSnapshotStore.getTrackId(trackIdSongKey(media))?.attempts.orEmpty()
+                val initial = (if (sidecarOnly && sameQuery) previousAttempts else emptyList()) + imported + retainedIds
+                _attempts.value = initial.distinct()
+                _availableMain.value = initialMain
+                if (!forceRefresh && hit != null) {
+                    _attempts.value = (listOf(ProviderAttempt(hit.result.provider, hit.result, 0L, false)) + initial).distinct()
+                    _cacheStatus.value = s(R.string.online_lyric_debug_cache_hit)
+                    commits.background(playback, valid = { ownsPage(id) }) {
+                        applyResultToRepository(media, hit.result, "Online Cache")
+                    }
+                    return@launch
+                }
                 val outcome = fetcher.fetchLyrics(
-                    title = queryTitle,
-                    artist = queryArtist,
-                    album = mediaInfo.album,
-                    durationMs = mediaInfo.duration,
-                    albumArtist = mediaInfo.albumArtist,
-                    mediaId = mediaInfo.mediaId,
-                    mediaUri = mediaInfo.mediaUri,
-                    providerOrderIds = if (rule.useSmartOnlineLyricSelection) {
-                        OnlineLyricProvider.defaultIdsForPackage(mediaInfo.packageName)
-                    } else {
-                        _providerOrder.value.orEmpty().map { it.id }
-                    },
-                    useSmartSelection = rule.useSmartOnlineLyricSelection,
-                    collectAllResults = true
+                    title = query.first, artist = query.second, album = media.album, durationMs = media.duration,
+                    albumArtist = media.albumArtist, mediaId = media.mediaId, mediaUri = media.mediaUri,
+                    providerOrderIds = if (rule.useSmartOnlineLyricSelection) OnlineLyricProvider.defaultIdsForPackage(media.packageName)
+                        else _providerOrder.value.orEmpty().map { it.id },
+                    useSmartSelection = rule.useSmartOnlineLyricSelection, collectAllResults = true,
+                    onDiagnosticProgress = { progress ->
+                        if (ownsPage(id)) {
+                            _attempts.value = mergeSearchAttempts(initial, progress.attempts)
+                            if (!userSelectedDuringSearch) _availableMain.value = initialMain ?: progress.usableMain
+                        }
+                    }
                 )
-                _attempts.value = outcome.attempts + importedAttempts(mediaInfo, queryTitle, queryArtist)
-                _usedCleanTitleFallback.value = outcome.usedCleanTitleFallback
-                OnlineLyricFetchSnapshotStore.save(
-                    OnlineLyricFetchSnapshotStore.Snapshot(
-                        packageName = mediaInfo.packageName,
-                        queryTitle = queryTitle,
-                        queryArtist = queryArtist,
-                        fetchedAt = System.currentTimeMillis(),
-                        bestResult = outcome.bestResult,
-                        attempts = outcome.attempts,
-                        usedCleanTitleFallback = outcome.usedCleanTitleFallback
-                    )
-                )
-                hydratedSnapshotKey = OnlineLyricFetchSnapshotStore.buildKey(
-                    mediaInfo.packageName,
-                    queryTitle,
-                    queryArtist
-                )
-                if (outcome.bestResult == null) {
-                    clearSelectionState()
-                    _error.value = s(R.string.online_lyric_debug_all_apis_failed)
-                } else {
-                    val translationResult = selectBestSidecarResult(
-                        attempts = outcome.attempts,
-                        preferredMain = outcome.bestResult,
-                        role = ResultRole.TRANSLATION,
-                        targetTitle = queryTitle,
-                        targetArtist = queryArtist,
-                        targetAlbum = mediaInfo.album,
-                        targetDurationMs = mediaInfo.duration
-                    )
-                    val romanResult = selectBestSidecarResult(
-                        attempts = outcome.attempts,
-                        preferredMain = outcome.bestResult,
-                        role = ResultRole.ROMANIZATION,
-                        targetTitle = queryTitle,
-                        targetArtist = queryArtist,
-                        targetAlbum = mediaInfo.album,
-                        targetDurationMs = mediaInfo.duration
-                    )
-                    persistAndApplySelection(
-                        mediaInfo = mediaInfo,
-                        queryTitle = queryTitle,
-                        queryArtist = queryArtist,
-                        mainResult = outcome.bestResult,
-                        translationResult = translationResult,
-                        romanResult = romanResult,
-                        cacheMessage = s(R.string.online_lyric_debug_cache_switched_fmt, outcome.bestResult.api)
-                    )
-                    AppLogger.getInstance().log("OnlineLyricDebug", "自动选择: ${outcome.bestResult.api} (${outcome.bestResult.score})")
-                }
+                refreshQuery = finishSearch(id, media, query, key, outcome, imported + retainedIds, sidecarOnly, rule)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                _error.value = s(R.string.online_lyric_debug_error_fetch_failed_fmt, e.message ?: "")
+                if (ownsPage(id)) _error.value = s(R.string.online_lyric_debug_error_fetch_failed_fmt, e.message.orEmpty())
             } finally {
-                _isFetching.value = false
-                syncCurrentSongQuery()
+                if (page == id) {
+                    _isFetching.value = false
+                    if (refreshQuery) syncCurrentSongQuery()
+                }
             }
         }
     }
 
-    fun syncTrackIdSong() {
-        val songKey = trackIdSongKey(liveMetadata.value)
-        if (trackIdMediaKey == songKey) return
+    private suspend fun finishSearch(
+        id: Long,
+        media: LyricRepository.MediaInfo,
+        query: Pair<String, String>,
+        key: String,
+        outcome: OnlineLyricFetcher.FetchOutcome,
+        retained: List<ProviderAttempt>,
+        sidecarOnly: Boolean,
+        rule: ParserRule
+    ): Boolean {
+        while (ownsPage(id)) {
+            applyJob?.join()
+            val refreshQuery = commits.withCommit {
+                if (!ownsPage(id)) return@withCommit false
+                val latest = liveMetadata.value ?: return@withCommit false
+                val state = currentTrackIdSongState(latest)
+                if (!ownsPage(id)) return@withCommit false
+                if (state.isInstrumental || (state.effectiveTitle to state.effectiveArtist) != query) return@withCommit true
+                // A click may have arrived while the query was being read on IO.
+                // Release the mutex so the confirmation can finish first.
+                if (_isApplyingSelection.value == true) return@withCommit null
+
+                _attempts.value = mergeSearchAttempts(retained, outcome.attempts)
+                _usedCleanTitleFallback.value = outcome.usedCleanTitleFallback
+                val songKey = trackIdSongKey(media)
+                val selected = currentSelection()
+                val previous = selected.takeIf { hydratedSnapshotKey == key }
+                val mainBelongsToAnotherQuery = sidecarOnly && previous == null &&
+                    (selected != null || OnlineLyricFetchSnapshotStore.appliedFor(songKey) != null)
+                val main = when {
+                    userSelectedDuringSearch -> previous?.main
+                    sidecarOnly -> previous?.main ?: outcome.bestResult
+                    else -> outcome.bestResult
+                }
+                if (main == null && !mainBelongsToAnotherQuery) {
+                    _error.value = s(R.string.online_lyric_debug_all_apis_failed)
+                } else if (main != null && !mainBelongsToAnotherQuery) {
+                    val next = completedSelection(main, previous, outcome.attempts, query, latest, sidecarOnly, rule)
+                    if (sidecarOnly && next.translation == null && next.roman == null && !userSelectedDuringSearch) {
+                        _error.value = s(R.string.online_lyric_debug_no_translation_candidates)
+                    } else if ((!userSelectedDuringSearch && !sidecarOnly) || previous != next) {
+                        _isApplyingSelection.value = true
+                        try {
+                            persistSelection(id, media, query, next, manual = userSelectedDuringSearch)
+                        } finally {
+                            if (page == id) _isApplyingSelection.value = false
+                        }
+                    }
+                }
+                if (ownsPage(id)) {
+                    val stored = OnlineLyricFetchSnapshotStore.get(media.packageName, query.first, query.second, songKey)
+                    val snapshot = stored ?: OnlineLyricFetchSnapshotStore.Snapshot(
+                        media.packageName, query.first, query.second, System.currentTimeMillis(),
+                        null, emptyList(), false, songKey = songKey
+                    )
+                    OnlineLyricFetchSnapshotStore.save(snapshot.copy(
+                        attempts = _attempts.value.orEmpty(), usedCleanTitleFallback = outcome.usedCleanTitleFallback
+                    ))
+                }
+                false
+            }
+            if (refreshQuery != null) return refreshQuery
+        }
+        return false
+    }
+
+    private fun mergeSearchAttempts(initial: List<ProviderAttempt>, incoming: List<ProviderAttempt>): List<ProviderAttempt> {
+        val attempts = incoming + initial + selectedAttempts
+        return attempts.distinctBy { attempt ->
+            listOf(attempt.provider, attempt.queryVariant, attempt.queryTitle, attempt.queryArtist,
+                attempt.result?.let(LyricifyDatabaseImporter::candidateKey))
+        }
+    }
+
+    private fun completedSelection(
+        main: LyricResult, previous: Selection?, attempts: List<ProviderAttempt>, query: Pair<String, String>,
+        media: LyricRepository.MediaInfo, sidecarOnly: Boolean, rule: ParserRule
+    ): Selection {
+        val manual = userSelectedDuringSearch
+        fun pick(role: ResultRole, old: LyricResult?, cleared: Boolean, receive: Boolean): LyricResult? {
+            if (cleared || (manual && (old != null || !receive))) return old
+            val candidates = if (manual) {
+                val mainIsrc = AppleMusicIsrc.normalize(main.isrc)
+                attempts.filter { candidate ->
+                    val other = candidate.result
+                    val isrc = AppleMusicIsrc.normalize(other?.isrc)
+                    sameCandidate(main, other) || ((mainIsrc == null || isrc == null || mainIsrc == isrc) &&
+                        ((!main.matchedTitle.isNullOrBlank() && !main.matchedArtist.isNullOrBlank()) ||
+                            (mainIsrc != null && mainIsrc == isrc)))
+                }
+            } else attempts
+            return selectBestSidecarResult(candidates, main, role,
+                if (manual) main.matchedTitle.orEmpty() else query.first,
+                if (manual) main.matchedArtist.orEmpty() else query.second,
+                if (manual) main.matchedAlbum.orEmpty() else media.album,
+                if (manual) main.matchedDurationMs ?: 0L else media.duration)
+                ?: old.takeIf { sidecarOnly }
+        }
+        val noTranslation = previous?.translationCleared == true
+        val noRoman = previous?.romanCleared == true
+        return Selection(main, pick(ResultRole.TRANSLATION, previous?.translation, noTranslation, rule.receiveOnlineTranslation),
+            pick(ResultRole.ROMANIZATION, previous?.roman, noRoman, rule.receiveOnlineRomanization), noTranslation, noRoman)
+    }
+
+    fun leavePage() {
+        page = -1
+        searchJob?.cancel()
+        hydrateJob?.cancel()
         trackIdJob?.cancel()
-        trackIdMediaKey = songKey
-        _trackIdPreview.value = null
+        _isFetching.value = false
+        closeDialog()
+        closeTrackIdPreview()
+    }
+
+    fun syncTrackIdSong() {
+        if (ownsPage(page)) return
+        leavePage()
+        playback = commits.ticket()
+        _isApplyingSelection.value = false
+        page = commits.page
+        hydratedSnapshotKey = null
+        searchQuery = null
+        clearSelectionState()
+        _attempts.value = emptyList()
+        _availableMain.value = null
         _trackIdError.value = null
+        _error.value = null
     }
 
     fun clearTrackIdError() {
@@ -1060,7 +1029,7 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
     }
 
     fun fetchLyricsById(provider: OnlineLyricProvider, input: String) {
-        if (_isFetching.value == true) return
+        if (_isFetching.value == true || _isApplyingSelection.value == true) return
         val mediaInfo = liveMetadata.value
         if (mediaInfo == null || (mediaInfo.title.isBlank() && mediaInfo.artist.isBlank())) {
             _trackIdError.value = s(R.string.online_lyric_debug_error_no_song)
@@ -1076,21 +1045,22 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
             return
         }
         syncTrackIdSong()
-        val songKey = trackIdSongKey(mediaInfo)
+        val requestPage = page
         _isFetching.value = true
         _trackIdError.value = null
         _trackIdPreview.value = null
+        closeDialog()
         trackIdJob = viewModelScope.launch {
             try {
                 val state = currentTrackIdSongState(mediaInfo)
-                if (trackIdSongKey(liveMetadata.value) != songKey) return@launch
+                if (!ownsPage(requestPage)) return@launch
                 if (state.isInstrumental) {
                     _trackIdError.value = s(R.string.online_lyric_track_id_instrumental)
                     return@launch
                 }
                 val start = android.os.SystemClock.elapsedRealtime()
                 val result = fetcher.fetchLyricsById(provider, id)
-                if (trackIdSongKey(liveMetadata.value) != songKey) return@launch
+                if (!ownsPage(requestPage)) return@launch
                 if (result == null || result.error != null || resultLyricsText(result).isBlank()) {
                     _trackIdError.value = result?.error ?: s(R.string.online_lyric_track_id_not_found)
                     return@launch
@@ -1103,16 +1073,18 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
                         durationMs = android.os.SystemClock.elapsedRealtime() - start,
                         usedCleanTitleFallback = false,
                         queryVariant = "track_id"
-                    )
+                    ),
+                    page = requestPage,
+                    query = state.effectiveTitle to state.effectiveArtist
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (trackIdSongKey(liveMetadata.value) == songKey) {
+                if (ownsPage(requestPage)) {
                     _trackIdError.value = s(R.string.online_lyric_debug_error_fetch_failed_fmt, e.message.orEmpty())
                 }
             } finally {
-                _isFetching.value = false
+                if (ownsPage(requestPage)) _isFetching.value = false
             }
         }
     }
@@ -1130,208 +1102,112 @@ class OnlineLyricDebugViewModel(application: Application) : AndroidViewModel(app
         }
 
     fun applyTrackIdPreview() {
-        if (_isFetching.value == true) return
         val preview = _trackIdPreview.value ?: return
         val result = preview.attempt.result ?: return
-        val songKey = trackIdSongKey(preview.mediaInfo)
-        if (trackIdSongKey(liveMetadata.value) != songKey) {
-            closeTrackIdPreview()
-            _trackIdError.value = s(R.string.online_lyric_track_id_song_changed)
-            return
-        }
-        if (!canUseResultForRole(result, ResultRole.MAIN)) return
-        _isFetching.value = true
-        trackIdJob = viewModelScope.launch {
-            try {
-                val state = currentTrackIdSongState(preview.mediaInfo)
-                if (trackIdSongKey(liveMetadata.value) != songKey) return@launch
-                if (state.isInstrumental) {
-                    closeTrackIdPreview()
-                    _trackIdError.value = s(R.string.online_lyric_track_id_instrumental)
-                    return@launch
-                }
-                persistAndApplySelection(
-                    mediaInfo = preview.mediaInfo,
-                    queryTitle = state.effectiveTitle,
-                    queryArtist = state.effectiveArtist,
-                    mainResult = result,
-                    translationResult = result.takeIf { !it.translationLyrics.isNullOrBlank() },
-                    romanResult = result.takeIf { !it.romanLyrics.isNullOrBlank() },
-                    trackIdAttempt = preview.attempt
-                )
+        if (!ownsPage(preview.page) || !canUseResultForRole(result, ResultRole.MAIN)) return
+        applySelection(preview.page, forTrackId = true) {
+            val state = currentTrackIdSongState(liveMetadata.value ?: return@applySelection)
+            if (!ownsPage(preview.page)) return@applySelection
+            if (state.isInstrumental) {
+                _trackIdError.value = s(R.string.online_lyric_track_id_instrumental)
+                return@applySelection
+            }
+            val query = state.effectiveTitle to state.effectiveArtist
+            if (query != preview.query) {
                 closeTrackIdPreview()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (trackIdSongKey(liveMetadata.value) == songKey) {
-                    closeTrackIdPreview()
-                    _trackIdError.value = s(R.string.online_lyric_debug_error_fetch_failed_fmt, e.message.orEmpty())
-                }
-            } finally {
-                _isFetching.value = false
+                _trackIdError.value = s(R.string.online_lyric_track_id_song_changed)
+                return@applySelection
+            }
+            val selection = Selection(result, result.takeIf { canUseResultForRole(it, ResultRole.TRANSLATION) },
+                result.takeIf { canUseResultForRole(it, ResultRole.ROMANIZATION) })
+            persistSelection(preview.page, preview.mediaInfo, query, selection, manual = true, idAttempt = preview.attempt)
+            if (ownsPage(preview.page)) {
+                searchQuery = query
+                closeTrackIdPreview()
             }
         }
     }
 
-    fun openAttempt(attempt: OnlineLyricFetcher.ProviderAttempt) {
-        _dialogAttempt.value = attempt
+    fun openAttempt(role: ResultRole, attempt: ProviderAttempt) {
+        if (!ownsPage(page) || !canUseAttemptForRole(attempt, role)) return
+        val stillAvailable = _attempts.value.orEmpty().any {
+            it === attempt || (it.queryVariant == attempt.queryVariant && it.queryTitle == attempt.queryTitle &&
+                it.queryArtist == attempt.queryArtist && sameCandidate(it.result, attempt.result))
+        }
+        if (stillAvailable) {
+            closeTrackIdPreview()
+            _dialogAttempt.value = AttemptPreview(role, attempt, page)
+        }
     }
 
     fun closeDialog() {
         _dialogAttempt.value = null
     }
 
-    fun selectAttemptForRole(role: ResultRole, attempt: OnlineLyricFetcher.ProviderAttempt) {
-        val mediaInfo = liveMetadata.value ?: run {
-            _error.value = s(R.string.online_lyric_debug_error_no_song)
-            return
-        }
-        val result = attempt.result
-        if (result == null || !canUseAttemptForRole(attempt, role)) {
-            _error.value = s(R.string.online_lyric_debug_error_result_unavailable)
-            return
-        }
-
-        _isFetching.value = true
-        _error.value = null
-        viewModelScope.launch {
-            try {
-                val rule = ParserRuleHelper.getRuleForPackage(getApplication(), mediaInfo.packageName)
-                    ?: ParserRuleHelper.createDefaultRule(mediaInfo.packageName)
-                val currentSongState = withContext(Dispatchers.IO) {
-                    cacheStore.getCurrentSongState(
-                        mediaInfo = mediaInfo,
-                        fallbackTitle = mediaInfo.title,
-                        fallbackArtist = mediaInfo.artist,
-                        useRawMetadata = rule.useRawMetadataForOnlineMatching
-                    )
-                }
-                if (trackIdSongKey(liveMetadata.value) != trackIdSongKey(mediaInfo)) return@launch
-                val currentMain = when (role) {
-                    ResultRole.MAIN -> result
-                    ResultRole.TRANSLATION,
-                    ResultRole.ROMANIZATION -> _selectedMainResult.value ?: _selectedResult.value
-                }
-                if (currentMain == null || !isUsableMainResult(currentMain)) {
-                    _error.value = s(R.string.online_lyric_debug_error_result_unavailable)
-                    return@launch
-                }
-                val nextTranslation = when (role) {
-                    ResultRole.MAIN -> {
-                        if (translationDisabledByUser) {
-                            null
-                        } else {
-                            _selectedTranslationResult.value
-                                ?: result.takeIf { !it.translationLyrics.isNullOrBlank() }
-                        }
-                    }
-                    ResultRole.TRANSLATION -> {
-                        translationDisabledByUser = false
-                        result
-                    }
-                    ResultRole.ROMANIZATION -> _selectedTranslationResult.value
-                }
-                val nextRoman = when (role) {
-                    ResultRole.MAIN -> {
-                        if (romanDisabledByUser) {
-                            null
-                        } else {
-                            _selectedRomanResult.value
-                                ?: result.takeIf { !it.romanLyrics.isNullOrBlank() }
-                        }
-                    }
-                    ResultRole.TRANSLATION -> _selectedRomanResult.value
-                    ResultRole.ROMANIZATION -> {
-                        romanDisabledByUser = false
-                        result
-                    }
-                }
-                persistAndApplySelection(
-                    mediaInfo = mediaInfo,
-                    queryTitle = currentSongState.effectiveTitle,
-                    queryArtist = currentSongState.effectiveArtist,
-                    mainResult = currentMain,
-                    translationResult = nextTranslation,
-                    romanResult = nextRoman,
-                    cacheMessage = s(
-                        R.string.online_lyric_debug_cache_written_fmt,
-                        buildCombinedApiLabel(currentMain, nextTranslation, nextRoman)
-                    )
-                )
-                _dialogAttempt.value = null
-                AppLogger.getInstance().log("OnlineLyricDebug", "手动选择[$role]: ${result.api} (${result.score})")
-            } catch (e: Exception) {
-                _error.value = s(R.string.online_lyric_debug_error_switch_failed_fmt, e.message ?: "")
-            } finally {
-                _isFetching.value = false
-                syncCurrentSongQuery()
-            }
-        }
+    fun confirmPreview(preview: AttemptPreview) {
+        if (_dialogAttempt.value !== preview || !ownsPage(preview.page)) return
+        selectRole(preview.role, preview.attempt)
     }
 
     fun clearSidecarForRole(role: ResultRole) {
-        if (role == ResultRole.MAIN) return
-        val mediaInfo = liveMetadata.value ?: run {
-            _error.value = s(R.string.online_lyric_debug_error_no_song)
-            return
-        }
-        val currentMain = _selectedMainResult.value ?: _selectedResult.value
-        if (currentMain == null || !isUsableMainResult(currentMain)) {
-            _error.value = s(R.string.online_lyric_debug_error_result_unavailable)
-            return
-        }
+        if (role != ResultRole.MAIN) selectRole(role, null)
+    }
 
-        _isFetching.value = true
-        _error.value = null
-        viewModelScope.launch {
-            try {
-                val rule = ParserRuleHelper.getRuleForPackage(getApplication(), mediaInfo.packageName)
-                    ?: ParserRuleHelper.createDefaultRule(mediaInfo.packageName)
-                val currentSongState = withContext(Dispatchers.IO) {
-                    cacheStore.getCurrentSongState(
-                        mediaInfo = mediaInfo,
-                        fallbackTitle = mediaInfo.title,
-                        fallbackArtist = mediaInfo.artist,
-                        useRawMetadata = rule.useRawMetadataForOnlineMatching
-                    )
-                }
-                if (trackIdSongKey(liveMetadata.value) != trackIdSongKey(mediaInfo)) return@launch
-                val nextTranslation = when (role) {
-                    ResultRole.TRANSLATION -> {
-                        translationDisabledByUser = true
-                        null
-                    }
-                    ResultRole.ROMANIZATION -> _selectedTranslationResult.value
-                    ResultRole.MAIN -> _selectedTranslationResult.value
-                }
-                val nextRoman = when (role) {
-                    ResultRole.TRANSLATION -> _selectedRomanResult.value
-                    ResultRole.ROMANIZATION -> {
-                        romanDisabledByUser = true
-                        null
-                    }
-                    ResultRole.MAIN -> _selectedRomanResult.value
-                }
-                persistAndApplySelection(
-                    mediaInfo = mediaInfo,
-                    queryTitle = currentSongState.effectiveTitle,
-                    queryArtist = currentSongState.effectiveArtist,
-                    mainResult = currentMain,
-                    translationResult = nextTranslation,
-                    romanResult = nextRoman,
-                    cacheMessage = s(
-                        R.string.online_lyric_debug_cache_written_fmt,
-                        buildCombinedApiLabel(currentMain, nextTranslation, nextRoman)
-                    )
-                )
-                AppLogger.getInstance().log("OnlineLyricDebug", "手动清除[$role]")
-            } catch (e: Exception) {
-                _error.value = s(R.string.online_lyric_debug_error_switch_failed_fmt, e.message ?: "")
-            } finally {
-                _isFetching.value = false
-                syncCurrentSongQuery()
-            }
+    private fun selectRole(role: ResultRole, attempt: ProviderAttempt?) {
+        val id = page
+        val media = liveMetadata.value ?: return
+        val query = searchQuery ?: return
+        if (!ownsPage(id) || (attempt != null && !canUseAttemptForRole(attempt, role))) return
+        // Freeze the base displayed when the user confirmed. Ranking can continue while the write waits.
+        val main = (if (role == ResultRole.MAIN) attempt?.result else _availableMain.value) ?: return
+        if (!isUsableMainResult(main)) return
+        val key = OnlineLyricFetchSnapshotStore.buildKey(media.packageName, query.first, query.second)
+        val previous = currentSelection().takeIf { hydratedSnapshotKey == key }
+        val selection = selectionForRole(role, attempt?.result, main, previous)
+        applySelection(id) {
+            val state = currentTrackIdSongState(liveMetadata.value ?: return@applySelection)
+            if (!ownsPage(id) || state.isInstrumental || (state.effectiveTitle to state.effectiveArtist) != query) return@applySelection
+            persistSelection(id, media, query, selection, manual = true)
+            if (ownsPage(id)) closeDialog()
         }
+    }
+
+    private fun applySelection(id: Long, forTrackId: Boolean = false, action: suspend () -> Unit): Job? {
+        if (!ownsPage(id) || _isApplyingSelection.value == true) return null
+        _isApplyingSelection.value = true
+        _error.value = null
+        hydrateJob?.cancel()
+        return viewModelScope.launch {
+            try {
+                commits.withCommit { if (ownsPage(id)) action() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                if (ownsPage(id)) {
+                    val message = s(R.string.online_lyric_debug_error_switch_failed_fmt, e.message.orEmpty())
+                    if (forTrackId) _trackIdError.value = message else _error.value = message
+                }
+            } finally {
+                if (page == id) _isApplyingSelection.value = false
+            }
+        }.also { applyJob = it }
     }
 }
 
+private fun selectionForRole(
+    role: OnlineLyricDebugViewModel.ResultRole, result: LyricResult?, main: LyricResult, previous: Selection?
+): Selection {
+    val translationCleared = previous?.translationCleared == true
+    val romanCleared = previous?.romanCleared == true
+    val translation = previous?.translation ?: main.takeIf { !it.translationLyrics.isNullOrBlank() }
+    val roman = previous?.roman ?: main.takeIf { !it.romanLyrics.isNullOrBlank() }
+    val selection = Selection(
+        main, translation.takeUnless { translationCleared }, roman.takeUnless { romanCleared },
+        translationCleared, romanCleared
+    )
+    return when (role) {
+        OnlineLyricDebugViewModel.ResultRole.MAIN -> selection
+        OnlineLyricDebugViewModel.ResultRole.TRANSLATION -> selection.copy(translation = result, translationCleared = result == null)
+        OnlineLyricDebugViewModel.ResultRole.ROMANIZATION -> selection.copy(roman = result, romanCleared = result == null)
+    }
+}
