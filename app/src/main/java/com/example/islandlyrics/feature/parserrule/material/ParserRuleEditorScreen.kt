@@ -181,7 +181,8 @@ fun ParserRuleEditorScreen(
                     useLyriconApi = next.useLyriconApi,
                     receiveLyriconTranslation = next.receiveLyriconTranslation,
                     receiveLyriconRomanization = next.receiveLyriconRomanization,
-                    useLastFmScrobble = next.useLastFmScrobble
+                    useLastFmScrobble = next.useLastFmScrobble,
+                    useListenBrainzScrobble = next.useListenBrainzScrobble,
                 )
             }
         }
@@ -314,6 +315,12 @@ fun ParserRuleEditorScreen(
                         subtitle = stringResource(R.string.parser_lastfm_scrobble_desc),
                         checked = state.useLastFmScrobble,
                         onCheckedChange = { updateSourceState(state.copy(useLastFmScrobble = it)) }
+                    )
+                    SwitchRow(
+                        title = stringResource(R.string.parser_listenbrainz_scrobble),
+                        subtitle = stringResource(R.string.parser_lastfm_scrobble_desc),
+                        checked = state.useListenBrainzScrobble,
+                        onCheckedChange = { updateSourceState(state.copy(useListenBrainzScrobble = it)) }
                     )
                 }
             }

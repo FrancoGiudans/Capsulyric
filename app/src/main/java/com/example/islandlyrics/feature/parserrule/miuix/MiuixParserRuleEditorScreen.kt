@@ -168,7 +168,8 @@ fun MiuixParserRuleEditorScreen(
                     useLyriconApi = next.useLyriconApi,
                     receiveLyriconTranslation = next.receiveLyriconTranslation,
                     receiveLyriconRomanization = next.receiveLyriconRomanization,
-                    useLastFmScrobble = next.useLastFmScrobble
+                    useLastFmScrobble = next.useLastFmScrobble,
+                    useListenBrainzScrobble = next.useListenBrainzScrobble,
                 )
             }
         }
@@ -308,6 +309,12 @@ fun MiuixParserRuleEditorScreen(
                         summary = stringResource(R.string.parser_lastfm_scrobble_desc),
                         checked = state.useLastFmScrobble,
                         onCheckedChange = { updateSourceState(state.copy(useLastFmScrobble = it)) }
+                    )
+                    SuperSwitch(
+                        title = stringResource(R.string.parser_listenbrainz_scrobble),
+                        summary = stringResource(R.string.parser_lastfm_scrobble_desc),
+                        checked = state.useListenBrainzScrobble,
+                        onCheckedChange = { updateSourceState(state.copy(useListenBrainzScrobble = it)) }
                     )
                 }
             }

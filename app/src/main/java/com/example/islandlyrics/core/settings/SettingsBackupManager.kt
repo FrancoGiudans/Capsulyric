@@ -28,6 +28,7 @@ import androidx.core.content.edit
 import com.example.islandlyrics.integration.applemusic.AppleMusicSecureStore
 import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
+import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
@@ -47,7 +48,7 @@ import java.util.zip.ZipOutputStream
 object SettingsBackupManager {
 
     /** How imported parser rules interact with rules already stored on the device. */
-    enum class ParserImportMode { Merge, Replace }
+    enum class ParserImportMode { Merge, Replace, Initialize }
 
     private const val PREF_PARSER_RULES = AppPreferences.Keys.PARSER_RULES_JSON
     private const val PREF_PARSER_RULE_TEMPLATE = AppPreferences.Keys.PARSER_RULE_TEMPLATE_JSON
@@ -56,8 +57,11 @@ object SettingsBackupManager {
     const val SENSITIVE_CATEGORY_ID = "sensitive_data"
     const val SENSITIVE_LASTFM_ID = "sensitive_lastfm"
     const val SENSITIVE_APPLE_MUSIC_ID = "sensitive_apple_music"
+    const val SENSITIVE_LISTENBRAINZ_ID = "sensitive_listenbrainz"
     private val FILE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HH_mm_ss", Locale.US)
-    private val supportedSensitiveItemIds = setOf(SENSITIVE_LASTFM_ID, SENSITIVE_APPLE_MUSIC_ID)
+    private val supportedSensitiveItemIds = setOf(
+        SENSITIVE_LASTFM_ID, SENSITIVE_APPLE_MUSIC_ID, SENSITIVE_LISTENBRAINZ_ID
+    )
 
     private suspend fun <T> runCatchingSuspend(block: suspend () -> T): Result<T> {
         return try {
@@ -82,7 +86,8 @@ object SettingsBackupManager {
         val sensitiveItemCount: Int = 0,
         val error: String? = null,
         /** Parser rule conflicts detected (empty = no conflicts or resolved). */
-        val parserConflicts: List<ParserConflict> = emptyList()
+        val parserConflicts: List<ParserConflict> = emptyList(),
+        val pendingParserRules: String? = null,
     )
 
     enum class ImportStage {
@@ -115,7 +120,8 @@ object SettingsBackupManager {
         val isZip: Boolean = false,
         /** Sensitive item IDs declared by an encrypted ZIP entry. */
         val sensitiveItemIds: Set<String> = emptySet(),
-        val error: String? = null
+        val error: String? = null,
+        val hasParserTemplate: Boolean = false,
     )
 
     fun buildExportFileName(now: LocalDateTime = LocalDateTime.now()): String {
@@ -126,6 +132,7 @@ object SettingsBackupManager {
         val itemIds = buildSet {
             if (LastFmSecureStore(context).hasBackupData()) add(SENSITIVE_LASTFM_ID)
             if (AppleMusicSecureStore(context).hasMediaUserToken()) add(SENSITIVE_APPLE_MUSIC_ID)
+            if (ListenBrainzSecureStore(context).getAccount() != null) add(SENSITIVE_LISTENBRAINZ_ID)
         }
         return sensitiveCategory(itemIds)
     }
@@ -332,12 +339,9 @@ object SettingsBackupManager {
                                 restoreSensitiveImport(context, it)
                             }
 
-                            ImportResult(
-                                success = true,
-                                importedCount = settingsResult.importedCount,
+                            settingsResult.copy(
                                 lyricCacheCount = cacheCount,
                                 sensitiveItemCount = sensitiveItemIds.size,
-                                parserConflicts = settingsResult.parserConflicts
                             )
                         }
                     }
@@ -436,6 +440,11 @@ object SettingsBackupManager {
     private fun buildSettingsJson(context: Context, selectedLeafIds: Set<String>): JSONObject {
         val prefs = AppPreferences.of(context)
         val all = prefs.all.toMutableMap()
+        if ("general_lastfm" in selectedLeafIds) {
+            all[AppPreferences.Keys.LASTFM_ENABLED] = AppPreferences.isLastFmEnabled(prefs)
+            all[AppPreferences.Keys.LISTENING_SYNC_ENABLED] = AppPreferences.isListeningSyncEnabled(prefs)
+            all[AppPreferences.Keys.LISTENBRAINZ_ENABLED] = AppPreferences.isListenBrainzEnabled(prefs)
+        }
         all[AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE] =
             AppPreferences.miuixNavigationBarStyle(prefs).preferenceValue
         if (BackupCategories.FLOATING_LYRICS_LEAF_ID in selectedLeafIds) {
@@ -452,10 +461,6 @@ object SettingsBackupManager {
             BackupCategories.categoryForKey(key)?.id ?: "other"
         }
 
-        val parserSelected = selectedLeafIds.any {
-            it.startsWith("parser_") && it != "parser_all"
-        }
-
         for ((catId, keys) in grouped) {
             val entries = JSONObject()
             val catBlock = JSONObject()
@@ -464,11 +469,7 @@ object SettingsBackupManager {
                 if (key in BackupCategories.EXCLUDED_KEYS) continue
 
                 if (key == PREF_PARSER_RULES && value is String) {
-                    val parserJson = if (parserSelected) {
-                        BackupCategories.filterParserRulesJson(value, selectedLeafIds)
-                    } else {
-                        value
-                    }
+                    val parserJson = BackupCategories.filterParserRulesJson(value, selectedLeafIds)
                     val parsers = parserRulesJsonToBackupArray(parserJson)
                     if (parsers.length() > 0) {
                         catBlock.put("parsers", parsers)
@@ -556,6 +557,12 @@ object SettingsBackupManager {
                     .put("media_user_token", mediaUserToken)
             )
         }
+        if (SENSITIVE_LISTENBRAINZ_ID in itemIds) {
+            val account = requireNotNull(ListenBrainzSecureStore(context).getAccount()) {
+                "No ListenBrainz account is available to export"
+            }
+            records.put(SENSITIVE_LISTENBRAINZ_ID, JSONObject().put("version", 1).put("token", account.token))
+        }
 
         return JSONObject()
             .put("schema_version", SENSITIVE_SCHEMA_VERSION)
@@ -595,7 +602,14 @@ object SettingsBackupManager {
         } else {
             null
         }
-        return SensitiveImportData(lastFmCredentials, appleMusicMediaUserToken)
+        val listenBrainzToken = if (SENSITIVE_LISTENBRAINZ_ID in selectedSensitiveItemIds) {
+            val record = requireNotNull(records.optJSONObject(SENSITIVE_LISTENBRAINZ_ID)) {
+                "ListenBrainz backup data is missing"
+            }
+            require(record.optInt("version", -1) == 1) { "Unsupported ListenBrainz backup data" }
+            requiredString(record, "token", 4 * 1024)
+        } else null
+        return SensitiveImportData(lastFmCredentials, appleMusicMediaUserToken, listenBrainzToken)
     }
 
     private fun parseLastFmCredentials(records: JSONObject): LastFmCredentials {
@@ -639,11 +653,13 @@ object SettingsBackupManager {
             AppleMusicSecureStore(context).restoreFromBackup(token)
             com.example.islandlyrics.lyrics.online.provider.AppleMusicStateCache.setMediaUserToken(token)
         }
+        data.listenBrainzToken?.let { ListenBrainzSecureStore(context).restoreFromBackup(it) }
     }
 
     private data class SensitiveImportData(
         val lastFmCredentials: LastFmCredentials?,
-        val appleMusicMediaUserToken: String? = null
+        val appleMusicMediaUserToken: String?,
+        val listenBrainzToken: String?,
     )
 
     /**
@@ -657,41 +673,51 @@ object SettingsBackupManager {
         onProgress: suspend (ImportProgress) -> Unit,
         parserImportMode: ParserImportMode = ParserImportMode.Merge
     ): ImportResult {
+        if (selectedLeafIds.isEmpty()) return ImportResult(success = true, importedCount = 0)
         val root = JSONObject(text)
         val prefs = AppPreferences.of(context)
         val editor = prefs.edit()
         val schemaVersion = root.optInt("schema_version", 1)
+        val allowedPatterns = BackupCategories.patternsForLeafIds(selectedLeafIds)
+        val parserRulesSelected = BackupCategories.hasParserRuleSelection(selectedLeafIds)
+        val templateSelected = BackupCategories.PARSER_TEMPLATE_LEAF_ID in selectedLeafIds
 
         var count = 0
+        var ordinaryPreferenceWritten = false
+        var availableParserJson: String? = null
         var importedParserJson: String? = null
+        var parserRulesStoredAsPreference = false
+        fun stageParserRules(rawValue: Any?, storedAsPreference: Boolean = false) {
+            val rules = parserRulesJsonFromBackupValue(rawValue) ?: return
+            availableParserJson = rules
+            importedParserJson = BackupCategories.filterParserRulesJson(rules, selectedLeafIds)
+            parserRulesStoredAsPreference = storedAsPreference
+        }
+
+        fun applyPreference(key: String, value: Any?) {
+            if (key == PREF_PARSER_RULES) {
+                if (parserRulesSelected) stageParserRules(value, storedAsPreference = true)
+            } else if (applyValue(editor, key, value)) {
+                count += 1
+                if (key != PREF_PARSER_RULE_TEMPLATE) ordinaryPreferenceWritten = true
+            }
+        }
 
         if (schemaVersion >= 2 && root.has("categories")) {
-            val allowedPatterns = BackupCategories.patternsForLeafIds(selectedLeafIds)
             val categoriesObj = root.optJSONObject("categories")
             if (categoriesObj != null) {
                 val catIter = categoriesObj.keys()
                 while (catIter.hasNext()) {
                     val catId = catIter.next()
                     val catBlock = categoriesObj.optJSONObject(catId) ?: continue
-                    val hasStructuredParsers = catBlock.optJSONArray("parsers") != null
-                    val parserRulesSelected = catId == "parser_rules" &&
-                        selectedLeafIds.any { it.startsWith("parser_") }
-                    if (parserRulesSelected) {
-                        val template = catBlock.optJSONObject("template")
-                        if (template != null) {
-                            editor.putString(PREF_PARSER_RULE_TEMPLATE, backupTemplateToInternalJson(template))
-                            count += 1
-                        }
+                    val parsers = catBlock.optJSONArray("parsers").takeIf { catId == "parser_rules" }
+                    val template = catBlock.optJSONObject("template").takeIf { catId == "parser_rules" }
+                    if (templateSelected && template != null) {
+                        editor.putString(PREF_PARSER_RULE_TEMPLATE, backupTemplateToInternalJson(template))
+                        count += 1
                     }
-                    if (parserRulesSelected) {
-                        val parsers = catBlock.optJSONArray("parsers")
-                        if (parsers != null) {
-                            importedParserJson = BackupCategories.filterParserRulesJson(
-                                parserRulesJsonFromBackupValue(parsers) ?: "[]",
-                                selectedLeafIds
-                            )
-                            count += countParserRules(importedParserJson)
-                        }
+                    if (parserRulesSelected && parsers != null) {
+                        stageParserRules(parsers)
                     }
                     val prefsJson = catBlock.optJSONObject("preferences") ?: continue
                     migrateNavigationBarStyle(prefsJson)
@@ -711,78 +737,62 @@ object SettingsBackupManager {
                             allowedPatterns.any { BackupCategories.matchesPattern(key, it) }
                         }
                         if (!selected) continue
-                        if (key == PREF_PARSER_RULES && hasStructuredParsers) continue
-                        if (key == PREF_PARSER_RULE_TEMPLATE &&
-                            parserRulesSelected &&
-                            catBlock.optJSONObject("template") != null
-                        ) continue
-                        if (key == PREF_PARSER_RULES &&
-                            parserRulesSelected
-                        ) {
-                            importedParserJson = BackupCategories.filterParserRulesJson(
-                                parserRulesJsonFromBackupValue(prefsJson.opt(key)) ?: "[]",
-                                selectedLeafIds
-                            )
-                            count += 1
-                            continue
-                        }
-                        val value = prefsJson.opt(key)
-                        if (applyValue(editor, key, value)) count += 1
+                        if (key == PREF_PARSER_RULES && parsers != null) continue
+                        if (key == PREF_PARSER_RULE_TEMPLATE && template != null) continue
+                        applyPreference(key, prefsJson.opt(key))
                     }
                 }
             }
         } else {
-            val allowedPatterns = BackupCategories.patternsForLeafIds(selectedLeafIds)
             val prefsJson = root.optJSONObject("preferences") ?: root
             migrateNavigationBarStyle(prefsJson)
             val iterator = prefsJson.keys()
             while (iterator.hasNext()) {
                 val key = iterator.next()
                 if (key in BackupCategories.EXCLUDED_KEYS) continue
-                if ((allowedPatterns.isNotEmpty() || key == AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE) &&
-                    !allowedPatterns.any { BackupCategories.matchesPattern(key, it) }) continue
-                if (key == PREF_PARSER_RULES && selectedLeafIds.any { it.startsWith("parser_") }) {
-                    importedParserJson = BackupCategories.filterParserRulesJson(
-                        parserRulesJsonFromBackupValue(prefsJson.opt(key)) ?: "[]",
-                        selectedLeafIds
-                    )
-                    count += 1
-                    continue
-                }
-                val value = prefsJson.opt(key)
-                if (applyValue(editor, key, value)) count += 1
+                if (!allowedPatterns.any { BackupCategories.matchesPattern(key, it) }) continue
+                applyPreference(key, prefsJson.opt(key))
             }
         }
 
         editor.apply()
 
-        SuperIslandPreferenceMigration.restoreLegacyScrollingPreference(prefs)
+        if (ordinaryPreferenceWritten) SuperIslandPreferenceMigration.restoreLegacyScrollingPreference(prefs)
 
         val validatedParserJson = validatedParserRulesJson(importedParserJson)
-        if (validatedParserJson != null) {
-            onProgress(ImportProgress(ImportStage.IMPORTING_PARSER_RULES))
+            ?: return ImportResult(success = true, importedCount = count)
+        onProgress(ImportProgress(ImportStage.IMPORTING_PARSER_RULES))
+        val parserCount = countParserRules(validatedParserJson)
+        count += if (parserRulesStoredAsPreference) 1 else parserCount
+        val conflicts = synchronized(ParserRuleHelper) {
+            when (parserImportMode) {
+                ParserImportMode.Merge -> checkParserConflicts(context, validatedParserJson).also {
+                    if (it.isEmpty()) BackupCategories.mergeParserRulesJson(context, validatedParserJson)
+                }
+                ParserImportMode.Replace -> {
+                    BackupCategories.mergeParserRulesJson(context, validatedParserJson)
+                    emptyList()
+                }
+                ParserImportMode.Initialize -> {
+                    if (parserCount == countParserRules(validatedParserRulesJson(availableParserJson)) &&
+                        ParserRuleHelper.hasOnlyBuiltInRules(prefs)
+                    ) {
+                        prefs.edit { putString(PREF_PARSER_RULES, validatedParserJson) }
+                        ParserRuleHelper.invalidateCache()
+                    } else {
+                        BackupCategories.mergeParserRulesJson(context, validatedParserJson)
+                    }
+                    emptyList()
+                }
+            }
         }
 
-        val conflicts = if (validatedParserJson == null) {
-            // Guard: nothing selected / invalid or empty backup data — leave existing rules untouched.
-            emptyList()
-        } else if (parserImportMode == ParserImportMode.Replace) {
-            // Replace: imported rules overwrite the stored rules entirely
-            // (OOBE restore). Guard above ensures only valid, non-empty arrays are written.
-            AppPreferences.of(context).edit {
-                putString(PREF_PARSER_RULES, validatedParserJson)
-            }
-            ParserRuleHelper.invalidateCache()
-            emptyList()
-        } else {
-            val existingConflicts = checkParserConflicts(context, validatedParserJson)
-            if (existingConflicts.isEmpty()) {
-                BackupCategories.mergeParserRulesJson(context, validatedParserJson)
-            }
-            existingConflicts
-        }
-
-        return ImportResult(success = true, importedCount = count, parserConflicts = conflicts)
+        return ImportResult(
+            success = true,
+            importedCount = count,
+            parserConflicts = conflicts,
+            pendingParserRules = validatedParserJson.takeIf { conflicts.isNotEmpty() },
+        )
     }
 
     // ── Format detection ─────────────────────────────────────────
@@ -878,6 +888,7 @@ object SettingsBackupManager {
             if (categoriesObj != null) {
                 val counts = mutableMapOf<String, Int>()
                 var total = 0
+                var hasParserTemplate = false
                 val catIter = categoriesObj.keys()
                 while (catIter.hasNext()) {
                     val catId = catIter.next()
@@ -888,11 +899,15 @@ object SettingsBackupManager {
                     if (catId == "parser_rules") {
                         n += catBlock.optJSONArray("parsers")?.length() ?: 0
                         if (catBlock.optJSONObject("template") != null) n += 1
+                        hasParserTemplate = catBlock.optJSONObject("template") != null ||
+                            prefsJson?.has(PREF_PARSER_RULE_TEMPLATE) == true
                     }
                     counts[catId] = n
                     total += n
                 }
-                return PreviewResult(success = true, categoryCounts = counts, totalKeys = total)
+                return PreviewResult(
+                    success = true, categoryCounts = counts, totalKeys = total, hasParserTemplate = hasParserTemplate
+                )
             }
             return PreviewResult(success = false, error = "Missing categories in v2 file")
         }
@@ -902,7 +917,10 @@ object SettingsBackupManager {
         val counts = BackupCategories.detectCategoriesFromJson(prefsJson)
         var total = 0
         counts.values.forEach { total += it }
-        return PreviewResult(success = true, categoryCounts = counts, totalKeys = total)
+        return PreviewResult(
+            success = true, categoryCounts = counts, totalKeys = total,
+            hasParserTemplate = prefsJson.has(PREF_PARSER_RULE_TEMPLATE),
+        )
     }
 
     // ── ZIP I/O helpers ──────────────────────────────────────────
@@ -1014,7 +1032,11 @@ object SettingsBackupManager {
         key: String,
         rawValue: Any?
     ): Boolean {
-        if (key in BackupCategories.FLOATING_LYRICS_LAB_KEYS) {
+        if (key in BackupCategories.FLOATING_LYRICS_LAB_KEYS ||
+            key == AppPreferences.Keys.LISTENING_SYNC_ENABLED ||
+            key == AppPreferences.Keys.LASTFM_ENABLED ||
+            key == AppPreferences.Keys.LISTENBRAINZ_ENABLED
+        ) {
             val value = if (rawValue is JSONObject && rawValue.optString("type") == "boolean") {
                 rawValue.opt("value")
             } else {
@@ -1152,7 +1174,8 @@ object SettingsBackupManager {
                     .put("online_lyrics", rule.optBoolean("useOnlineLyrics", false))
                     .put("smart_selection", rule.optBoolean("useSmartOnlineLyricSelection", true))
                     .put("use_raw_metadata", rule.optBoolean("useRawMetadataForOnlineMatching", false))
-                    .put("lastfm_scrobble", rule.optBoolean("useLastFmScrobble", false)))
+                    .put("lastfm_scrobble", rule.optBoolean("useLastFmScrobble", false))
+                    .put("listenbrainz_scrobble", rule.optBoolean("useListenBrainzScrobble", false)))
                 .put("online_providers", rule.optJSONArray("onlineLyricProviderOrder") ?: JSONArray())
                 .put("online_disabled_providers", rule.optJSONArray("onlineLyricDisabledProviders") ?: JSONArray())
                 .put("apis", JSONObject()
@@ -1182,7 +1205,8 @@ object SettingsBackupManager {
                 .put("online_lyrics", rule.optBoolean("useOnlineLyrics", false))
                 .put("smart_selection", rule.optBoolean("useSmartOnlineLyricSelection", true))
                 .put("use_raw_metadata", rule.optBoolean("useRawMetadataForOnlineMatching", false))
-                .put("lastfm_scrobble", rule.optBoolean("useLastFmScrobble", false)))
+                .put("lastfm_scrobble", rule.optBoolean("useLastFmScrobble", false))
+                .put("listenbrainz_scrobble", rule.optBoolean("useListenBrainzScrobble", false)))
             .put("online_providers", rule.optJSONArray("onlineLyricProviderOrder") ?: JSONArray())
             .put("online_disabled_providers", rule.optJSONArray("onlineLyricDisabledProviders") ?: JSONArray())
             .put("apis", JSONObject()
@@ -1220,6 +1244,7 @@ object SettingsBackupManager {
             .put("useSmartOnlineLyricSelection", sources.optBoolean("smart_selection", template.optBoolean("useSmartOnlineLyricSelection", true)))
             .put("useRawMetadataForOnlineMatching", sources.optBoolean("use_raw_metadata", template.optBoolean("useRawMetadataForOnlineMatching", false)))
             .put("useLastFmScrobble", sources.optBoolean("lastfm_scrobble", template.optBoolean("useLastFmScrobble", false)))
+            .put("useListenBrainzScrobble", sources.optBoolean("listenbrainz_scrobble", template.optBoolean("useListenBrainzScrobble", false)))
             .put("receiveOnlineTranslation", translations.optBoolean("online_translation", template.optBoolean("receiveOnlineTranslation", false)))
             .put("receiveOnlineRomanization", translations.optBoolean("online_romanization", template.optBoolean("receiveOnlineRomanization", false)))
             .put("onlineLyricProviderOrder", providers)
@@ -1278,6 +1303,7 @@ object SettingsBackupManager {
                 .put("useSmartOnlineLyricSelection", sources.optBoolean("smart_selection", obj.optBoolean("useSmartOnlineLyricSelection", true)))
                 .put("useRawMetadataForOnlineMatching", sources.optBoolean("use_raw_metadata", obj.optBoolean("useRawMetadataForOnlineMatching", false)))
                 .put("useLastFmScrobble", sources.optBoolean("lastfm_scrobble", obj.optBoolean("useLastFmScrobble", false)))
+                .put("useListenBrainzScrobble", sources.optBoolean("listenbrainz_scrobble", obj.optBoolean("useListenBrainzScrobble", false)))
                 .put("receiveOnlineTranslation", translations.optBoolean("online_translation", obj.optBoolean("receiveOnlineTranslation", false)))
                 .put("receiveOnlineRomanization", translations.optBoolean("online_romanization", obj.optBoolean("receiveOnlineRomanization", false)))
                 .put("onlineLyricProviderOrder", providers)
@@ -1329,9 +1355,9 @@ object SettingsBackupManager {
      */
     private fun checkParserConflicts(context: Context, importedJson: String): List<ParserConflict> {
         val prefs = AppPreferences.of(context)
-        val existingJson = prefs.getString(PREF_PARSER_RULES, null) ?: return emptyList()
         return try {
-            val existing = JSONArray(existingJson)
+            val existing = prefs.getString(PREF_PARSER_RULES, null)?.let(::JSONArray)
+                ?: ParserRuleHelper.builtInRulesJson()
             val imported = JSONArray(importedJson)
             val existingPkgs = (0 until existing.length()).mapNotNull {
                 existing.getJSONObject(it).optString("pkg", "").takeIf { pkg -> pkg.isNotEmpty() }
@@ -1360,27 +1386,6 @@ object SettingsBackupManager {
         importedJson: String,
         keepExistingPkgs: Set<String>
     ) {
-        val prefs = AppPreferences.of(context)
-        val existingJson = prefs.getString(PREF_PARSER_RULES, "[]") ?: "[]"
-        try {
-            val existing = JSONArray(existingJson)
-            val imported = JSONArray(importedJson)
-            val byPkg = mutableMapOf<String, Int>()
-            for (i in 0 until existing.length()) {
-                byPkg[existing.getJSONObject(i).getString("pkg")] = i
-            }
-            for (i in 0 until imported.length()) {
-                val obj = imported.getJSONObject(i)
-                val pkg = obj.getString("pkg")
-                if (pkg in keepExistingPkgs) continue
-                val idx = byPkg[pkg]
-                if (idx != null) {
-                    existing.put(idx, obj)
-                } else {
-                    existing.put(obj)
-                }
-            }
-            prefs.edit { putString(PREF_PARSER_RULES, existing.toString()) }
-        } catch (_: Exception) { }
+        BackupCategories.mergeParserRulesJson(context, importedJson, keepExistingPkgs)
     }
 }

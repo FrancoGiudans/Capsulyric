@@ -333,7 +333,9 @@ fun subGroupLabel(subId: String): String {
         "advanced_updates" -> stringResource(R.string.backup_sub_advanced_updates)
         "advanced_xmsf" -> stringResource(R.string.backup_sub_advanced_xmsf)
         "parser_all" -> stringResource(R.string.backup_sub_parser_all)
+        BackupCategories.PARSER_TEMPLATE_LEAF_ID -> stringResource(R.string.backup_sub_parser_template)
         "sensitive_lastfm" -> stringResource(R.string.backup_sub_sensitive_lastfm)
+        "sensitive_listenbrainz" -> stringResource(R.string.backup_sub_sensitive_listenbrainz)
         "sensitive_apple_music" -> stringResource(R.string.backup_sub_sensitive_apple_music)
         else -> subId
     }

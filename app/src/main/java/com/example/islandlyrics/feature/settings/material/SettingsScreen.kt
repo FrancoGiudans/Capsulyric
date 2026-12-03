@@ -285,7 +285,7 @@ internal fun SettingsScreen(
     var showParserConflictDialog by remember { mutableStateOf(false) }
     var showHideLauncherDialog by remember { mutableStateOf(false) }
     var parserConflicts by remember { mutableStateOf<List<ParserConflict>>(emptyList()) }
-    var pendingConflictImportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingConflictRules by remember { mutableStateOf<String?>(null) }
     var pendingConflictSelections by remember { mutableStateOf(setOf<String>()) }
     var conflictKeepExisting by remember { mutableStateOf(setOf<String>()) }
 
@@ -320,7 +320,7 @@ internal fun SettingsScreen(
         }
         // If the selection includes parser rules and no mode was chosen yet,
         // ask the user whether to merge with or replace the existing rules.
-        if (parserImportMode == null && selectedLeafIds.any { it.startsWith("parser_") }) {
+        if (parserImportMode == null && BackupCategories.hasParserRuleSelection(selectedLeafIds)) {
             pendingModeImportUri = uri
             pendingModeImportPreview = preview
             pendingModeImportLeafIds = selectedLeafIds
@@ -344,7 +344,7 @@ internal fun SettingsScreen(
             }
             if (result.success && result.parserConflicts.isNotEmpty()) {
                 parserConflicts = result.parserConflicts
-                pendingConflictImportUri = uri
+                pendingConflictRules = result.pendingParserRules
                 pendingConflictSelections = selectedLeafIds
                 conflictKeepExisting = emptySet()
                 showParserConflictDialog = true
@@ -466,7 +466,7 @@ internal fun SettingsScreen(
                 val dynamicCategoriesList = BackupCategories.ALL_CATEGORIES.map { cat ->
                     when (cat.id) {
                         "parser_rules" -> cat.copy(
-                            subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson)
+                            subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson, preview.hasParserTemplate)
                         )
                         else -> cat
                     }
@@ -1309,7 +1309,7 @@ internal fun SettingsScreen(
                         val parserJson = if (uri != null) {
                             remember(uri) { ParserBackupPreviewReader.readBlocking(context, uri) }
                         } else null
-                        cat.copy(subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson))
+                        cat.copy(subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson, preview.hasParserTemplate))
                     }
                     else -> cat
                 }
@@ -1442,7 +1442,10 @@ internal fun SettingsScreen(
         // Parser conflict resolution dialog
         if (showParserConflictDialog && parserConflicts.isNotEmpty()) {
             MaterialBlurAlertDialog(
-                onDismissRequest = { showParserConflictDialog = false },
+                onDismissRequest = {
+                    showParserConflictDialog = false
+                    pendingConflictRules = null
+                },
                 title = { Text(stringResource(R.string.backup_conflict_title)) },
                 text = {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1489,16 +1492,15 @@ internal fun SettingsScreen(
                 confirmButton = {
                     TextButton(onClick = {
                         showParserConflictDialog = false
-                        val uri = pendingConflictImportUri ?: return@TextButton
+                        val parserJson = pendingConflictRules ?: return@TextButton
                         coroutineScope.launch {
-                            val parserJson = ParserBackupPreviewReader.read(context, uri)
                             val allConflictPkgs = parserConflicts.map { it.packageName }.toSet()
                             val packagesToKeep = allConflictPkgs - conflictKeepExisting
                             SettingsBackupManager.resolveParserConflicts(context, parserJson, packagesToKeep)
                             snackbarHostState.showSnackbar(
                                 String.format(Locale.getDefault(), backupImportSuccessFormat,
                                     pendingConflictSelections.size))
-                            pendingConflictImportUri = null
+                            pendingConflictRules = null
                             pendingConflictSelections = emptySet()
                         }
                     }) { Text(stringResource(R.string.backup_conflict_apply)) }
@@ -1506,7 +1508,7 @@ internal fun SettingsScreen(
                 dismissButton = {
                     TextButton(onClick = {
                         showParserConflictDialog = false
-                        pendingConflictImportUri = null
+                        pendingConflictRules = null
                     }) { Text(stringResource(R.string.backup_dialog_cancel)) }
                 }
             )

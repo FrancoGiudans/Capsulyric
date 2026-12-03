@@ -231,7 +231,7 @@ object SettingsSearchRegistry {
             titleRes = R.string.lastfm_title,
             summaryRes = R.string.lastfm_settings_summary,
             breadcrumbResList = listOf(R.string.settings_players_services_header),
-            keywords = listOf("Last.fm", "记录播放", "Scrobble", "音乐打卡"),
+            keywords = listOf("Last.fm", "ListenBrainz", "听歌记录同步", "记录播放", "Scrobble", "音乐打卡"),
             isVisible = { !OfflineModeManager.isEnabled(it) },
             action = SettingsSearchAction.Navigate(SettingsNavigationTarget.LAST_FM)
         ),

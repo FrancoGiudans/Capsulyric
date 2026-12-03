@@ -149,6 +149,8 @@ object AppPreferences {
         const val NEW_PLAYING_APP_ALERT_ALERTED_PACKAGES = "new_playing_app_alert_alerted_packages"
         const val NEW_PLAYING_APP_ALERT_LAST_NOTIFY_TIME = "new_playing_app_alert_last_notify_time"
         const val LASTFM_ENABLED = "lastfm_enabled"
+        const val LISTENING_SYNC_ENABLED = "listening_sync_enabled"
+        const val LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
         const val APPLE_MUSIC_STOREFRONT = "apple_music_storefront"
         const val APPLE_MUSIC_LANGUAGE = "apple_music_language"
         const val NOTIFICATION_LOCK_SCREEN_HIDDEN = "notification_lock_screen_hidden"
@@ -292,6 +294,19 @@ object AppPreferences {
 
     fun isLastFmEnabled(prefs: SharedPreferences): Boolean =
         prefs.getBoolean(Keys.LASTFM_ENABLED, false)
+
+    fun isListeningSyncEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.LISTENING_SYNC_ENABLED, isLastFmEnabled(prefs))
+
+    fun isListenBrainzEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.LISTENBRAINZ_ENABLED, false)
+
+    fun setListeningSyncTarget(prefs: SharedPreferences, key: String, enabled: Boolean) {
+        prefs.edit()
+            .putBoolean(Keys.LISTENING_SYNC_ENABLED, isListeningSyncEnabled(prefs))
+            .putBoolean(key, enabled)
+            .apply()
+    }
 
     fun appleMusicStorefront(prefs: SharedPreferences): String =
         prefs.getString(Keys.APPLE_MUSIC_STOREFRONT, "cn") ?: "cn"

@@ -232,14 +232,12 @@ fun MiuixOobeScreen(
                     selectedLeafIds = selectedLeafIds,
                     selectedSensitiveItemIds = selectedSensitiveItemIds,
                     sensitivePassword = sensitivePassword,
-                    parserImportMode = SettingsBackupManager.ParserImportMode.Replace,
+                    parserImportMode = SettingsBackupManager.ParserImportMode.Initialize,
                 )
             } finally {
                 if (!preview.isZip) sensitivePassword?.fill('\u0000')
             }
             if (result.success) {
-                // Parser rules were already applied in Replace mode inside the import
-                // (backup rules overwrite built-in defaults entirely, no merge/conflicts).
                 // Apply imported language before finishing OOBE
                 val prefs = AppPreferences.of(context)
                 val langCode = prefs.getString(AppPreferences.Keys.LANGUAGE_CODE, "") ?: ""
@@ -300,7 +298,7 @@ fun MiuixOobeScreen(
                 val dynamicCategories = BackupCategories.ALL_CATEGORIES.map { category ->
                     if (category.id == "parser_rules") {
                         category.copy(
-                            subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson)
+                            subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson, preview.hasParserTemplate)
                         )
                     } else {
                         category
@@ -480,7 +478,7 @@ fun MiuixOobeScreen(
                 null
             }
             category.copy(
-                subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson)
+                subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson, pendingImportPreview?.hasParserTemplate == true)
             )
         } else {
             category
