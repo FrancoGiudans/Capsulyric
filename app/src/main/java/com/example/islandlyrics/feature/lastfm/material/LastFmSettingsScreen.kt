@@ -26,36 +26,49 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -66,15 +79,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -84,10 +103,7 @@ import com.example.islandlyrics.feature.lastfm.listenBrainzConnectionLabel
 import com.example.islandlyrics.feature.lastfm.listeningSyncTargets
 import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsState
 import com.example.islandlyrics.feature.parserrule.ParserRuleActivity
-import com.example.islandlyrics.feature.settings.material.SettingsCard
-import com.example.islandlyrics.feature.settings.material.SettingsCardDivider
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
-import com.example.islandlyrics.feature.settings.material.SettingsSwitchItem
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
@@ -124,18 +140,21 @@ fun LastFmSettingsScreen(
     var apiSecret by remember { mutableStateOf(credentials.apiSecret) }
     var busy by remember { mutableStateOf(false) }
     var authInProgress by remember { mutableStateOf(!store.getPendingToken().isNullOrBlank()) }
-    var lastFmNotice by remember { mutableStateOf<String?>(null) }
-    var listenBrainzNotice by remember { mutableStateOf<String?>(null) }
+    var lastFmNotice by remember { mutableStateOf<Int?>(null) }
+    var listenBrainzNotice by remember { mutableStateOf<Int?>(null) }
     var editingToken by rememberSaveable { mutableStateOf(false) }
     val listenBrainzAccount = sync.account
+    val lastFmStatus = when {
+        credentials.isConnected -> R.string.listening_sync_connected
+        authInProgress -> R.string.listening_sync_awaiting_authorization
+        else -> R.string.lastfm_not_connected
+    }
+    val listenBrainzStatus = when {
+        listenBrainzAccount?.userName != null -> R.string.listening_sync_connected
+        listenBrainzAccount != null -> R.string.listening_sync_awaiting_verification
+        else -> R.string.lastfm_not_connected
+    }
 
-    val savedText = stringResource(R.string.lastfm_saved)
-    val missingCredentialsText = stringResource(R.string.lastfm_missing_credentials)
-    val authOpenedText = stringResource(R.string.lastfm_auth_opened)
-    val connectFailedText = stringResource(R.string.lastfm_connect_failed)
-    val offlineBlockedText = stringResource(R.string.offline_mode_network_blocked)
-    val listenBrainzFailure = stringResource(R.string.listenbrainz_account_failed)
-    val linkFailure = stringResource(R.string.listening_sync_link_unavailable)
     val backLabel = stringResource(R.string.listening_sync_back)
 
     fun goBack() {
@@ -170,26 +189,26 @@ fun LastFmSettingsScreen(
 
     fun saveCredentials(): Boolean {
         if (apiKey.isBlank() || apiSecret.isBlank()) {
-            lastFmNotice = missingCredentialsText
+            lastFmNotice = R.string.lastfm_missing_credentials
             return false
         }
         return runCatching {
             store.saveApiCredentials(apiKey, apiSecret)
             refresh()
         }.onFailure {
-            lastFmNotice = connectFailedText
+            lastFmNotice = R.string.lastfm_connect_failed
         }.isSuccess
     }
 
     fun openAuthorization(saveFirst: Boolean) {
         if (OfflineModeManager.isEnabled(context)) {
-            lastFmNotice = offlineBlockedText
+            lastFmNotice = R.string.offline_mode_network_blocked
             return
         }
         if (saveFirst && !saveCredentials()) return
         val fresh = store.getCredentials()
         if (!fresh.hasApiCredentials) {
-            lastFmNotice = missingCredentialsText
+            lastFmNotice = R.string.lastfm_missing_credentials
             return
         }
         busy = true
@@ -201,8 +220,8 @@ fun LastFmSettingsScreen(
                 lastFmNotice = result.mapCatching { token ->
                     store.savePendingToken(token)
                     authInProgress = true
-                    if (openLink(api.authUrl(fresh.apiKey, token))) null else linkFailure
-                }.getOrElse { connectFailedText }
+                    if (openLink(api.authUrl(fresh.apiKey, token))) null else R.string.listening_sync_link_unavailable
+                }.getOrElse { R.string.lastfm_connect_failed }
             } finally {
                 busy = false
             }
@@ -211,14 +230,14 @@ fun LastFmSettingsScreen(
 
     fun finishConnection() {
         if (OfflineModeManager.isEnabled(context)) {
-            lastFmNotice = offlineBlockedText
+            lastFmNotice = R.string.offline_mode_network_blocked
             return
         }
         val token = store.getPendingToken()
         val fresh = store.getCredentials()
         if (token.isNullOrBlank() || !fresh.hasApiCredentials) {
             authInProgress = false
-            lastFmNotice = missingCredentialsText
+            lastFmNotice = R.string.lastfm_missing_credentials
             return
         }
         busy = true
@@ -229,7 +248,7 @@ fun LastFmSettingsScreen(
                     store.saveSession(session.key, session.username)
                     authInProgress = false
                     refresh()
-                }.onFailure { lastFmNotice = connectFailedText }
+                }.onFailure { lastFmNotice = R.string.lastfm_connect_failed }
             } finally {
                 busy = false
             }
@@ -278,191 +297,292 @@ fun LastFmSettingsScreen(
                 ) {
                     when (page) {
                         SyncPage.OVERVIEW -> {
-                            item {
-                                SettingsCard {
-                                    SettingsSwitchItem(
-                                        title = stringResource(R.string.lastfm_enable),
-                                        checked = sync.enabled,
-                                        enabled = sync.enabled || !offline,
-                                        onCheckedChange = sync::setSyncEnabled,
+                            if (offline) {
+                                item {
+                                    SyncMessage(
+                                        text = stringResource(R.string.listening_sync_offline_banner),
+                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        cornerRadius = 18.dp,
                                     )
                                 }
                             }
+                            item {
+                                val subtitle = when {
+                                    offline -> stringResource(R.string.listening_sync_offline_paused)
+                                    !sync.enabled -> stringResource(R.string.listening_sync_paused)
+                                    else -> {
+                                        val selected = listeningSyncTargets.mapNotNull { (preference, platform) ->
+                                            if (sync.isSelected(preference)) stringResource(platform) else null
+                                        }
+                                        if (selected.isEmpty()) {
+                                            stringResource(R.string.listening_sync_select_destination)
+                                        } else {
+                                            stringResource(R.string.listening_sync_active_destinations, selected.joinToString(" · "))
+                                        }
+                                    }
+                                }
+                                SyncMasterSwitch(
+                                    subtitle = subtitle,
+                                    checked = sync.enabled,
+                                    enabled = sync.enabled || !offline,
+                                    onCheckedChange = sync::setSyncEnabled,
+                                )
+                            }
                             item { SettingsSectionHeader(stringResource(R.string.listening_sync_destinations)) }
                             item {
-                                SettingsCard {
+                                SyncSegments(modifier = Modifier.alpha(if (sync.enabled) 1f else 0.62f)) {
                                     listeningSyncTargets.forEachIndexed { index, (preference, platform) ->
-                                        if (index > 0) SettingsCardDivider()
                                         val isLastFm = platform == R.string.lastfm_platform
-                                        val status = when {
-                                            isLastFm && credentials.isConnected ||
-                                                !isLastFm && listenBrainzAccount?.userName != null -> R.string.listening_sync_connected
-                                            isLastFm && authInProgress -> R.string.listening_sync_awaiting_authorization
-                                            !isLastFm && listenBrainzAccount != null -> R.string.listening_sync_awaiting_verification
-                                            else -> R.string.lastfm_not_connected
+                                        SyncSegment(first = index == 0, last = index == listeningSyncTargets.lastIndex) {
+                                            SyncTargetRow(
+                                                platform = stringResource(platform),
+                                                status = if (isLastFm) lastFmStatus else listenBrainzStatus,
+                                                userName = if (isLastFm) credentials.username else listenBrainzAccount?.userName,
+                                                selectionLabel = stringResource(
+                                                    if (isLastFm) R.string.parser_lastfm_scrobble else R.string.parser_listenbrainz_scrobble
+                                                ),
+                                                checked = sync.isSelected(preference),
+                                                onCheckedChange = { sync.setTarget(preference, it) },
+                                                onOpenAccount = {
+                                                    page = if (isLastFm) SyncPage.LAST_FM else SyncPage.LISTENBRAINZ
+                                                },
+                                            )
                                         }
-                                        SyncTargetRow(
-                                            platform = stringResource(platform),
-                                            status = stringResource(status),
-                                            selectionLabel = stringResource(
-                                                if (isLastFm) R.string.parser_lastfm_scrobble else R.string.parser_listenbrainz_scrobble
-                                            ),
-                                            checked = sync.isSelected(preference),
-                                            onCheckedChange = { sync.setTarget(preference, it) },
-                                            onOpenAccount = {
-                                                page = if (isLastFm) SyncPage.LAST_FM else SyncPage.LISTENBRAINZ
-                                            },
+                                    }
+                                }
+                            }
+                            item {
+                                SyncSegments {
+                                    SyncSegment(first = true) {
+                                        SyncLinkRow(stringResource(R.string.listening_sync_player_permissions)) {
+                                            context.startActivity(Intent(context, ParserRuleActivity::class.java))
+                                        }
+                                    }
+                                    SyncSegment(last = true) {
+                                        SyncLinkRow(stringResource(R.string.listening_sync_help)) { page = SyncPage.HELP }
+                                    }
+                                }
+                            }
+                        }
+
+                        SyncPage.LAST_FM -> {
+                            item {
+                                val userName = credentials.username?.takeIf(String::isNotBlank)
+                                SyncStatusCard(
+                                    status = if (authInProgress) R.string.listening_sync_awaiting_authorization else lastFmStatus,
+                                    title = when {
+                                        authInProgress -> stringResource(R.string.lastfm_authorization_pending_title)
+                                        credentials.isConnected -> userName ?: stringResource(R.string.lastfm_platform)
+                                        else -> stringResource(R.string.listening_sync_no_account)
+                                    },
+                                    note = when {
+                                        authInProgress -> R.string.lastfm_auth_opened
+                                        credentials.isConnected -> R.string.lastfm_connected_note
+                                        else -> R.string.lastfm_credentials_note
+                                    },
+                                )
+                            }
+                            if (!credentials.isConnected && !authInProgress) {
+                                item {
+                                    SyncCard(spacing = 12.dp) {
+                                        OutlinedTextField(
+                                            value = apiKey,
+                                            onValueChange = { apiKey = it },
+                                            label = { Text(stringResource(R.string.lastfm_api_key)) },
+                                            singleLine = true,
+                                            enabled = !busy,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        OutlinedTextField(
+                                            value = apiSecret,
+                                            onValueChange = { apiSecret = it },
+                                            label = { Text(stringResource(R.string.lastfm_api_secret)) },
+                                            singleLine = true,
+                                            enabled = !busy,
+                                            visualTransformation = PasswordVisualTransformation(),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
                                 }
                             }
-                            item {
-                                SettingsCard {
-                                    SyncLinkRow(stringResource(R.string.listening_sync_player_permissions)) {
-                                        context.startActivity(Intent(context, ParserRuleActivity::class.java))
-                                    }
-                                    SettingsCardDivider()
-                                    SyncLinkRow(stringResource(R.string.listening_sync_help)) { page = SyncPage.HELP }
-                                }
+                            lastFmNotice?.let { notice ->
+                                item { SyncNotice(notice, isError = notice != R.string.lastfm_saved) }
                             }
-                        }
-
-                        SyncPage.LAST_FM -> item {
-                            SyncPanel {
-                                val userName = credentials.username?.takeIf(String::isNotBlank)
-                                Text(
+                            item {
+                                SyncActions {
                                     when {
-                                        authInProgress -> stringResource(R.string.listening_sync_awaiting_authorization)
-                                        credentials.isConnected && userName != null ->
-                                            stringResource(R.string.lastfm_connected_as, userName)
-                                        credentials.isConnected -> stringResource(R.string.listening_sync_connected)
-                                        else -> stringResource(R.string.lastfm_not_connected)
-                                    }
-                                )
-                                if (!credentials.isConnected && !authInProgress) {
-                                    OutlinedTextField(
-                                        value = apiKey,
-                                        onValueChange = { apiKey = it },
-                                        label = { Text(stringResource(R.string.lastfm_api_key)) },
-                                        singleLine = true,
-                                        enabled = !busy,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    OutlinedTextField(
-                                        value = apiSecret,
-                                        onValueChange = { apiSecret = it },
-                                        label = { Text(stringResource(R.string.lastfm_api_secret)) },
-                                        singleLine = true,
-                                        enabled = !busy,
-                                        visualTransformation = PasswordVisualTransformation(),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                                (lastFmNotice ?: authOpenedText.takeIf { authInProgress })?.let { Text(it) }
-                                if (authInProgress) {
-                                    Button(onClick = ::finishConnection, enabled = !busy && !offline) {
-                                        Text(stringResource(R.string.lastfm_finish_connect))
-                                    }
-                                    TextButton(onClick = { openAuthorization(false) }, enabled = !busy && !offline) {
-                                        Text(stringResource(R.string.lastfm_open_auth))
-                                    }
-                                } else {
-                                    Button(
-                                        onClick = { openAuthorization(!credentials.isConnected) },
-                                        enabled = !busy && !offline,
-                                    ) {
-                                        Text(stringResource(if (credentials.isConnected) R.string.lastfm_reauthorize else R.string.lastfm_open_auth))
-                                    }
-                                    if (!credentials.isConnected) {
-                                        TextButton(onClick = { if (saveCredentials()) lastFmNotice = savedText }, enabled = !busy) {
-                                            Text(stringResource(R.string.lastfm_save_credentials))
+                                        authInProgress -> {
+                                            SyncPrimaryButton(
+                                                title = R.string.lastfm_finish_connect,
+                                                enabled = !busy && !offline,
+                                                onClick = ::finishConnection,
+                                            )
+                                            FilledTonalButton(
+                                                onClick = { openAuthorization(false) },
+                                                enabled = !busy && !offline,
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                                shape = CircleShape,
+                                            ) { Text(stringResource(R.string.lastfm_open_auth)) }
                                         }
-                                        TextButton(
-                                            onClick = { if (!openLink(LastFmApiClient.API_KEY_CREATE_URL)) lastFmNotice = linkFailure },
-                                            enabled = !offline,
-                                        ) {
-                                            Text(stringResource(R.string.lastfm_create_api_key))
+                                        credentials.isConnected -> {
+                                            FilledTonalButton(
+                                                onClick = { openAuthorization(false) },
+                                                enabled = !busy && !offline,
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                                shape = CircleShape,
+                                            ) { Text(stringResource(R.string.lastfm_reauthorize)) }
+                                        }
+                                        else -> {
+                                            SyncPrimaryButton(
+                                                title = R.string.lastfm_open_auth,
+                                                enabled = !busy && !offline,
+                                                onClick = { openAuthorization(!credentials.isConnected) },
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                                FilledTonalButton(
+                                                    onClick = { if (saveCredentials()) lastFmNotice = R.string.lastfm_saved },
+                                                    enabled = !busy,
+                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                                    shape = CircleShape,
+                                                    contentPadding = buttonPadding,
+                                                ) {
+                                                    Text(stringResource(R.string.lastfm_save_credentials), textAlign = TextAlign.Center)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        if (!openLink(LastFmApiClient.API_KEY_CREATE_URL)) {
+                                                            lastFmNotice = R.string.listening_sync_link_unavailable
+                                                        }
+                                                    },
+                                                    enabled = !offline,
+                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                                    shape = CircleShape,
+                                                    contentPadding = buttonPadding,
+                                                ) {
+                                                    Text(stringResource(R.string.lastfm_create_api_key), textAlign = TextAlign.Center)
+                                                }
+                                            }
                                         }
                                     }
-                                }
-                                if (credentials.hasApiCredentials) {
-                                    TextButton(
-                                        onClick = {
+                                    if (credentials.hasApiCredentials) {
+                                        SyncDisconnectButton(enabled = !busy, onClick = {
                                             store.clearAll()
                                             authInProgress = false
                                             lastFmNotice = null
                                             refresh()
-                                        },
-                                        enabled = !busy,
-                                    ) { Text(stringResource(R.string.lastfm_disconnect)) }
+                                        })
+                                    }
                                 }
                             }
                         }
 
-                        SyncPage.LISTENBRAINZ -> item {
-                            SyncPanel {
-                                val needsToken = listenBrainzAccount == null || editingToken
-                                Text(listenBrainzConnectionLabel(listenBrainzAccount))
-                                if (needsToken) {
-                                    OutlinedTextField(
-                                        value = sync.token,
-                                        onValueChange = { sync.token = it },
-                                        label = { Text(stringResource(R.string.listenbrainz_token)) },
-                                        singleLine = true,
-                                        enabled = !sync.busy,
-                                        visualTransformation = PasswordVisualTransformation(),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
+                        SyncPage.LISTENBRAINZ -> {
+                            val needsToken = listenBrainzAccount == null || editingToken
+                            item {
+                                val userName = listenBrainzAccount?.userName?.takeIf(String::isNotBlank)
+                                SyncStatusCard(
+                                    status = listenBrainzStatus,
+                                    title = when (listenBrainzStatus) {
+                                        R.string.listening_sync_connected -> userName ?: stringResource(R.string.listenbrainz_platform)
+                                        R.string.listening_sync_awaiting_verification -> listenBrainzConnectionLabel(listenBrainzAccount)
+                                        else -> stringResource(R.string.listening_sync_no_account)
+                                    },
+                                    note = when (listenBrainzStatus) {
+                                        R.string.listening_sync_connected -> R.string.listenbrainz_connected_note
+                                        R.string.listening_sync_awaiting_verification -> R.string.listenbrainz_pending_note
+                                        else -> R.string.listenbrainz_token_note
+                                    },
+                                )
+                            }
+                            if (needsToken) {
+                                item {
+                                    SyncCard {
+                                        OutlinedTextField(
+                                            value = sync.token,
+                                            onValueChange = { sync.token = it },
+                                            label = { Text(stringResource(R.string.listenbrainz_token)) },
+                                            singleLine = true,
+                                            enabled = !sync.busy,
+                                            visualTransformation = PasswordVisualTransformation(),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
                                 }
-                                listenBrainzNotice?.let { Text(it) }
-                                if (needsToken || listenBrainzAccount.userName == null) {
-                                    Button(
-                                        onClick = {
-                                            scope.launch {
-                                                listenBrainzNotice = if (sync.connect()) {
-                                                    editingToken = false
-                                                    null
-                                                } else listenBrainzFailure
-                                            }
-                                        },
-                                        enabled = !offline && !sync.busy && (!needsToken || sync.token.isNotBlank()),
-                                    ) { Text(stringResource(R.string.listenbrainz_verify)) }
-                                }
-                                if (needsToken) {
-                                    TextButton(
-                                        onClick = { if (!openLink(ListenBrainzApiClient.SETTINGS_URL)) listenBrainzNotice = linkFailure },
-                                        enabled = !offline,
-                                    ) { Text(stringResource(R.string.listenbrainz_open_settings)) }
-                                } else {
-                                    TextButton(
-                                        onClick = {
-                                            editingToken = true
-                                            listenBrainzNotice = null
-                                        },
-                                        enabled = !sync.busy,
-                                    ) { Text(stringResource(R.string.listening_sync_edit_token)) }
-                                }
-                                if (listenBrainzAccount != null) {
-                                    TextButton(
-                                        onClick = {
+                            }
+                            listenBrainzNotice?.let { notice ->
+                                item { SyncNotice(notice, isError = true) }
+                            }
+                            item {
+                                SyncActions {
+                                    if (needsToken || listenBrainzAccount.userName == null) {
+                                        SyncPrimaryButton(
+                                            title = R.string.listenbrainz_verify,
+                                            enabled = !offline && !sync.busy && (!needsToken || sync.token.isNotBlank()),
+                                            onClick = {
+                                                scope.launch {
+                                                    listenBrainzNotice = if (sync.connect()) {
+                                                        editingToken = false
+                                                        null
+                                                    } else R.string.listenbrainz_account_failed
+                                                }
+                                            },
+                                        )
+                                    }
+                                    if (needsToken) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (!openLink(ListenBrainzApiClient.SETTINGS_URL)) {
+                                                    listenBrainzNotice = R.string.listening_sync_link_unavailable
+                                                }
+                                            },
+                                            enabled = !offline,
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                            shape = CircleShape,
+                                        ) { Text(stringResource(R.string.listenbrainz_open_settings)) }
+                                    } else {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                editingToken = true
+                                                listenBrainzNotice = null
+                                            },
+                                            enabled = !sync.busy,
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                            shape = CircleShape,
+                                        ) { Text(stringResource(R.string.listening_sync_edit_token)) }
+                                    }
+                                    if (listenBrainzAccount != null) {
+                                        SyncDisconnectButton(enabled = !sync.busy, onClick = {
                                             scope.launch {
                                                 listenBrainzNotice = if (sync.disconnect()) {
                                                     editingToken = false
                                                     null
-                                                } else listenBrainzFailure
+                                                } else R.string.listenbrainz_account_failed
                                             }
-                                        },
-                                        enabled = !sync.busy,
-                                    ) { Text(stringResource(R.string.lastfm_disconnect)) }
+                                        })
+                                    }
                                 }
                             }
                         }
 
                         SyncPage.HELP -> item {
-                            SyncPanel {
-                                Text(stringResource(R.string.listening_sync_conditions))
-                                Text(stringResource(R.string.lastfm_privacy_body))
-                                Text(stringResource(R.string.lastfm_security_body))
+                            SyncSegments {
+                                SyncSegment(first = true) {
+                                    SyncHelpSection(R.string.listening_sync_conditions_title, R.string.listening_sync_conditions)
+                                }
+                                SyncSegment {
+                                    SyncHelpSection(R.string.lastfm_privacy_title, R.string.lastfm_privacy_body)
+                                }
+                                SyncSegment(last = true) {
+                                    SyncHelpSection(R.string.lastfm_security_title, R.string.lastfm_security_body)
+                                }
                             }
                         }
                     }
@@ -473,55 +593,277 @@ fun LastFmSettingsScreen(
 }
 
 @Composable
-private fun SyncPanel(content: @Composable ColumnScope.() -> Unit) {
-    SettingsCard {
+private fun SyncMasterSwitch(
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = if (checked) colors.primaryContainer else colors.surfaceContainerHighest,
+        contentColor = if (checked) colors.onPrimaryContainer else colors.onSurface,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = checked,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    onValueChange = onCheckedChange,
+                )
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(stringResource(R.string.lastfm_enable), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalContentColor.current.copy(alpha = 0.8f),
+                )
+            }
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        }
+    }
+}
+
+@Composable
+private fun SyncSegments(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun SyncSegment(
+    first: Boolean = false,
+    last: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val top = if (first) 24.dp else 6.dp
+    val bottom = if (last) 24.dp else 6.dp
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        content = content,
+    )
+}
+
+@Composable
+private fun SyncCard(
+    spacing: Dp = 8.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing),
             content = content,
         )
     }
 }
 
 @Composable
+private fun SyncStatusCard(@StringRes status: Int, title: String, @StringRes note: Int) {
+    val colors = MaterialTheme.colorScheme
+    val (pillColor, pillTextColor) = when (status) {
+        R.string.listening_sync_connected -> colors.primaryContainer to colors.onPrimaryContainer
+        R.string.listening_sync_awaiting_authorization, R.string.listening_sync_awaiting_verification ->
+            colors.tertiaryContainer to colors.onTertiaryContainer
+        else -> colors.surfaceContainerHighest to colors.onSurfaceVariant
+    }
+    SyncCard {
+        Surface(shape = CircleShape, color = pillColor, contentColor = pillTextColor) {
+            Text(
+                text = stringResource(status),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(
+            text = stringResource(note),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SyncNotice(@StringRes message: Int, isError: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    SyncMessage(
+        text = stringResource(message),
+        containerColor = if (isError) colors.errorContainer else colors.secondaryContainer,
+        contentColor = if (isError) colors.onErrorContainer else colors.onSecondaryContainer,
+    )
+}
+
+@Composable
+private fun SyncMessage(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    cornerRadius: Dp = 14.dp,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(cornerRadius),
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun SyncActions(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun SyncPrimaryButton(@StringRes title: Int, enabled: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        shape = CircleShape,
+    ) { Text(stringResource(title), textAlign = TextAlign.Center) }
+}
+
+@Composable
+private fun SyncDisconnectButton(enabled: Boolean, onClick: () -> Unit) {
+    val error = MaterialTheme.colorScheme.error
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
+        shape = CircleShape,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = error),
+        border = BorderStroke(1.dp, error.copy(alpha = if (enabled) 0.4f else 0.12f)),
+    ) { Text(stringResource(R.string.lastfm_disconnect), textAlign = TextAlign.Center) }
+}
+
+@Composable
 private fun SyncTargetRow(
     platform: String,
-    status: String,
+    @StringRes status: Int,
+    userName: String?,
     selectionLabel: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onOpenAccount: () -> Unit,
 ) {
-    val accountLabel = stringResource(R.string.listening_sync_manage_account, platform, status)
-    ListItem(
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        headlineContent = { Text(platform) },
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    onClick = onOpenAccount,
-                    modifier = Modifier.semantics { contentDescription = accountLabel },
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                ) {
-                    Text(status, style = MaterialTheme.typography.labelMedium)
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
-                }
-                Checkbox(
-                    checked = checked,
-                    onCheckedChange = onCheckedChange,
-                    modifier = Modifier.semantics { contentDescription = selectionLabel },
-                )
-            }
-        },
-    )
+    val colors = MaterialTheme.colorScheme
+    val statusLabel = stringResource(status)
+    val connectedUser = userName?.takeIf { status == R.string.listening_sync_connected && it.isNotBlank() }
+    val accountLabel = stringResource(R.string.listening_sync_manage_account, platform, statusLabel)
+    val statusColor = when (status) {
+        R.string.listening_sync_connected -> colors.primary
+        R.string.listening_sync_awaiting_authorization, R.string.listening_sync_awaiting_verification -> colors.tertiary
+        else -> colors.onSurfaceVariant
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 68.dp)
+                .clickable(role = Role.Button, onClick = onOpenAccount)
+                .semantics { contentDescription = accountLabel }
+                .padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        ) {
+            Text(platform, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(
+                text = if (connectedUser != null) "$statusLabel · $connectedUser" else statusLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = statusColor,
+            )
+        }
+        Spacer(
+            modifier = Modifier
+                .size(width = 1.dp, height = 28.dp)
+                .background(colors.outlineVariant.copy(alpha = 0.6f)),
+        )
+        Box(
+            modifier = Modifier
+                .width(56.dp)
+                .fillMaxHeight()
+                .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
+                .semantics { contentDescription = selectionLabel },
+            contentAlignment = Alignment.Center,
+        ) {
+            Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.clearAndSetSemantics {})
+        }
+    }
 }
 
 @Composable
 private fun SyncLinkRow(title: String, onClick: () -> Unit) {
-    ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        headlineContent = { Text(title) },
-        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+        )
+    }
+}
+
+@Composable
+private fun SyncHelpSection(@StringRes title: Int, @StringRes body: Int) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = stringResource(title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = stringResource(body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 22.sp,
+        )
+    }
 }
