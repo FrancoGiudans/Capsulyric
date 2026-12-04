@@ -26,28 +26,22 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -57,18 +51,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -79,12 +72,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -327,7 +319,7 @@ fun LastFmSettingsScreen(
                             item {
                                 Column {
                                     SettingsSectionHeader(stringResource(R.string.listening_sync_destinations))
-                                    SyncSegments(modifier = Modifier.alpha(if (sync.enabled) 1f else 0.62f)) {
+                                    SyncSegments {
                                         listeningSyncTargets.forEachIndexed { index, (preference, platform) ->
                                             val isLastFm = platform == R.string.lastfm_platform
                                             val selectionEnabled = if (isLastFm) canSelectLastFm else canSelectListenBrainz
@@ -341,6 +333,7 @@ fun LastFmSettingsScreen(
                                                     ),
                                                     checked = selectionEnabled && sync.isSelected(preference),
                                                     selectionEnabled = selectionEnabled,
+                                                    switchEnabled = sync.enabled,
                                                     onCheckedChange = { sync.setTarget(preference, it) },
                                                     onOpenAccount = {
                                                         page = if (isLastFm) SyncPage.LAST_FM else SyncPage.LISTENBRAINZ
@@ -420,12 +413,11 @@ fun LastFmSettingsScreen(
                                                 enabled = !busy && !offline,
                                                 onClick = ::finishConnection,
                                             )
-                                            FilledTonalButton(
-                                                onClick = { openAuthorization(false) },
+                                            SyncSecondaryButton(
+                                                title = R.string.lastfm_open_auth,
                                                 enabled = !busy && !offline,
-                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                                shape = CircleShape,
-                                            ) { Text(stringResource(R.string.lastfm_open_auth)) }
+                                                onClick = { openAuthorization(false) },
+                                            )
                                         }
                                         credentials.isConnected -> {
                                             FilledTonalButton(
@@ -442,32 +434,25 @@ fun LastFmSettingsScreen(
                                                 onClick = { openAuthorization(!credentials.isConnected) },
                                             )
                                             Row(
-                                                modifier = Modifier.height(IntrinsicSize.Min),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                                                FilledTonalButton(
-                                                    onClick = { if (saveCredentials()) lastFmNotice = R.string.lastfm_saved },
+                                                SyncSecondaryButton(
+                                                    title = R.string.lastfm_save_credentials,
                                                     enabled = !busy,
-                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight(),
-                                                    shape = CircleShape,
-                                                    contentPadding = buttonPadding,
-                                                ) {
-                                                    Text(stringResource(R.string.lastfm_save_credentials), textAlign = TextAlign.Center)
-                                                }
-                                                OutlinedButton(
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = { if (saveCredentials()) lastFmNotice = R.string.lastfm_saved },
+                                                )
+                                                SyncSecondaryButton(
+                                                    title = R.string.lastfm_create_api_key,
+                                                    enabled = !offline,
+                                                    modifier = Modifier.weight(1f),
                                                     onClick = {
                                                         if (!openLink(LastFmApiClient.API_KEY_CREATE_URL)) {
                                                             lastFmNotice = R.string.listening_sync_link_unavailable
                                                         }
                                                     },
-                                                    enabled = !offline,
-                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight(),
-                                                    shape = CircleShape,
-                                                    contentPadding = buttonPadding,
-                                                ) {
-                                                    Text(stringResource(R.string.lastfm_create_api_key), textAlign = TextAlign.Center)
-                                                }
+                                                )
                                             }
                                         }
                                     }
@@ -522,7 +507,8 @@ fun LastFmSettingsScreen(
                             }
                             item {
                                 SyncActions {
-                                    if (needsToken || listenBrainzAccount.userName == null) {
+                                    val showVerify = needsToken || listenBrainzAccount.userName == null
+                                    if (showVerify) {
                                         SyncPrimaryButton(
                                             title = R.string.listenbrainz_verify,
                                             enabled = !offline && !sync.busy && (!needsToken || sync.token.isNotBlank()),
@@ -537,26 +523,34 @@ fun LastFmSettingsScreen(
                                         )
                                     }
                                     if (needsToken) {
-                                        OutlinedButton(
+                                        SyncSecondaryButton(
+                                            title = R.string.listenbrainz_open_settings,
+                                            enabled = !offline,
                                             onClick = {
                                                 if (!openLink(ListenBrainzApiClient.SETTINGS_URL)) {
                                                     listenBrainzNotice = R.string.listening_sync_link_unavailable
                                                 }
                                             },
-                                            enabled = !offline,
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                            shape = CircleShape,
-                                        ) { Text(stringResource(R.string.listenbrainz_open_settings)) }
+                                        )
                                     } else {
-                                        FilledTonalButton(
-                                            onClick = {
-                                                editingToken = true
-                                                listenBrainzNotice = null
-                                            },
-                                            enabled = !sync.busy,
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                            shape = CircleShape,
-                                        ) { Text(stringResource(R.string.listening_sync_edit_token)) }
+                                        val editToken = {
+                                            editingToken = true
+                                            listenBrainzNotice = null
+                                        }
+                                        if (showVerify) {
+                                            SyncSecondaryButton(
+                                                title = R.string.listening_sync_edit_token,
+                                                enabled = !sync.busy,
+                                                onClick = editToken,
+                                            )
+                                        } else {
+                                            FilledTonalButton(
+                                                onClick = editToken,
+                                                enabled = !sync.busy,
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                                shape = CircleShape,
+                                            ) { Text(stringResource(R.string.listening_sync_edit_token)) }
+                                        }
                                     }
                                     if (listenBrainzAccount != null) {
                                         SyncDisconnectButton(enabled = !sync.busy, onClick = {
@@ -573,16 +567,13 @@ fun LastFmSettingsScreen(
                         }
 
                         SyncPage.HELP -> item {
-                            SyncSegments {
-                                SyncSegment(first = true) {
-                                    SyncHelpSection(R.string.listening_sync_conditions_title, R.string.listening_sync_conditions)
-                                }
-                                SyncSegment {
-                                    SyncHelpSection(R.string.lastfm_privacy_title, R.string.lastfm_privacy_body)
-                                }
-                                SyncSegment(last = true) {
-                                    SyncHelpSection(R.string.lastfm_security_title, R.string.lastfm_security_body)
-                                }
+                            val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            SyncCard(spacing = 0.dp, contentPadding = PaddingValues(0.dp)) {
+                                SyncHelpSection(R.string.listening_sync_conditions_title, R.string.listening_sync_conditions)
+                                HorizontalDivider(Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = dividerColor)
+                                SyncHelpSection(R.string.lastfm_privacy_title, R.string.lastfm_privacy_body)
+                                HorizontalDivider(Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = dividerColor)
+                                SyncHelpSection(R.string.lastfm_security_title, R.string.lastfm_security_body)
                             }
                         }
                     }
@@ -620,14 +611,15 @@ private fun SyncMasterSwitch(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
-                modifier = Modifier.weight(1f).alpha(if (enabled) 1f else 0.55f),
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(stringResource(R.string.lastfm_enable), style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = LocalContentColor.current.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Switch(checked = checked, onCheckedChange = null, enabled = enabled)
@@ -637,12 +629,11 @@ private fun SyncMasterSwitch(
 
 @Composable
 private fun SyncSegments(
-    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         content = content,
     )
 }
@@ -653,8 +644,8 @@ private fun SyncSegment(
     last: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val top = if (first) 24.dp else 6.dp
-    val bottom = if (last) 24.dp else 6.dp
+    val top = if (first) 24.dp else 4.dp
+    val bottom = if (last) 24.dp else 4.dp
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
@@ -666,15 +657,19 @@ private fun SyncSegment(
 @Composable
 private fun SyncCard(
     spacing: Dp = 8.dp,
+    contentPadding: PaddingValues = PaddingValues(20.dp),
+    color: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = color,
+        contentColor = contentColor,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            modifier = Modifier.fillMaxWidth().padding(contentPadding),
             verticalArrangement = Arrangement.spacedBy(spacing),
             content = content,
         )
@@ -684,25 +679,33 @@ private fun SyncCard(
 @Composable
 private fun SyncStatusCard(@StringRes status: Int, title: String, @StringRes note: Int) {
     val colors = MaterialTheme.colorScheme
-    val (pillColor, pillTextColor) = when (status) {
-        R.string.listening_sync_connected -> colors.primaryContainer to colors.onPrimaryContainer
+    val connected = status == R.string.listening_sync_connected
+    val statusColor = when (status) {
+        R.string.listening_sync_connected -> colors.onPrimaryContainer
         R.string.listening_sync_awaiting_authorization, R.string.listening_sync_awaiting_verification ->
-            colors.tertiaryContainer to colors.onTertiaryContainer
-        else -> colors.surfaceContainerHighest to colors.onSurfaceVariant
+            colors.tertiary
+        else -> colors.onSurfaceVariant
     }
-    SyncCard {
-        Surface(shape = CircleShape, color = pillColor, contentColor = pillTextColor) {
+    SyncCard(
+        color = if (connected) colors.primaryContainer else colors.surfaceContainerLow,
+        contentColor = if (connected) colors.onPrimaryContainer else colors.onSurface,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.size(7.dp).background(statusColor, CircleShape))
             Text(
                 text = stringResource(status),
                 style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                color = statusColor,
             )
         }
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text(
             text = stringResource(note),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
+            color = if (connected) colors.onPrimaryContainer else colors.onSurfaceVariant,
         )
     }
 }
@@ -744,15 +747,27 @@ private fun SyncPrimaryButton(@StringRes title: Int, enabled: Boolean, onClick: 
 }
 
 @Composable
+private fun SyncSecondaryButton(
+    @StringRes title: Int,
+    enabled: Boolean,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    onClick: () -> Unit,
+) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    ) { Text(stringResource(title), textAlign = TextAlign.Center) }
+}
+
+@Composable
 private fun SyncDisconnectButton(enabled: Boolean, onClick: () -> Unit) {
-    val error = MaterialTheme.colorScheme.error
-    OutlinedButton(
+    TextButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp),
-        shape = CircleShape,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = error),
-        border = BorderStroke(1.dp, error.copy(alpha = if (enabled) 0.4f else 0.12f)),
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
     ) { Text(stringResource(R.string.lastfm_disconnect), textAlign = TextAlign.Center) }
 }
 
@@ -764,28 +779,32 @@ private fun SyncTargetRow(
     selectionLabel: String,
     checked: Boolean,
     selectionEnabled: Boolean,
+    switchEnabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onOpenAccount: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val statusLabel = stringResource(status)
-    val connectedUser = userName?.takeIf { status == R.string.listening_sync_connected && it.isNotBlank() }
+    val displayedStatus = if (selectionEnabled) status else R.string.lastfm_not_connected
+    val statusLabel = stringResource(displayedStatus)
+    val connectedUser = userName?.takeIf { displayedStatus == R.string.listening_sync_connected && it.isNotBlank() }
     val accountLabel = stringResource(R.string.listening_sync_manage_account, platform, statusLabel)
-    val statusColor = when (status) {
+    val statusColor = when (displayedStatus) {
         R.string.listening_sync_connected -> colors.primary
         R.string.listening_sync_awaiting_authorization, R.string.listening_sync_awaiting_verification -> colors.tertiary
         else -> colors.onSurfaceVariant
     }
+    val accountAction = Modifier
+        .clickable(role = Role.Button, onClick = onOpenAccount)
+        .semantics { contentDescription = accountLabel }
     Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        modifier = Modifier.fillMaxWidth().then(if (selectionEnabled) Modifier else accountAction),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
+                .then(if (selectionEnabled) accountAction else Modifier)
                 .heightIn(min = 68.dp)
-                .clickable(role = Role.Button, onClick = onOpenAccount)
-                .semantics { contentDescription = accountLabel }
                 .padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
@@ -798,29 +817,19 @@ private fun SyncTargetRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(
-            modifier = Modifier
-                .size(width = 1.dp, height = 28.dp)
-                .background(colors.outlineVariant.copy(alpha = 0.6f)),
-        )
-        Box(
-            modifier = Modifier
-                .width(56.dp)
-                .fillMaxHeight()
-                .toggleable(
-                    value = checked,
-                    enabled = selectionEnabled,
-                    role = Role.Checkbox,
-                    onValueChange = onCheckedChange,
-                )
-                .semantics { contentDescription = selectionLabel },
-            contentAlignment = Alignment.Center,
-        ) {
-            Checkbox(
+        if (selectionEnabled) {
+            Switch(
                 checked = checked,
-                onCheckedChange = null,
-                enabled = selectionEnabled,
-                modifier = Modifier.clearAndSetSemantics {},
+                onCheckedChange = onCheckedChange,
+                enabled = switchEnabled,
+                modifier = Modifier.padding(end = 16.dp).semantics { contentDescription = selectionLabel },
+            )
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.padding(end = 20.dp).size(16.dp),
+                tint = colors.onSurfaceVariant.copy(alpha = 0.55f),
             )
         }
     }

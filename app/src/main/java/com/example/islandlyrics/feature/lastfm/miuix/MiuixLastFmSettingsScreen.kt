@@ -34,16 +34,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -57,18 +54,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -99,12 +93,12 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -143,6 +137,8 @@ fun MiuixLastFmSettingsScreen(
     var listenBrainzNotice by remember { mutableStateOf<Int?>(null) }
     var editingToken by rememberSaveable { mutableStateOf(false) }
     val listenBrainzAccount = sync.account
+    val canSelectLastFm = credentials.hasApiCredentials
+    val canSelectListenBrainz = listenBrainzAccount != null
     val lastFmStatus = when {
         authInProgress -> R.string.listening_sync_awaiting_authorization
         credentials.isConnected -> R.string.listening_sync_connected
@@ -296,9 +292,27 @@ fun MiuixLastFmSettingsScreen(
                     when (page) {
                         SyncPage.OVERVIEW -> {
                             item {
+                                val summary = when {
+                                    offline -> stringResource(R.string.listening_sync_offline_paused)
+                                    !sync.enabled -> stringResource(R.string.listening_sync_paused)
+                                    !canSelectLastFm && !canSelectListenBrainz ->
+                                        stringResource(R.string.listening_sync_configure_destination)
+                                    else -> {
+                                        val selected = listeningSyncTargets.mapNotNull { (preference, platform) ->
+                                            val canSelect = if (platform == R.string.lastfm_platform) canSelectLastFm else canSelectListenBrainz
+                                            if (canSelect && sync.isSelected(preference)) stringResource(platform) else null
+                                        }
+                                        if (selected.isEmpty()) {
+                                            stringResource(R.string.listening_sync_select_destination)
+                                        } else {
+                                            stringResource(R.string.listening_sync_active_destinations, selected.joinToString(" · "))
+                                        }
+                                    }
+                                }
                                 SyncCard {
                                     SwitchPreference(
                                         title = stringResource(R.string.lastfm_enable),
+                                        summary = summary,
                                         checked = sync.enabled,
                                         enabled = sync.enabled || !offline,
                                         onCheckedChange = sync::setSyncEnabled,
@@ -308,11 +322,11 @@ fun MiuixLastFmSettingsScreen(
                             item {
                                 Column {
                                     SmallTitle(stringResource(R.string.listening_sync_destinations))
-                                    SyncCard(modifier = Modifier.alpha(if (sync.enabled) 1f else 0.56f)) {
+                                    SyncCard {
                                         listeningSyncTargets.forEachIndexed { index, (preference, platform) ->
                                             if (index > 0) SyncDivider()
                                             val isLastFm = platform == R.string.lastfm_platform
-                                            val selectionEnabled = if (isLastFm) credentials.hasApiCredentials else listenBrainzAccount != null
+                                            val selectionEnabled = if (isLastFm) canSelectLastFm else canSelectListenBrainz
                                             SyncTargetRow(
                                                 platform = stringResource(platform),
                                                 status = if (isLastFm) lastFmStatus else listenBrainzStatus,
@@ -322,6 +336,7 @@ fun MiuixLastFmSettingsScreen(
                                                 ),
                                                 checked = selectionEnabled && sync.isSelected(preference),
                                                 selectionEnabled = selectionEnabled,
+                                                switchEnabled = sync.enabled,
                                                 onCheckedChange = { sync.setTarget(preference, it) },
                                                 onOpenAccount = {
                                                     page = if (isLastFm) SyncPage.LAST_FM else SyncPage.LISTENBRAINZ
@@ -352,12 +367,9 @@ fun MiuixLastFmSettingsScreen(
                             }
                             item {
                                 Text(
-                                    text = stringResource(
-                                        if (offline) R.string.listening_sync_offline_paused else R.string.listening_sync_player_rule_note
-                                    ),
+                                    text = stringResource(R.string.listening_sync_player_rule_note),
                                     modifier = Modifier.padding(horizontal = 26.dp, vertical = 2.dp),
                                     style = MiuixTheme.textStyles.footnote1,
-                                    fontSize = 12.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
                             }
@@ -371,7 +383,7 @@ fun MiuixLastFmSettingsScreen(
                                 val notice = lastFmNotice
                                 SyncStatusCard(
                                     status = lastFmStatus,
-                                    summary = userName?.let { stringResource(R.string.lastfm_connected_as, it) },
+                                    connectedLabel = userName?.let { stringResource(R.string.lastfm_connected_as, it) },
                                     hint = when {
                                         notice != null -> stringResource(notice)
                                         authInProgress -> stringResource(R.string.lastfm_auth_opened)
@@ -423,20 +435,21 @@ fun MiuixLastFmSettingsScreen(
                             item {
                                 SyncCard {
                                     if (authInProgress || credentials.isConnected) {
-                                        SyncAccountAction(
+                                        SyncLocalAction(
                                             title = if (authInProgress) R.string.lastfm_open_auth else R.string.lastfm_reauthorize,
                                             onClick = { openAuthorization(false) },
                                             enabled = !busy && !offline,
                                         )
                                     } else {
-                                        SyncAccountAction(
+                                        SyncLocalAction(
                                             title = R.string.lastfm_save_credentials,
                                             onClick = { if (saveCredentials()) lastFmNotice = R.string.lastfm_saved },
                                             enabled = !busy,
                                         )
                                         SyncDivider()
-                                        SyncAccountAction(
-                                            title = R.string.lastfm_create_api_key,
+                                        ArrowPreference(
+                                            title = stringResource(R.string.lastfm_create_api_key),
+                                            modifier = Modifier.semantics { role = Role.Button },
                                             onClick = {
                                                 if (!openLink(LastFmApiClient.API_KEY_CREATE_URL)) {
                                                     lastFmNotice = R.string.listening_sync_link_unavailable
@@ -469,7 +482,7 @@ fun MiuixLastFmSettingsScreen(
                                 val notice = listenBrainzNotice
                                 SyncStatusCard(
                                     status = listenBrainzStatus,
-                                    summary = connectionLabel.takeIf { !listenBrainzAccount?.userName.isNullOrBlank() },
+                                    connectedLabel = connectionLabel.takeIf { !listenBrainzAccount?.userName.isNullOrBlank() },
                                     hint = notice?.let { stringResource(it) }
                                         ?: connectionLabel.takeIf { listenBrainzStatus == R.string.listening_sync_awaiting_verification },
                                     isError = notice != null,
@@ -509,8 +522,9 @@ fun MiuixLastFmSettingsScreen(
                             item {
                                 SyncCard {
                                     if (needsToken) {
-                                        SyncAccountAction(
-                                            title = R.string.listenbrainz_open_settings,
+                                        ArrowPreference(
+                                            title = stringResource(R.string.listenbrainz_open_settings),
+                                            modifier = Modifier.semantics { role = Role.Button },
                                             onClick = {
                                                 if (!openLink(ListenBrainzApiClient.SETTINGS_URL)) {
                                                     listenBrainzNotice = R.string.listening_sync_link_unavailable
@@ -519,7 +533,7 @@ fun MiuixLastFmSettingsScreen(
                                             enabled = !offline,
                                         )
                                     } else {
-                                        SyncAccountAction(
+                                        SyncLocalAction(
                                             title = R.string.listening_sync_edit_token,
                                             onClick = {
                                                 editingToken = true
@@ -583,7 +597,7 @@ private fun SyncDivider() {
 @Composable
 private fun SyncStatusCard(
     @StringRes status: Int,
-    summary: String?,
+    connectedLabel: String?,
     hint: String?,
     isError: Boolean,
 ) {
@@ -592,12 +606,13 @@ private fun SyncStatusCard(
     SyncCard {
         BasicComponent(
             title = stringResource(R.string.listening_sync_account_status),
-            summary = summary,
             endActions = {
                 Text(
-                    text = stringResource(status),
+                    text = connectedLabel ?: stringResource(status),
                     style = MiuixTheme.textStyles.body2,
                     color = statusColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             },
         )
@@ -648,10 +663,10 @@ private fun SyncPrimaryButton(@StringRes title: Int, enabled: Boolean, onClick: 
 }
 
 @Composable
-private fun SyncAccountAction(@StringRes title: Int, enabled: Boolean, onClick: () -> Unit) {
-    ArrowPreference(
+private fun SyncLocalAction(@StringRes title: Int, enabled: Boolean, onClick: () -> Unit) {
+    BasicComponent(
         title = stringResource(title),
-        modifier = Modifier.semantics { role = Role.Button },
+        role = Role.Button,
         enabled = enabled,
         onClick = onClick,
     )
@@ -720,63 +735,58 @@ private fun SyncTargetRow(
     selectionLabel: String,
     checked: Boolean,
     selectionEnabled: Boolean,
+    switchEnabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onOpenAccount: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val textStyles = MiuixTheme.textStyles
-    val statusLabel = stringResource(status)
+    val displayedStatus = if (selectionEnabled) status else R.string.lastfm_not_connected
+    val statusLabel = stringResource(displayedStatus)
     val accountLabel = stringResource(R.string.listening_sync_manage_account, platform, statusLabel)
-    val connectedUser = userName?.takeIf { status == R.string.listening_sync_connected && it.isNotBlank() }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(52.dp)
-                .heightIn(min = 60.dp)
-                .toggleable(
-                    value = checked,
-                    enabled = selectionEnabled,
-                    role = Role.Checkbox,
-                    onValueChange = onCheckedChange,
+    val accountDescription = Modifier.semantics { contentDescription = accountLabel }
+    BasicComponent(
+        modifier = if (selectionEnabled) Modifier else accountDescription,
+        insideMargin = PaddingValues(end = 16.dp),
+        role = Role.Button,
+        onClick = if (selectionEnabled) null else onOpenAccount,
+        endActions = {
+            if (selectionEnabled) {
+                Switch(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    enabled = switchEnabled,
+                    modifier = Modifier.semantics { contentDescription = selectionLabel },
                 )
-                .semantics { contentDescription = selectionLabel },
-            contentAlignment = Alignment.Center,
-        ) {
-            Checkbox(
-                state = if (checked) ToggleableState.On else ToggleableState.Off,
-                modifier = Modifier.clearAndSetSemantics {},
-                onClick = null,
-                enabled = selectionEnabled,
-            )
-        }
-        BasicComponent(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 60.dp)
-                .semantics { contentDescription = accountLabel },
-            insideMargin = PaddingValues(start = 2.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-            role = Role.Button,
-            onClick = onOpenAccount,
-            endActions = {
-                Text(statusLabel, style = textStyles.body2, color = syncStatusColor(status))
+            } else {
+                Text(statusLabel, style = textStyles.body2, color = colors.onSurfaceSecondary)
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     modifier = Modifier.padding(start = 4.dp).size(16.dp),
                     tint = colors.onSurfaceVariantActions,
                 )
-            },
+            }
+        },
+    ) {
+        val accountAction = if (selectionEnabled) {
+            Modifier.clickable(role = Role.Button, onClick = onOpenAccount).then(accountDescription)
+        } else Modifier
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .then(accountAction)
+                .padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             Text(platform, style = textStyles.body1, color = colors.onSurface)
-            if (connectedUser != null) {
+            if (selectionEnabled) {
+                val connectedUser = userName?.takeIf { status == R.string.listening_sync_connected && it.isNotBlank() }
                 Text(
-                    text = connectedUser,
+                    text = connectedUser ?: statusLabel,
                     style = textStyles.footnote1,
-                    fontSize = 12.5.sp,
-                    color = colors.onSurfaceSecondary,
+                    color = if (connectedUser != null) colors.onSurfaceSecondary else syncStatusColor(status),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
