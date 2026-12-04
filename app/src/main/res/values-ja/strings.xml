@@ -363,9 +363,9 @@
     <string name="listening_sync_destinations">同期先</string>
     <string name="listening_sync_active_destinations">同期先 · %1$s</string>
     <string name="listening_sync_select_destination">同期先を1つ以上選択してください</string>
+    <string name="listening_sync_configure_destination">同期先を選ぶには認証情報を保存してください</string>
     <string name="listening_sync_paused">同期を一時停止中です。同期先の選択は保持されます。</string>
     <string name="listening_sync_offline_paused">完全オフラインモードで同期を一時停止中</string>
-    <string name="listening_sync_offline_banner">完全オフラインモードでは同期が一時停止し、アカウントに接続できません。</string>
     <string name="listening_sync_player_rule_note">プレーヤーのルールで同期を許可してください。完全オフラインモードでは同期を一時停止します。</string>
     <string name="listening_sync_conditions_title">同期の条件</string>
     <string name="listening_sync_account_status">アカウントの状態</string>

@@ -80,7 +80,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -91,6 +90,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -144,9 +144,11 @@ fun LastFmSettingsScreen(
     var listenBrainzNotice by remember { mutableStateOf<Int?>(null) }
     var editingToken by rememberSaveable { mutableStateOf(false) }
     val listenBrainzAccount = sync.account
+    val canSelectLastFm = credentials.hasApiCredentials
+    val canSelectListenBrainz = listenBrainzAccount != null
     val lastFmStatus = when {
-        credentials.isConnected -> R.string.listening_sync_connected
         authInProgress -> R.string.listening_sync_awaiting_authorization
+        credentials.isConnected -> R.string.listening_sync_connected
         else -> R.string.lastfm_not_connected
     }
     val listenBrainzStatus = when {
@@ -297,23 +299,16 @@ fun LastFmSettingsScreen(
                 ) {
                     when (page) {
                         SyncPage.OVERVIEW -> {
-                            if (offline) {
-                                item {
-                                    SyncMessage(
-                                        text = stringResource(R.string.listening_sync_offline_banner),
-                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        cornerRadius = 18.dp,
-                                    )
-                                }
-                            }
                             item {
                                 val subtitle = when {
                                     offline -> stringResource(R.string.listening_sync_offline_paused)
+                                    !canSelectLastFm && !canSelectListenBrainz ->
+                                        stringResource(R.string.listening_sync_configure_destination)
                                     !sync.enabled -> stringResource(R.string.listening_sync_paused)
                                     else -> {
                                         val selected = listeningSyncTargets.mapNotNull { (preference, platform) ->
-                                            if (sync.isSelected(preference)) stringResource(platform) else null
+                                            val canSelect = if (platform == R.string.lastfm_platform) canSelectLastFm else canSelectListenBrainz
+                                            if (canSelect && sync.isSelected(preference)) stringResource(platform) else null
                                         }
                                         if (selected.isEmpty()) {
                                             stringResource(R.string.listening_sync_select_destination)
@@ -329,25 +324,29 @@ fun LastFmSettingsScreen(
                                     onCheckedChange = sync::setSyncEnabled,
                                 )
                             }
-                            item { SettingsSectionHeader(stringResource(R.string.listening_sync_destinations)) }
                             item {
-                                SyncSegments(modifier = Modifier.alpha(if (sync.enabled) 1f else 0.62f)) {
-                                    listeningSyncTargets.forEachIndexed { index, (preference, platform) ->
-                                        val isLastFm = platform == R.string.lastfm_platform
-                                        SyncSegment(first = index == 0, last = index == listeningSyncTargets.lastIndex) {
-                                            SyncTargetRow(
-                                                platform = stringResource(platform),
-                                                status = if (isLastFm) lastFmStatus else listenBrainzStatus,
-                                                userName = if (isLastFm) credentials.username else listenBrainzAccount?.userName,
-                                                selectionLabel = stringResource(
-                                                    if (isLastFm) R.string.parser_lastfm_scrobble else R.string.parser_listenbrainz_scrobble
-                                                ),
-                                                checked = sync.isSelected(preference),
-                                                onCheckedChange = { sync.setTarget(preference, it) },
-                                                onOpenAccount = {
-                                                    page = if (isLastFm) SyncPage.LAST_FM else SyncPage.LISTENBRAINZ
-                                                },
-                                            )
+                                Column {
+                                    SettingsSectionHeader(stringResource(R.string.listening_sync_destinations))
+                                    SyncSegments(modifier = Modifier.alpha(if (sync.enabled) 1f else 0.62f)) {
+                                        listeningSyncTargets.forEachIndexed { index, (preference, platform) ->
+                                            val isLastFm = platform == R.string.lastfm_platform
+                                            val selectionEnabled = if (isLastFm) canSelectLastFm else canSelectListenBrainz
+                                            SyncSegment(first = index == 0, last = index == listeningSyncTargets.lastIndex) {
+                                                SyncTargetRow(
+                                                    platform = stringResource(platform),
+                                                    status = if (isLastFm) lastFmStatus else listenBrainzStatus,
+                                                    userName = if (isLastFm) credentials.username else listenBrainzAccount?.userName,
+                                                    selectionLabel = stringResource(
+                                                        if (isLastFm) R.string.parser_lastfm_scrobble else R.string.parser_listenbrainz_scrobble
+                                                    ),
+                                                    checked = selectionEnabled && sync.isSelected(preference),
+                                                    selectionEnabled = selectionEnabled,
+                                                    onCheckedChange = { sync.setTarget(preference, it) },
+                                                    onOpenAccount = {
+                                                        page = if (isLastFm) SyncPage.LAST_FM else SyncPage.LISTENBRAINZ
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -370,15 +369,16 @@ fun LastFmSettingsScreen(
                             item {
                                 val userName = credentials.username?.takeIf(String::isNotBlank)
                                 SyncStatusCard(
-                                    status = if (authInProgress) R.string.listening_sync_awaiting_authorization else lastFmStatus,
-                                    title = when {
-                                        authInProgress -> stringResource(R.string.lastfm_authorization_pending_title)
-                                        credentials.isConnected -> userName ?: stringResource(R.string.lastfm_platform)
+                                    status = lastFmStatus,
+                                    title = when (lastFmStatus) {
+                                        R.string.listening_sync_awaiting_authorization ->
+                                            stringResource(R.string.lastfm_authorization_pending_title)
+                                        R.string.listening_sync_connected -> userName ?: stringResource(R.string.lastfm_platform)
                                         else -> stringResource(R.string.listening_sync_no_account)
                                     },
-                                    note = when {
-                                        authInProgress -> R.string.lastfm_auth_opened
-                                        credentials.isConnected -> R.string.lastfm_connected_note
+                                    note = when (lastFmStatus) {
+                                        R.string.listening_sync_awaiting_authorization -> R.string.lastfm_auth_opened
+                                        R.string.listening_sync_connected -> R.string.lastfm_connected_note
                                         else -> R.string.lastfm_credentials_note
                                     },
                                 )
@@ -442,14 +442,14 @@ fun LastFmSettingsScreen(
                                                 onClick = { openAuthorization(!credentials.isConnected) },
                                             )
                                             Row(
+                                                modifier = Modifier.height(IntrinsicSize.Min),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                                                 FilledTonalButton(
                                                     onClick = { if (saveCredentials()) lastFmNotice = R.string.lastfm_saved },
                                                     enabled = !busy,
-                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight(),
                                                     shape = CircleShape,
                                                     contentPadding = buttonPadding,
                                                 ) {
@@ -462,7 +462,7 @@ fun LastFmSettingsScreen(
                                                         }
                                                     },
                                                     enabled = !offline,
-                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight(),
                                                     shape = CircleShape,
                                                     contentPadding = buttonPadding,
                                                 ) {
@@ -620,7 +620,7 @@ private fun SyncMasterSwitch(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).alpha(if (enabled) 1f else 0.55f),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(stringResource(R.string.lastfm_enable), style = MaterialTheme.typography.titleMedium)
@@ -710,28 +710,14 @@ private fun SyncStatusCard(@StringRes status: Int, title: String, @StringRes not
 @Composable
 private fun SyncNotice(@StringRes message: Int, isError: Boolean) {
     val colors = MaterialTheme.colorScheme
-    SyncMessage(
-        text = stringResource(message),
-        containerColor = if (isError) colors.errorContainer else colors.secondaryContainer,
-        contentColor = if (isError) colors.onErrorContainer else colors.onSecondaryContainer,
-    )
-}
-
-@Composable
-private fun SyncMessage(
-    text: String,
-    containerColor: Color,
-    contentColor: Color,
-    cornerRadius: Dp = 14.dp,
-) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
-        contentColor = contentColor,
+        shape = RoundedCornerShape(14.dp),
+        color = if (isError) colors.errorContainer else colors.secondaryContainer,
+        contentColor = if (isError) colors.onErrorContainer else colors.onSecondaryContainer,
     ) {
         Text(
-            text = text,
+            text = stringResource(message),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
         )
@@ -777,6 +763,7 @@ private fun SyncTargetRow(
     userName: String?,
     selectionLabel: String,
     checked: Boolean,
+    selectionEnabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onOpenAccount: () -> Unit,
 ) {
@@ -807,6 +794,8 @@ private fun SyncTargetRow(
                 text = if (connectedUser != null) "$statusLabel · $connectedUser" else statusLabel,
                 style = MaterialTheme.typography.bodyMedium,
                 color = statusColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(
@@ -818,11 +807,21 @@ private fun SyncTargetRow(
             modifier = Modifier
                 .width(56.dp)
                 .fillMaxHeight()
-                .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
+                .toggleable(
+                    value = checked,
+                    enabled = selectionEnabled,
+                    role = Role.Checkbox,
+                    onValueChange = onCheckedChange,
+                )
                 .semantics { contentDescription = selectionLabel },
             contentAlignment = Alignment.Center,
         ) {
-            Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.clearAndSetSemantics {})
+            Checkbox(
+                checked = checked,
+                onCheckedChange = null,
+                enabled = selectionEnabled,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
         }
     }
 }

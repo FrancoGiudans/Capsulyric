@@ -363,9 +363,9 @@
     <string name="listening_sync_destinations">同步至</string>
     <string name="listening_sync_active_destinations">已启用 · 同步至 %1$s</string>
     <string name="listening_sync_select_destination">请至少勾选一个同步平台</string>
+    <string name="listening_sync_configure_destination">请先在平台详情中保存凭据</string>
     <string name="listening_sync_paused">已暂停，保留当前平台选择</string>
     <string name="listening_sync_offline_paused">完全离线模式已开启，同步已暂停</string>
-    <string name="listening_sync_offline_banner">完全离线模式已暂停同步，暂时无法连接账号。</string>
     <string name="listening_sync_player_rule_note">请在播放器规则中允许同步，完全离线时会自动暂停。</string>
     <string name="listening_sync_conditions_title">同步条件</string>
     <string name="listening_sync_account_status">账号状态</string>

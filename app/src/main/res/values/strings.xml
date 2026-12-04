@@ -408,9 +408,9 @@
     <string name="listening_sync_destinations">Sync to</string>
     <string name="listening_sync_active_destinations">Sync to %1$s</string>
     <string name="listening_sync_select_destination">Select at least one service</string>
+    <string name="listening_sync_configure_destination">Save account credentials to select a service</string>
     <string name="listening_sync_paused">Sync paused. Your selections are kept.</string>
     <string name="listening_sync_offline_paused">Sync is paused in Full Offline Mode</string>
-    <string name="listening_sync_offline_banner">Full Offline Mode pauses sync and blocks account connections.</string>
     <string name="listening_sync_player_rule_note">Allow sync in player rules. Full Offline Mode pauses sync.</string>
     <string name="listening_sync_conditions_title">Sync conditions</string>
     <string name="listening_sync_account_status">Account status</string>

@@ -72,6 +72,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -143,8 +144,8 @@ fun MiuixLastFmSettingsScreen(
     var editingToken by rememberSaveable { mutableStateOf(false) }
     val listenBrainzAccount = sync.account
     val lastFmStatus = when {
-        credentials.isConnected -> R.string.listening_sync_connected
         authInProgress -> R.string.listening_sync_awaiting_authorization
+        credentials.isConnected -> R.string.listening_sync_connected
         else -> R.string.lastfm_not_connected
     }
     val listenBrainzStatus = when {
@@ -304,25 +305,29 @@ fun MiuixLastFmSettingsScreen(
                                     )
                                 }
                             }
-                            item { SmallTitle(stringResource(R.string.listening_sync_destinations)) }
                             item {
-                                SyncCard(modifier = Modifier.alpha(if (sync.enabled) 1f else 0.56f)) {
-                                    listeningSyncTargets.forEachIndexed { index, (preference, platform) ->
-                                        if (index > 0) SyncDivider()
-                                        val isLastFm = platform == R.string.lastfm_platform
-                                        SyncTargetRow(
-                                            platform = stringResource(platform),
-                                            status = if (isLastFm) lastFmStatus else listenBrainzStatus,
-                                            userName = if (isLastFm) credentials.username else listenBrainzAccount?.userName,
-                                            selectionLabel = stringResource(
-                                                if (isLastFm) R.string.parser_lastfm_scrobble else R.string.parser_listenbrainz_scrobble
-                                            ),
-                                            checked = sync.isSelected(preference),
-                                            onCheckedChange = { sync.setTarget(preference, it) },
-                                            onOpenAccount = {
-                                                page = if (isLastFm) SyncPage.LAST_FM else SyncPage.LISTENBRAINZ
-                                            },
-                                        )
+                                Column {
+                                    SmallTitle(stringResource(R.string.listening_sync_destinations))
+                                    SyncCard(modifier = Modifier.alpha(if (sync.enabled) 1f else 0.56f)) {
+                                        listeningSyncTargets.forEachIndexed { index, (preference, platform) ->
+                                            if (index > 0) SyncDivider()
+                                            val isLastFm = platform == R.string.lastfm_platform
+                                            val selectionEnabled = if (isLastFm) credentials.hasApiCredentials else listenBrainzAccount != null
+                                            SyncTargetRow(
+                                                platform = stringResource(platform),
+                                                status = if (isLastFm) lastFmStatus else listenBrainzStatus,
+                                                userName = if (isLastFm) credentials.username else listenBrainzAccount?.userName,
+                                                selectionLabel = stringResource(
+                                                    if (isLastFm) R.string.parser_lastfm_scrobble else R.string.parser_listenbrainz_scrobble
+                                                ),
+                                                checked = selectionEnabled && sync.isSelected(preference),
+                                                selectionEnabled = selectionEnabled,
+                                                onCheckedChange = { sync.setTarget(preference, it) },
+                                                onOpenAccount = {
+                                                    page = if (isLastFm) SyncPage.LAST_FM else SyncPage.LISTENBRAINZ
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -360,13 +365,12 @@ fun MiuixLastFmSettingsScreen(
 
                         SyncPage.LAST_FM -> {
                             item {
-                                val status = if (authInProgress) R.string.listening_sync_awaiting_authorization else lastFmStatus
                                 val userName = credentials.username?.takeIf {
-                                    status == R.string.listening_sync_connected && it.isNotBlank()
+                                    lastFmStatus == R.string.listening_sync_connected && it.isNotBlank()
                                 }
                                 val notice = lastFmNotice
                                 SyncStatusCard(
-                                    status = status,
+                                    status = lastFmStatus,
                                     summary = userName?.let { stringResource(R.string.lastfm_connected_as, it) },
                                     hint = when {
                                         notice != null -> stringResource(notice)
@@ -583,6 +587,8 @@ private fun SyncStatusCard(
     hint: String?,
     isError: Boolean,
 ) {
+    val colors = MiuixTheme.colorScheme
+    val statusColor = syncStatusColor(status)
     SyncCard {
         BasicComponent(
             title = stringResource(R.string.listening_sync_account_status),
@@ -591,12 +597,17 @@ private fun SyncStatusCard(
                 Text(
                     text = stringResource(status),
                     style = MiuixTheme.textStyles.body2,
-                    color = syncStatusColor(status),
+                    color = statusColor,
                 )
             },
         )
         if (hint != null) {
-            val color = if (isError) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
+            val color = when {
+                isError -> colors.error
+                status == R.string.listening_sync_awaiting_authorization ||
+                    status == R.string.listening_sync_awaiting_verification -> statusColor
+                else -> colors.primary
+            }
             Text(
                 text = hint,
                 modifier = Modifier
@@ -708,6 +719,7 @@ private fun SyncTargetRow(
     userName: String?,
     selectionLabel: String,
     checked: Boolean,
+    selectionEnabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onOpenAccount: () -> Unit,
 ) {
@@ -724,7 +736,12 @@ private fun SyncTargetRow(
             modifier = Modifier
                 .width(52.dp)
                 .heightIn(min = 60.dp)
-                .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
+                .toggleable(
+                    value = checked,
+                    enabled = selectionEnabled,
+                    role = Role.Checkbox,
+                    onValueChange = onCheckedChange,
+                )
                 .semantics { contentDescription = selectionLabel },
             contentAlignment = Alignment.Center,
         ) {
@@ -732,6 +749,7 @@ private fun SyncTargetRow(
                 state = if (checked) ToggleableState.On else ToggleableState.Off,
                 modifier = Modifier.clearAndSetSemantics {},
                 onClick = null,
+                enabled = selectionEnabled,
             )
         }
         BasicComponent(
@@ -759,6 +777,8 @@ private fun SyncTargetRow(
                     style = textStyles.footnote1,
                     fontSize = 12.5.sp,
                     color = colors.onSurfaceSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
