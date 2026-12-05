@@ -456,12 +456,14 @@ private fun LyricsPlaybackContent(
             controlsVisible = false
         }
     }
-    val seekController = controller?.takeIf { duration > 0L && actions and PlaybackState.ACTION_SEEK_TO != 0L }
+    val seekController = controller?.takeIf {
+        hasMatchingSession && duration > 0L && (actions == 0L || actions and PlaybackState.ACTION_SEEK_TO != 0L)
+    }
     fun canSeekInCurrentTrack(controller: MediaController): Boolean {
-        val current = repo.liveMetadata.value
-        return current != null && current.albumArtKey == track?.albumArtKey &&
-            (current.mediaSessionToken == null || current.mediaSessionToken == controller.sessionToken) &&
-            controller.metadata.belongsTo(current)
+        val current = repo.liveMetadata.value ?: return false
+        if (current.albumArtKey != track?.albumArtKey) return false
+        return current.mediaSessionToken?.let { it == controller.sessionToken }
+            ?: controller.metadata.belongsTo(current)
     }
     val seek = if (seekController != null) { requested: Long ->
         if (canSeekInCurrentTrack(seekController)) {
@@ -1111,14 +1113,29 @@ private fun LyricsPlaybackList(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
-    val manualScroll = if (blurEnabled && !following) {
-        remember(listState) { derivedStateOf { listState.isScrollInProgress } }.value
-    } else {
-        false
-    }
+    var manualBlurSuppressed by remember { mutableStateOf(false) }
+    val latestAutoFollow = rememberUpdatedState(autoFollow)
     val updateFollowing by rememberUpdatedState(onFollowingChange)
-    LaunchedEffect(autoFollow, following) {
-        if (autoFollow && !following) {
+    LaunchedEffect(following) {
+        if (following) {
+            manualBlurSuppressed = false
+        } else {
+            manualBlurSuppressed = true
+            snapshotFlow { listState.isScrollInProgress }.collectLatest { scrolling ->
+                if (scrolling) {
+                    manualBlurSuppressed = true
+                } else {
+                    delay(AutoFollowDelayMillis)
+                    manualBlurSuppressed = false
+                    if (latestAutoFollow.value) {
+                        updateFollowing(true)
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(autoFollow, following, manualBlurSuppressed) {
+        if (autoFollow && !following && !manualBlurSuppressed) {
             snapshotFlow { listState.isScrollInProgress }.collectLatest { scrolling ->
                 if (!scrolling) {
                     delay(AutoFollowDelayMillis)
@@ -1127,6 +1144,11 @@ private fun LyricsPlaybackList(
             }
         }
     }
+    val blurStrength = animateFloatAsState(
+        targetValue = if (blurEnabled && !manualBlurSuppressed) 1f else 0f,
+        animationSpec = tween(250),
+        label = "lyric blur strength",
+    )
     val density = LocalDensity.current
     val spacing = with(density) { rowSpacing.roundToPx() }
     val linePadding = with(density) { LyricVerticalPadding.roundToPx() }
@@ -1428,7 +1450,7 @@ private fun LyricsPlaybackList(
                     wave = wave,
                     following = following,
                     selectionPreview = index == previewIndex,
-                    blurEnabled = blurEnabled && !manualScroll,
+                    blurStrength = blurStrength,
                     listState = listState,
                     landscape = landscape,
                     color = color,
@@ -1461,7 +1483,7 @@ private fun LyricsPlaybackList(
                     programmaticScroll = programmaticScroll,
                     wave = wave,
                     following = following,
-                    blurEnabled = blurEnabled && !manualScroll,
+                    blurStrength = blurStrength,
                     listState = listState,
                     landscape = landscape,
                     color = color,
@@ -1612,7 +1634,7 @@ private fun PlaybackLyricRow(
     wave: PlaybackScrollWave,
     following: Boolean,
     selectionPreview: Boolean,
-    blurEnabled: Boolean,
+    blurStrength: State<Float>,
     listState: LazyListState,
     landscape: Boolean,
     color: Color,
@@ -1666,7 +1688,12 @@ private fun PlaybackLyricRow(
         }
     }
     val rowBlur = {
-        if (blurEnabled && isRowVisibleInViewport(listState, index, waveTranslationY.value)) depth.value.mainBlur else 0f
+        val strength = blurStrength.value
+        if (strength > 0f && isRowVisibleInViewport(listState, index, waveTranslationY.value)) {
+            depth.value.mainBlur * strength
+        } else {
+            0f
+        }
     }
     val rowAlignment = if (isRightAligned) Alignment.End else Alignment.Start
     BoxWithConstraints(
@@ -1828,7 +1855,7 @@ private fun PlaybackWritersFooter(
     programmaticScroll: State<Float>,
     wave: PlaybackScrollWave,
     following: Boolean,
-    blurEnabled: Boolean,
+    blurStrength: State<Float>,
     listState: LazyListState,
     landscape: Boolean,
     color: Color,
@@ -1854,8 +1881,9 @@ private fun PlaybackWritersFooter(
             .fillMaxWidth()
             .graphicsLayer {
                 translationY = waveTranslationY.value
-                val radius = if (blurEnabled && following && isRowVisibleInViewport(listState, index, waveTranslationY.value)) {
-                    depth.value.secondaryBlur.dp.toPx()
+                val strength = blurStrength.value
+                val radius = if (strength > 0f && isRowVisibleInViewport(listState, index, waveTranslationY.value)) {
+                    depth.value.secondaryBlur.dp.toPx() * strength
                 } else {
                     0f
                 }
