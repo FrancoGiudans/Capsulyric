@@ -1,9 +1,11 @@
 package com.example.islandlyrics.integration.scrobble
 
+import android.database.sqlite.SQLiteDatabase
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzExport
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzExportStatus
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.listenbrainz.ListeningHistoryConsent
 import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
@@ -62,6 +64,19 @@ internal class ListeningFootprintSync(
     private val mutableState = MutableStateFlow(ListeningFootprint())
     val state = mutableState.asStateFlow()
 
+    suspend fun chooseHistory(account: ListenBrainzSecureStore.Account, allow: Boolean, onlyIfOffered: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                isCurrent(account) && accounts.setHistoryConsent(account,
+                    if (allow) ListeningHistoryConsent.ALLOWED else ListeningHistoryConsent.DEFERRED, onlyIfOffered)
+            }
+        }
+
+    suspend fun <T> readLocal(account: ListenBrainzSecureStore.Account, read: SQLiteDatabase.(Long) -> T): T? =
+        lock.withLock {
+            if (!isCurrent(account)) null else store.readLocal(requireNotNull(account.userName), read)
+        }
+
     suspend fun load(
         account: ListenBrainzSecureStore.Account,
         online: Boolean,
@@ -76,26 +91,24 @@ internal class ListeningFootprintSync(
                 historyJob = job
                 store.removeArchives(task.user)
                 val history = store.history(task.user, footprintCalendar(), job::ensureActive)
-                val pending = store.pending(task.user)
+                val pending = store.pending(task.user)?.takeIf { it.from == null || history?.revision != null }
                 val current = mutableState.value.copy(history = history, pending = pending)
                 mutableState.value = current
                 current
             }
-            if (!online) return@withContext
+            if (!online || accounts.historyConsent(account) != ListeningHistoryConsent.ALLOWED) return@withContext
             val now = epochNow()
-            val due = initial.history?.let { now - it.syncedAt !in 0 until HISTORY_TTL } ?: false
+            val complete = initial.history?.takeIf { it.revision != null }
+            val due = complete?.let { now - it.syncedAt !in 0 until HISTORY_TTL } ?: true
             if (initial.pending?.paused == true && (command == FootprintCommand.OPEN || command == FootprintCommand.REFRESH)) {
                 return@withContext
             }
             if (command == FootprintCommand.OPEN && initial.pending == null && !due) return@withContext
-            if (command == FootprintCommand.REFRESH && initial.history == null && initial.pending == null) {
-                return@withContext
-            }
             val resume = initial.pending?.takeIf { command != FootprintCommand.REBUILD || it.from == null }
             when {
                 resume != null -> task.importExport(resume.copy(paused = false))
-                initial.history == null || command == FootprintCommand.REBUILD -> task.loadHistory(initial.history)
-                else -> task.incremental(initial.history)
+                complete == null || command == FootprintCommand.REBUILD -> task.loadHistory(initial.history)
+                else -> task.incremental(complete)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -125,6 +138,9 @@ internal class ListeningFootprintSync(
             if (isCurrent(account) && historyJob == null && mutableState.value.account == account) {
                 val pending = store.pending(requireNotNull(account.userName))?.copy(paused = true)
                 pending?.let { store.savePending(account.userName, it) }
+                if (pending == null && mutableState.value.history?.revision == null) {
+                    accounts.setHistoryConsent(account, ListeningHistoryConsent.DEFERRED)
+                }
                 mutableState.value = mutableState.value.copy(pending = pending, failure = null, phase = null)
             }
         }

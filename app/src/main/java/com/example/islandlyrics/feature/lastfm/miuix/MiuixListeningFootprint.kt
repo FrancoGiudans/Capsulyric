@@ -72,21 +72,22 @@ internal fun LazyListScope.MiuixListeningFootprint(
     if (sync.historyOffline || footprint.phase != null || footprint.failure != null || footprint.pending?.paused == true) {
         item(key = "footprint-status") { MiuixFootprintStatus(sync, footprint, now) }
     }
-    if (history == null) {
+    if (history?.revision == null) {
         if (footprint.phase == null) item(key = "footprint-intro") {
             MiuixFootprintCard {
                 Text(stringResource(R.string.footprint_intro), style = MiuixTheme.textStyles.title4)
-                Text(stringResource(R.string.footprint_intro_body), style = MiuixTheme.textStyles.body2)
+                Text(stringResource(if (history == null) R.string.footprint_intro_body
+                    else R.string.listening_sync_history_upgrade), style = MiuixTheme.textStyles.body2)
                 TextButton(
                     text = stringResource(if (footprint.pending != null) R.string.footprint_resume else R.string.footprint_intro),
                     onClick = { sync.startFootprint() },
-                    enabled = !sync.historyOffline,
+                    enabled = !sync.busy,
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
         }
-        return
     }
+    if (history == null) return
 
     val stats = history.stats
     if (stats.total == 0L) {
@@ -116,7 +117,7 @@ internal fun LazyListScope.MiuixListeningFootprint(
     item(key = "footprint-regions") {
         MiuixArtistRegions(footprint.regions[sync.footprintRange], sync.footprintRange, sync.historyOffline, now, sync.userName)
     }
-    item(key = "footprint-memories") { MiuixMemories(stats) }
+    item(key = "footprint-memories") { MiuixMemories(history) }
 }
 
 @Composable
@@ -133,7 +134,7 @@ private fun MiuixFootprintStatus(sync: ListeningSyncSettingsState, footprint: Li
             if (footprint.pending?.paused == true && footprint.failure == null) {
                 Text(stringResource(R.string.footprint_paused), style = MiuixTheme.textStyles.body2)
             }
-            if (footprint.history != null) {
+            if (footprint.history?.revision != null) {
                 TextButton(
                     text = stringResource(if (footprint.pending != null) R.string.footprint_resume else R.string.listening_sync_refresh),
                     onClick = { sync.startFootprint() },
@@ -339,19 +340,29 @@ private fun MiuixArtistRegions(
 }
 
 @Composable
-private fun MiuixMemories(stats: FootprintStats) {
+private fun MiuixMemories(history: StoredFootprint) {
+    val stats = history.stats
     MiuixFootprintCard {
         Text(stringResource(R.string.footprint_memories), style = MiuixTheme.textStyles.title4)
         if (stats.memories.isEmpty()) {
             Text(stringResource(R.string.footprint_memories_empty), style = MiuixTheme.textStyles.body2)
         } else stats.memories.forEachIndexed { index, memory ->
             if (index > 0) HorizontalDivider(thickness = 0.5.dp)
+            val tracks = history.memories[memory.year]
             if (memory.date != null) {
                 Text(stringResource(R.string.footprint_memory_day, footprintDate(memory.date), listeningCount(memory.sameDay)),
                     style = MiuixTheme.textStyles.body2)
             } else Text(memory.year.toString(), style = MiuixTheme.textStyles.body2)
+            tracks?.sameDay?.forEach { rank ->
+                Text(stringResource(R.string.listening_sync_memory_track, rank.name, rank.artist.orEmpty(), listeningCount(rank.count)),
+                    style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
             Text(stringResource(R.string.footprint_memory_window, listeningCount(memory.weekAround)),
                 style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            tracks?.nearby?.forEach { rank ->
+                Text(stringResource(R.string.listening_sync_memory_track, rank.name, rank.artist.orEmpty(), listeningCount(rank.count)),
+                    style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
         }
     }
 }

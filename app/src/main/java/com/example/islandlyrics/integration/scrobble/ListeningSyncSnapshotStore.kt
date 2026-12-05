@@ -83,6 +83,7 @@ internal fun listeningAccountKey(userName: String): String =
 
 private fun ListeningTrack.toJson(): JSONObject = JSONObject().put("title", title).put("artist", artist)
     .put("album", album).put("mbid", recordingMbid).put("cover", coverUrl)
+    .put("release_mbid", releaseMbid).put("cover_release_mbid", coverReleaseMbid).put("cover_id", coverId)
     .put("release_group_mbid", releaseGroupMbid).apply {
         if (artistCredits.isNotEmpty()) put("artist_credits", JSONArray(artistCredits.map {
             JSONObject().put("name", it.name).put("mbid", it.mbid)
@@ -93,6 +94,7 @@ private fun JSONObject.toTrack() = ListeningTrack(
     getString("title"), getString("artist"), string("album"), string("mbid"), string("cover"),
     optJSONArray("artist_credits")?.objects { ListeningArtist(it.getString("name"), it.string("mbid")) }.orEmpty(),
     string("release_group_mbid"),
+    string("release_mbid"), string("cover_release_mbid"), optLong("cover_id").takeIf { it > 0L },
 )
 
 private val ListeningChartKey.storageKey: String get() = "${range.name}.${dimension.name}.$limit"

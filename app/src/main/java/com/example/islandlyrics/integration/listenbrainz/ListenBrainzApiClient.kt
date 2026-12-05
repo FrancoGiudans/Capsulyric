@@ -369,14 +369,14 @@ internal fun JSONObject.toFootprintListen(): FootprintListen {
     val track = optJSONObject("track_metadata")
     val msid = optionalString("recording_msid")
         ?: track?.optJSONObject("additional_info")?.optionalString("recording_msid")
-    if (msid != null) return FootprintListen(at, "msid:" + msid.lowercase(Locale.ROOT))
+    if (msid != null) return FootprintListen(at, "msid:" + msid.lowercase(Locale.ROOT), readTrack())
 
     val metadata = requireNotNull(track)
     val title = requireNotNull(metadata.optionalString("track_name"))
     val artist = requireNotNull(metadata.optionalString("artist_name"))
     val release = metadata.optionalString("release_name").orEmpty()
     val key = listOf(artist, title, release).joinToString("\u0000") { it.trim().lowercase(Locale.ROOT) }
-    return FootprintListen(at, "track:$key")
+    return FootprintListen(at, "track:$key", readTrack())
 }
 
 private fun JSONObject.optionalString(key: String): String? =
@@ -394,9 +394,9 @@ private fun JSONObject.readTrack(): ListeningTrack? {
     val artist = track.optionalString("artist_name") ?: return null
     val info = track.optJSONObject("additional_info")
     val mapping = track.optJSONObject("mbid_mapping")
-    val release = mapping?.optionalString("caa_release_mbid") ?: info?.optionalString("release_mbid")
-    val cover = release?.let { runCatching { UUID.fromString(it).toString() }.getOrNull() }
-        ?.let { "https://coverartarchive.org/release/$it/front-250" }
+    val release = mapping?.optionalString("release_mbid") ?: info?.optionalString("release_mbid")
+    val coverRelease = mapping?.optionalString("caa_release_mbid") ?: release
+    val coverId = mapping?.optLong("caa_id")?.takeIf { it > 0L }
     val credits = mapping?.optJSONArray("artists")?.let { artists ->
         buildList {
             for (index in 0 until artists.length()) {
@@ -413,12 +413,21 @@ private fun JSONObject.readTrack(): ListeningTrack? {
         artist = artist,
         album = track.optionalString("release_name"),
         recordingMbid = mapping?.optionalString("recording_mbid") ?: info?.optionalString("recording_mbid"),
-        coverUrl = cover,
+        coverUrl = listeningCoverUrl(coverRelease, coverId),
         artistCredits = credits.ifEmpty {
             singleArtistMbid?.takeIf(String::isNotBlank)?.let { listOf(ListeningArtist(artist, it)) }.orEmpty()
         },
         releaseGroupMbid = mapping?.optionalString("release_group_mbid") ?: info?.optionalString("release_group_mbid"),
+        releaseMbid = release,
+        coverReleaseMbid = coverRelease,
+        coverId = coverId,
     )
+}
+
+internal fun listeningCoverUrl(release: String?, image: Long?): String? {
+    val mbid = release?.let { runCatching { UUID.fromString(it).toString() }.getOrNull() } ?: return null
+    val thumbnail = if (image != null && image > 0) "$image-250.jpg" else "front-250"
+    return "https://coverartarchive.org/release/$mbid/$thumbnail"
 }
 
 private fun rateLimitDelay(headers: Headers, limited: Boolean): Long {

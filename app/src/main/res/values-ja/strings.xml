@@ -430,7 +430,15 @@
     <string name="listening_sync_platform_enable_master">この設定を変更するには聴取履歴の同期をオンにします。</string>
     <string name="listening_footprint">足あと</string>
     <string name="footprint_intro">再生履歴を同期</string>
-    <string name="footprint_intro_body">ListenBrainz の履歴を取り込むと、連続記録や聴取傾向を確認できます。履歴のエクスポートが完了すると、ListenBrainz からメールが届く場合があります。</string>
+    <string name="listening_sync_history_consent_title">すべての再生履歴を同期しますか？</string>
+    <string name="footprint_intro_body">取得した再生履歴はこの端末にのみ保存し、ほかのサーバーには送信しません。聴取の足あとや最新のランキング、全履歴の閲覧に使います。エクスポートが完了すると、ListenBrainz からメールで通知が届く場合があります。</string>
+    <string name="listening_sync_history_allow">今はしない</string>
+    <string name="listening_sync_history_defer">今すぐ同期</string>
+    <string name="listening_sync_history_choice_failed">履歴の同期設定を保存できませんでした。</string>
+    <string name="listening_sync_history_upgrade">すべての履歴を同期すると、全履歴のオフライン閲覧、最新のランキング、過去に聴いた曲の振り返りができます。エクスポート完了時に ListenBrainz からメールが届く場合があります。</string>
+    <string name="listening_sync_history_more_repeats">再生履歴をさらに表示</string>
+    <string name="listening_sync_unknown_track">不明な曲</string>
+    <string name="listening_sync_memory_track">%1$s · %2$s · %3$s 回</string>
     <string name="footprint_resume">同期を再開</string>
     <string name="footprint_rebuild">足あとの履歴を再同期</string>
     <string name="footprint_progress_reading">再生履歴を確認中…</string>
@@ -486,7 +494,7 @@
     <string name="footprint_memories_empty">過去 5 年のこの日前後 1 週間に再生履歴はありません。</string>
     <string name="footprint_memory_day">%1$s · 当日 %2$s 回再生</string>
     <string name="footprint_memory_window">前後 1 週間で %1$s 回</string>
-    <string name="footprint_privacy">Capsulyric は再生時刻の索引と統計をアカウントごとに端末へ保存します。キャッシュの消去または接続解除で端末上のデータを削除します。</string>
+    <string name="footprint_privacy">Capsulyric は再生履歴、曲の情報、統計をアカウントごとに端末に保存します。キャッシュの消去または接続解除で端末上のデータを削除します。</string>
     <string name="listening_sync_chart_artists">アーティスト</string>
     <string name="listening_sync_chart_albums">アルバム</string>
     <string name="listening_sync_chart_songs">楽曲</string>

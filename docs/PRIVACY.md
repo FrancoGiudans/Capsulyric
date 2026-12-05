@@ -19,7 +19,7 @@ We do NOT read chat messages, verification codes, emails, or any non-media notif
 
 For Last.fm, Capsulyric uses API credentials supplied by the user. When enabled, it may send track title, artist, album, duration, and playback timestamp to Last.fm for now-playing updates and scrobbles. Last.fm API credentials and session keys are encrypted locally with Android Keystore-backed AES-GCM storage and excluded from Android backup/device-transfer rules. Normal Capsulyric setting exports omit them; users can explicitly include them only in a password-encrypted sensitive-data backup entry.
 
-For ListenBrainz, Capsulyric uses a verified user token to send playback updates and retrieve the connected account’s recent listens, listening totals, and charts. Starting a footprint sync reads that account’s history and may request a ListenBrainz export. ListenBrainz may email you when the export is ready. [ListenBrainz listen data is public](https://metabrainz.org/gdpr). The token is encrypted locally. The app uses temporary archives for import and stores a compact time index and statistics per account on the device, outside backups. Clearing the account cache removes these local files. Disconnecting also removes the credentials. The service keeps your history on ListenBrainz.
+For ListenBrainz, Capsulyric encrypts your verified token on the device and uses it to send playback updates and retrieve recent listens, totals, and charts. A full history import requires your consent and may request an export from ListenBrainz, which may email you when it is ready. Capsulyric imports temporary archives into an on-device, per-account database of listens, track details, and related statistics. The history stays on the device, outside backups, and powers offline browsing, rankings, and listening footprints. When showing album art online, the app requests images from Cover Art Archive using public release and image identifiers. Clearing the account cache removes the downloaded history, statistics, and temporary archives. Disconnecting also removes credentials. Playback records sent to ListenBrainz are public there. [MetaBrainz privacy information](https://metabrainz.org/gdpr)
 
 ### Online Lyrics Sources
 
@@ -45,7 +45,7 @@ When Online Lyrics is enabled, Capsulyric sends the current song title and artis
 
 Last.fm 使用由用户自行提供的 API 凭据。开启后，Capsulyric 可能会将歌名、歌手、专辑、时长和播放时间发送给 Last.fm，用于正在播放状态和 scrobble 记录。Last.fm API 凭据与 session key 会使用 Android Keystore 支持的 AES-GCM 存储在本机，并排除在 Android 备份/设备迁移规则之外。Capsulyric 常规配置导出不会包含这些数据；只有用户主动选择敏感数据并设置备份口令时，才会写入加密备份项。
 
-Capsulyric 使用已验证的用户令牌向 ListenBrainz 上报播放，并读取该账号的最近记录、统计和榜单。开始同步足迹会读取该账号的历史，必要时向 ListenBrainz 请求导出。导出完成后，ListenBrainz 可能发邮件通知。[ListenBrainz 的播放记录在该平台公开](https://metabrainz.org/gdpr)。令牌加密保存在本机。归档仅用于临时导入，收听时间索引和统计按账号保存在本机，排除在备份之外。清除账号缓存会删除这些本地文件，断开连接还会清除凭据。服务端播放记录继续保存在 ListenBrainz。
+Capsulyric 在本机加密保存已验证的 ListenBrainz 令牌，用于上报播放及读取最近记录、统计和榜单。经你同意后才会导入完整听歌历史。需要历史导出时，ListenBrainz 可能在导出完成后发送邮件。应用从临时归档导入播放记录、曲目信息和相关统计，按账号存入本机数据库，用于离线翻页、榜单和收听足迹。历史仅存于本机，排除在备份之外。在线显示封面时，应用通过公开的发行和图片编号向 Cover Art Archive 请求图片。清除账号缓存会删除本机下载的历史、统计和临时归档，断开连接还会清除凭据。上报到 ListenBrainz 的记录在该平台公开。[MetaBrainz 隐私说明](https://metabrainz.org/gdpr)
 
 ### 在线歌词源
 

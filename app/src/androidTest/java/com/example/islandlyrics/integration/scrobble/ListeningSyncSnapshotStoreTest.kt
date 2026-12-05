@@ -3,16 +3,20 @@ package com.example.islandlyrics.integration.scrobble
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.listenbrainz.ListeningHistoryConsent
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -387,6 +391,7 @@ class ListeningSyncSnapshotStoreTest {
     fun fullIncrementalPageKeepsCheckpointUntilTheBacklogArchiveIsImported() = runBlocking {
         credentials.saveVerified("test-token", "first", null)
         val account = requireNotNull(credentials.getAccount())
+        assertTrue(credentials.setHistoryConsent(account, ListeningHistoryConsent.ALLOWED))
         val now = Instant.now().epochSecond
         val oldCheckpoint = now - 1_800
         val from = oldCheckpoint - FOOTPRINT_OVERLAP_SECONDS
@@ -442,6 +447,7 @@ class ListeningSyncSnapshotStoreTest {
     fun clearingFootprintInvalidatesALateExportAndOnlyDeletesTheSelectedAccount() = runBlocking {
         credentials.saveVerified("test-token", "first", null)
         val account = requireNotNull(credentials.getAccount())
+        assertTrue(credentials.setHistoryConsent(account, ListeningHistoryConsent.ALLOWED))
         val footprintStore = ListeningFootprintStore(context)
         val now = Instant.now().epochSecond
         footprintStore.savePending("first", FootprintExportRequest(null, null, now - 60, id = 8))
@@ -475,6 +481,7 @@ class ListeningSyncSnapshotStoreTest {
     fun cancellingFootprintPausesLocallyAndContinuesWithTheSameExport() = runBlocking {
         credentials.saveVerified("test-token", "first", null)
         val account = requireNotNull(credentials.getAccount())
+        assertTrue(credentials.setHistoryConsent(account, ListeningHistoryConsent.ALLOWED))
         val now = Instant.now().epochSecond
         val footprintStore = ListeningFootprintStore(context)
         footprintStore.savePending("first", FootprintExportRequest(null, null, now - 60, id = 8, checkAfter = now + 60))
@@ -556,6 +563,210 @@ class ListeningSyncSnapshotStoreTest {
             }
         }
         assertEquals(previous, footprintStore.history("first", calendar, {}))
+    }
+
+    @Test
+    fun historyOnlyStartsAfterConsentAndClearingRequiresAChoiceAgain() = runBlocking {
+        credentials.saveVerified("first-token", "first", null)
+        val bound = requireNotNull(credentials.getAccount())
+        val requests = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests.incrementAndGet()
+            val body = when (request.url.pathSegments.last()) {
+                "listen-count" -> """{"payload":{"count":0}}"""
+                "listens" -> """{"payload":{"count":0,"listens":[]}}"""
+                else -> error("Unexpected request: ${request.url.encodedPath}")
+            }
+            response(request, 200, body)
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        assertEquals(ListeningHistoryConsent.OFFER, credentials.historyConsent(bound))
+        for (command in FootprintCommand.entries) repository.footprint.load(bound, online = true, command)
+        assertEquals(0, requests.get())
+        assertTrue(repository.footprint.chooseHistory(bound, allow = false, onlyIfOffered = true))
+        credentials.saveVerified("updated-token", "first", bound)
+        val account = requireNotNull(credentials.getAccount())
+        assertEquals(ListeningHistoryConsent.DEFERRED, credentials.historyConsent(account))
+        assertEquals(false, repository.footprint.chooseHistory(account, allow = true, onlyIfOffered = true))
+        repository.footprint.load(account, online = true, FootprintCommand.OPEN)
+        assertEquals(0, requests.get())
+
+        assertTrue(repository.footprint.chooseHistory(account, allow = true, onlyIfOffered = false))
+        repository.footprint.load(account, online = false, FootprintCommand.START)
+        assertEquals(0, requests.get())
+        repository.footprint.load(account, online = true, FootprintCommand.OPEN)
+        assertEquals(2, requests.get())
+        assertEquals(1L, repository.footprint.state.value.history?.revision)
+
+        repository.clearHistory(account)
+        repository.footprint.load(account, online = true, FootprintCommand.OPEN)
+        assertEquals(2, requests.get())
+        assertEquals(ListeningHistoryConsent.DEFERRED, credentials.historyConsent(account))
+        assertNull(repository.footprint.state.value.history)
+        repository.load(account, overview = true, chart = null, force = false, refreshAllowed = false)
+        assertNull(repository.dashboard.value.localRevision)
+    }
+
+    @Test
+    fun legacyIndexProvidesFootprintAndOnlinePreviewUntilAFullImportSucceeds() = runBlocking {
+        val now = Instant.now().epochSecond
+        val dbFile = File(directory, "listening_sync/footprint/${listeningAccountKey("first")}/footprint.db")
+        check(requireNotNull(dbFile.parentFile).mkdirs())
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { db ->
+            db.execSQL("CREATE TABLE metadata (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE listens (at INTEGER NOT NULL, recording BLOB NOT NULL, PRIMARY KEY(at, recording)) WITHOUT ROWID")
+            db.execSQL("INSERT INTO metadata VALUES ('covered', '$now'), ('synced', '$now')")
+            db.execSQL("INSERT INTO listens VALUES (${now - 60}, X'00')")
+        }
+        credentials.saveVerified("test-token", "first", null)
+        val account = requireNotNull(credentials.getAccount())
+        val paths = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.pathSegments.last()
+            paths.add(path)
+            val body = when (path) {
+                "listen-count" -> """{"payload":{"count":1}}"""
+                "listens" -> {
+                    check(request.url.queryParameterNames == setOf("count"))
+                    """{"payload":{"listens":[{"listened_at":${now - 60},"recording_msid":"imported",
+                      "track_metadata":{"track_name":"Imported title","artist_name":"Imported artist"}}]}}"""
+                }
+                else -> error("Unexpected request: $path")
+            }
+            response(request, 200, body)
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        store.write("first", snapshot)
+        repository.footprint.load(account, online = true, FootprintCommand.OPEN)
+        assertEquals(1L, repository.footprint.state.value.history?.stats?.total)
+        assertNull(repository.footprint.state.value.history?.revision)
+        repository.load(account, overview = true, chart = null, force = false, refreshAllowed = false)
+        assertEquals(snapshot, repository.dashboard.value.snapshot)
+        assertTrue(paths.isEmpty())
+
+        assertTrue(repository.footprint.chooseHistory(account, allow = true, onlyIfOffered = true))
+        repository.footprint.load(account, online = true, FootprintCommand.START)
+        repository.load(account, overview = true, chart = null, force = false, refreshAllowed = false)
+        assertEquals(listOf("listen-count", "listens"), paths)
+        assertEquals(1L, repository.dashboard.value.localRevision)
+        assertEquals("Imported title", repository.dashboard.value.history.single().track.title)
+        assertEquals(1L, repository.dashboard.value.snapshot.allTime?.value)
+        assertEquals(snapshot, store.read("first"))
+    }
+
+    @Test
+    fun localReadsCountSongsOutsideTop100AndPageAllEventsOffline() = runBlocking {
+        credentials.saveVerified("test-token", "first", null)
+        val account = requireNotNull(credentials.getAccount())
+        val now = Instant.now().epochSecond
+        val calendar = footprintCalendar(now)
+        val quiet = track.copy(title = "Quiet song")
+        val footprintStore = ListeningFootprintStore(context)
+        footprintStore.replace("first", null, now, now, calendar, {}) { consume ->
+            for (index in 1..105) {
+                val popular = track.copy(title = "Popular $index", recordingMbid = "recording-$index")
+                consume(FootprintListen(now - index, "one-$index", popular))
+                consume(FootprintListen(now - index - 105, "two-$index", popular))
+            }
+            // Two different recordings can have the same second.
+            consume(FootprintListen(now - 1, "quiet", quiet))
+            consume(FootprintListen(now - 1, "quiet", quiet))
+        }
+        val requests = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor {
+            requests.incrementAndGet()
+            error("This test reads locally")
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        val chart = ListeningChartKey(ListeningChartRange.ALL_TIME, limit = 100)
+        repository.load(account, overview = false, chart, force = true, refreshAllowed = true)
+        assertEquals(100, repository.dashboard.value.snapshot.chart(chart)?.value?.size)
+        assertTrue(repository.dashboard.value.snapshot.chart(chart)?.value.orEmpty().none { it.name == quiet.title })
+        repository.load(account, overview = true, null, force = false, refreshAllowed = false,
+            localRequest = LocalHistoryRequest(collapse = false))
+        val first = repository.dashboard.value
+        assertEquals(211L, first.snapshot.allTime?.value)
+        assertEquals(11L, first.localPage?.totalPages)
+        assertEquals(1L, first.songCount(quiet, emptyMap()))
+        assertEquals(2, first.history.count { it.listenedAt == now - 1 })
+        repository.load(account, overview = true, null, force = false, refreshAllowed = false,
+            localRequest = LocalHistoryRequest(page = 11, collapse = false))
+        assertEquals(11, repository.dashboard.value.history.size)
+        assertEquals(0, requests.get())
+    }
+
+    @Test
+    fun historyRunsRejoinAcrossAnIncrementalReplaceAndAnchorsFollowTheOldPage() {
+        val calendar = FootprintCalendar(LocalDate.of(2026, 3, 9), ZoneId.of("America/New_York"))
+        val now = calendar.startOfDay(calendar.today) + 120
+        val db = ListeningFootprintStore(context)
+        val other = track.copy(title = "Other")
+        val date = calendar.today.minusYears(1)
+        val sameDay = calendar.startOfDay(date) + 1
+        db.replace("first", null, now, now, calendar, {}) { consume ->
+            for (i in 1..42) consume(FootprintListen(now - i, "one-$i", track.copy(title = "Older $i")))
+            for (i in 1..22) consume(FootprintListen(now - 60 - i, "two-$i", track))
+            consume(FootprintListen(now - 75, "separating", other))
+            // Put the separator between the same song at two distinct seconds.
+            consume(FootprintListen(sameDay, "memory", track))
+            consume(FootprintListen(calendar.startOfDay(date.plusDays(1)), "nearby", other))
+        }
+        fun page(request: LocalHistoryRequest, previous: LocalHistoryPage? = null) =
+            requireNotNull(db.readLocal("first") { revision -> listeningPage(revision, request, previous, previous != null) })
+        val old = page(LocalHistoryRequest(2))
+        val anchor = old.groups.first().records.first()
+        val beforeMerge = page(LocalHistoryRequest(3))
+        assertEquals(3L, beforeMerge.totalPages)
+        val split = beforeMerge.groups.filter {
+            val record = it.records.first()
+            record.listenedAt > now - 100 && record.track.title == track.title
+        }
+        assertEquals(2, split.size)
+        assertEquals(22L, split.sumOf { it.count })
+        val merged = db.replace("first", now - 75, now - 75, now, calendar, {}) { consume ->
+            consume(FootprintListen(now - 75, "two-15", track))
+        }
+        val run = page(LocalHistoryRequest(3)).groups.first { it.count == 22L }.records.first()
+        assertEquals(21, page(LocalHistoryRequest(3, expanded = mapOf(run.key to 20)))
+            .groups.first { it.count == 22L }.records.size)
+        assertEquals(listOf(track.title), merged.memories.getValue(date.year).sameDay.map(ListeningRank::name))
+        assertEquals(listOf(other.title), merged.memories.getValue(date.year).nearby.map(ListeningRank::name))
+        assertEquals(64L, merged.stats.todayCount)
+        db.replace("first", now, now + 20, now + 20, calendar, {}) { consume ->
+            for (i in 1..20) consume(FootprintListen(now + i, "head-$i", track.copy(title = "New $i")))
+        }
+        val reanchored = page(LocalHistoryRequest(2), old)
+        assertEquals(3, reanchored.number)
+        assertEquals(anchor.key, reanchored.groups.first().records.first().key)
+    }
+
+    @Test
+    fun localRankingsUseLocalDateBoundariesAndCanonicalIdsInEveryDimension() {
+        val calendar = FootprintCalendar(LocalDate.of(2026, 3, 9), ZoneId.of("America/New_York"))
+        val now = calendar.startOfDay(calendar.today) + 60
+        val week = calendar.startOfDay(calendar.today.minusDays(6))
+        val month = calendar.startOfDay(calendar.today.minusDays(29))
+        val credits = listOf(ListeningArtist("Artist", "artist-id"), ListeningArtist("Guest", "guest-id"))
+        val canonical = track.copy(recordingMbid = "recording-id", releaseMbid = "release-a", releaseGroupMbid = "group-id",
+            artistCredits = credits)
+        val variation = canonical.copy(title = "Another spelling", album = "Another edition", releaseMbid = "release-b",
+            artistCredits = listOf(ListeningArtist("Artist alias", "artist-id")) + credits)
+        val storage = ListeningFootprintStore(context)
+        storage.replace("first", null, now, now, calendar, {}) { consume ->
+            consume(FootprintListen(now, "today", canonical))
+            consume(FootprintListen(week, "first-day-of-week", variation))
+            consume(FootprintListen(week - 1, "before-week", variation))
+            consume(FootprintListen(month - 1, "before-month", canonical))
+        }
+        fun counts(range: ListeningChartRange, dimension: ListeningChartDimension) =
+            storage.readLocal("first") { listeningChart(ListeningChartKey(range, dimension), calendar).map(ListeningRank::count) }
+
+        assertEquals(listOf(2L, 2L), counts(ListeningChartRange.WEEK, ListeningChartDimension.ARTIST))
+        assertEquals(listOf(2L), counts(ListeningChartRange.WEEK, ListeningChartDimension.SONG))
+        assertEquals(listOf(3L), counts(ListeningChartRange.MONTH, ListeningChartDimension.ALBUM))
+        assertEquals(listOf(4L), counts(ListeningChartRange.ALL_TIME, ListeningChartDimension.SONG))
     }
 
     private fun historyZip(user: String, rows: List<JSONObject>): ByteArray {

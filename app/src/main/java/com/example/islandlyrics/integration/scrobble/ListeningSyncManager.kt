@@ -151,7 +151,11 @@ internal class ListeningSyncManager private constructor(private val context: Con
                 canSend = {
                     canSend(active, destination, update) && listenBrainzStore.getAccount() == account
                 },
-            ).onFailure {
+            ).onSuccess {
+                if (update == ListeningUpdate.LISTEN && listenBrainzStore.getAccount() == account) {
+                    ListeningSyncReadRepository.of(context).listenSubmitted(account)
+                }
+            }.onFailure {
                 AppLogger.getInstance().e("ListenBrainz", "ListenBrainz submission skipped or failed")
             }
         }

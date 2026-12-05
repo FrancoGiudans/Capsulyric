@@ -115,10 +115,30 @@ class ListeningFootprintTest {
         archive(file, "listener")
         val listens = mutableListOf<FootprintListen>()
         readFootprintArchive(file, "listener", listens::add)
-        assertEquals(listOf(FootprintListen(10, "msid:first"), FootprintListen(10, "msid:second")), listens)
+        assertEquals(listOf("msid:first", "msid:second"), listens.map(FootprintListen::recordingKey))
+        assertTrue(listens.all { it.at == 10L })
+        assertNull(listens.first().track)
+        val mapped = requireNotNull(listens.last().track)
+        assertEquals("Track", mapped.title)
+        assertEquals("Recording", mapped.recordingMbid)
+        assertEquals(listOf(ListeningArtist("Artist", "Artist ID")), mapped.artistCredits)
+        assertEquals("Release Edition", mapped.releaseMbid)
+        assertEquals("https://coverartarchive.org/release/00000000-0000-0000-0000-000000000001/42-250.jpg", mapped.coverUrl)
         assertThrows(IllegalArgumentException::class.java) {
             readFootprintArchive(file, "other") { error("Wrong account reached the receiver") }
         }
+    }
+
+    @Test
+    fun replacingAnOverlapRemovesDeletedPlaysAndUsesLocalBuckets() {
+        val baseline = calculate("2026-01-01", "Asia/Kolkata",
+            "2025-12-31T18:00:00Z", "2025-12-31T18:29:59Z", "2025-12-31T18:30:00Z")
+        val removed = calculate("2026-01-01", "Asia/Kolkata",
+            "2025-12-31T18:29:59Z", "2025-12-31T18:30:00Z")
+        val inserted = calculate("2026-01-01", "Asia/Kolkata", "2025-12-31T19:31:00Z")
+        val desired = calculate("2026-01-01", "Asia/Kolkata",
+            "2025-12-31T18:00:00Z", "2025-12-31T19:31:00Z")
+        assertEquals(desired, baseline.replacing(removed, inserted))
     }
 
     private fun calculate(today: String, zone: String, vararg listens: String): FootprintStats =
@@ -135,7 +155,7 @@ class ListeningFootprintTest {
             }
             entry("listens/2026/01.jsonl",
                 """{"listened_at":10.0,"recording_msid":"first"}
-                    |{"listened_at":10,"recording_msid":"second"}""".trimMargin())
+                    |{"listened_at":10,"recording_msid":"second","track_metadata":{"track_name":"Track","artist_name":"Artist","release_name":"Album","mbid_mapping":{"recording_mbid":"Recording","release_mbid":"Release Edition","artists":[{"artist_credit_name":"Artist","artist_mbid":"Artist ID"}],"caa_release_mbid":"00000000-0000-0000-0000-000000000001","caa_id":42}}}""".trimMargin())
             entry("feedback.jsonl", "Deliberately ignored")
             entry("user.json", """{"user_id":1,"username":"$user"}""")
         }

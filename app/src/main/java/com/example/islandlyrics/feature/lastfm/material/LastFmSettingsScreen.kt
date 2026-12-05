@@ -249,10 +249,11 @@ fun LastFmSettingsScreen(
                     val current = if (page == 1) dashboard.currentTrack(now, sync.historyOffline) else null
                     val totals = snapshot.allTimeSongCounts()
                     if (current != null) item {
-                        MaterialTrackRow(sync, current, null, now, totals[current.identity], divider = rows.isNotEmpty())
+                        MaterialTrackRow(sync, current, null, now, dashboard.songCount(current, totals, playingNow = true),
+                            divider = rows.isNotEmpty())
                     }
                     itemsIndexed(rows, key = { _, row -> row.record.key.toString() }) { index, row ->
-                        MaterialTrackRow(sync, row.record.track, row, now, totals[row.record.track.identity],
+                        MaterialTrackRow(sync, row.record.track, row, now, dashboard.songCount(row.record.track, totals),
                             divider = index < rows.lastIndex)
                     }
                     if (rows.isEmpty() && current == null && !dashboard.refreshing) item {
@@ -541,12 +542,12 @@ private fun MaterialHistoryPager(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilledTonalIconButton(onClick = { sync.showHistoryPage(page - 1) }, enabled = page > 1) {
+            FilledTonalIconButton(onClick = { sync.showHistoryPage(page - 1) }, enabled = page > 1 && !sync.loadingHistoryPage) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.listening_sync_history_previous))
             }
             FilledTonalButton(
                 onClick = { sync.showHistoryPage(1) },
-                enabled = page > 1,
+                enabled = page > 1 && !sync.loadingHistoryPage,
                 modifier = Modifier.weight(1f, fill = false).semantics { if (page > 1) onClick(label = firstPage, action = null) },
                 colors = ButtonDefaults.filledTonalButtonColors(
                     disabledContainerColor = colors.secondaryContainer,
@@ -585,7 +586,7 @@ private fun MaterialTrackRow(
         ListItem(
             headlineContent = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(track.title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.title.ifBlank { stringResource(R.string.listening_sync_unknown_track) }, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (row != null && row.repeatCount > 1) {
                         Badge(
                             modifier = Modifier.clickable(role = Role.Button) { sync.toggleGroup(row.record.key) },
@@ -599,8 +600,9 @@ private fun MaterialTrackRow(
                 }
             },
             supportingContent = {
-                val subtitle = if (count != null) stringResource(R.string.listening_sync_artist_count, track.artist,
-                    listeningCount(count)) else track.artist
+                val artist = track.artist.ifBlank { stringResource(R.string.media_control_unknown_artist) }
+                val subtitle = if (count != null) stringResource(R.string.listening_sync_artist_count, artist,
+                    listeningCount(count)) else artist
                 Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             },
             leadingContent = {
@@ -624,6 +626,11 @@ private fun MaterialTrackRow(
             },
             colors = listeningRowColors(),
         )
+        row?.moreFrom?.let { key ->
+            TextButton(onClick = { sync.loadMoreGroup(key) }, modifier = Modifier.padding(start = 64.dp)) {
+                Text(stringResource(R.string.listening_sync_history_more_repeats))
+            }
+        }
         if (divider) HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp), thickness = 0.5.dp)
     }
 }
@@ -689,6 +696,27 @@ private fun MaterialAccountOverlay(
     val context = LocalContext.current
     val overlay = sync.overlay ?: return
     val lastFm = sync.platform == ListeningSyncPlatform.LAST_FM
+    if (overlay == ListeningSyncOverlay.HISTORY_CONSENT) {
+        AlertDialog(
+            onDismissRequest = { sync.chooseHistory(false) },
+            title = { Text(stringResource(R.string.listening_sync_history_consent_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.footprint_intro_body))
+                    if (sync.notice == R.string.listening_sync_history_choice_failed) {
+                        Text(stringResource(R.string.listening_sync_history_choice_failed), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { sync.chooseHistory(true) }, enabled = !sync.busy) {
+                Text(stringResource(R.string.listening_sync_history_allow))
+            } },
+            dismissButton = { TextButton(onClick = { sync.chooseHistory(false) }, enabled = !sync.busy) {
+                Text(stringResource(R.string.listening_sync_history_defer))
+            } },
+        )
+        return
+    }
     if (overlay == ListeningSyncOverlay.DISCONNECT) {
         AlertDialog(
             onDismissRequest = sync::cancelDisconnect,

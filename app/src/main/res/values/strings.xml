@@ -475,7 +475,15 @@
     <string name="listening_sync_platform_enable_master">Turn on listening sync to change this switch.</string>
     <string name="listening_footprint">Footprint</string>
     <string name="footprint_intro">Sync listening history</string>
-    <string name="footprint_intro_body">Import your ListenBrainz history to see your streaks and listening patterns. ListenBrainz may email you when a history export is ready.</string>
+    <string name="listening_sync_history_consent_title">Sync your full listening history?</string>
+    <string name="footprint_intro_body">Your full ListenBrainz history stays on this device and is never uploaded to another server. It powers your listening footprint, up-to-date charts, and full history browsing. ListenBrainz may email you when an export is ready.</string>
+    <string name="listening_sync_history_allow">Not now</string>
+    <string name="listening_sync_history_defer">Sync now</string>
+    <string name="listening_sync_history_choice_failed">Couldn’t save your history sync choice.</string>
+    <string name="listening_sync_history_upgrade">Sync your full history to browse all listens, see up-to-date charts, and view tracks in your memories. ListenBrainz may email you when an export is ready.</string>
+    <string name="listening_sync_history_more_repeats">Show more plays</string>
+    <string name="listening_sync_unknown_track">Unknown track</string>
+    <string name="listening_sync_memory_track">%1$s · %2$s · %3$s plays</string>
     <string name="footprint_resume">Continue syncing</string>
     <string name="footprint_rebuild">Resync footprint history</string>
     <string name="footprint_progress_reading">Checking listening history…</string>
@@ -531,7 +539,7 @@
     <string name="footprint_memories_empty">No listens around this date in the past five years.</string>
     <string name="footprint_memory_day">%1$s · %2$s listens that day</string>
     <string name="footprint_memory_window">Within one week either side: %1$s listens</string>
-    <string name="footprint_privacy">Capsulyric saves a per-account time index and statistics on this device. Clearing the cache or disconnecting removes this local data.</string>
+    <string name="footprint_privacy">Capsulyric keeps an on-device history, track details, and statistics for each account. Clearing the cache or disconnecting deletes these local data.</string>
     <string name="listening_sync_chart_artists">Artists</string>
     <string name="listening_sync_chart_albums">Albums</string>
     <string name="listening_sync_chart_songs">Songs</string>

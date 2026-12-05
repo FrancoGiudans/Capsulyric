@@ -430,7 +430,15 @@
     <string name="listening_sync_platform_enable_master">开启听歌同步总开关后可修改此项。</string>
     <string name="listening_footprint">足迹</string>
     <string name="footprint_intro">同步收听历史</string>
-    <string name="footprint_intro_body">导入 ListenBrainz 历史后可查看连续记录和收听规律。历史导出完成时，ListenBrainz 可能会发邮件通知。</string>
+    <string name="listening_sync_history_consent_title">是否同步完整听歌历史？</string>
+    <string name="footprint_intro_body">完整听歌历史仅保存在这台设备，不会上传到其他服务器，用于展示收听足迹、实时榜单和完整历史翻页。导出完成时，ListenBrainz 可能会向账号邮箱发送通知。</string>
+    <string name="listening_sync_history_allow">暂不同步</string>
+    <string name="listening_sync_history_defer">立即同步</string>
+    <string name="listening_sync_history_choice_failed">保存历史同步选择失败。</string>
+    <string name="listening_sync_history_upgrade">同步完整历史后，可离线翻阅全部记录、查看实时榜单与往年收听的曲目。导出完成时，ListenBrainz 可能会发邮件通知。</string>
+    <string name="listening_sync_history_more_repeats">显示更多播放记录</string>
+    <string name="listening_sync_unknown_track">未知曲目</string>
+    <string name="listening_sync_memory_track">%1$s · %2$s · %3$s 次</string>
     <string name="footprint_resume">继续同步</string>
     <string name="footprint_rebuild">重新同步足迹历史</string>
     <string name="footprint_progress_reading">正在检查收听历史…</string>
@@ -486,7 +494,7 @@
     <string name="footprint_memories_empty">过去五年的同日前后各一周暂无收听记录。</string>
     <string name="footprint_memory_day">%1$s · 当日收听 %2$s 次</string>
     <string name="footprint_memory_window">前后各一周共 %1$s 次</string>
-    <string name="footprint_privacy">Capsulyric 按账号在本机保存收听时间索引与统计。清缓存或断开连接会删除这些本地数据。</string>
+    <string name="footprint_privacy">Capsulyric 按账号在本机保存听歌历史、曲目信息及统计。清除缓存或断开连接会删除这些本地数据。</string>
     <string name="listening_sync_chart_artists">歌手</string>
     <string name="listening_sync_chart_albums">专辑</string>
     <string name="listening_sync_chart_songs">歌曲</string>

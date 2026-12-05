@@ -72,18 +72,19 @@ internal fun LazyListScope.MaterialListeningFootprint(
     if (sync.historyOffline || footprint.phase != null || footprint.failure != null || footprint.pending?.paused == true) {
         item(key = "footprint-status") { MaterialFootprintStatus(sync, footprint, now) }
     }
-    if (history == null) {
+    if (history?.revision == null) {
         if (footprint.phase == null) item(key = "footprint-intro") {
             MaterialFootprintCard {
                 Text(stringResource(R.string.footprint_intro), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.footprint_intro_body), style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = { sync.startFootprint() }, enabled = !sync.historyOffline) {
+                Text(stringResource(if (history == null) R.string.footprint_intro_body
+                    else R.string.listening_sync_history_upgrade), style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = { sync.startFootprint() }, enabled = !sync.busy) {
                     Text(stringResource(if (footprint.pending != null) R.string.footprint_resume else R.string.footprint_intro))
                 }
             }
         }
-        return
     }
+    if (history == null) return
 
     val stats = history.stats
     if (stats.total == 0L) {
@@ -113,7 +114,7 @@ internal fun LazyListScope.MaterialListeningFootprint(
     item(key = "footprint-regions") {
         MaterialArtistRegions(footprint.regions[sync.footprintRange], sync.footprintRange, sync.historyOffline, now, sync.userName)
     }
-    item(key = "footprint-memories") { MaterialMemories(stats) }
+    item(key = "footprint-memories") { MaterialMemories(history) }
 }
 
 @Composable
@@ -130,7 +131,7 @@ private fun MaterialFootprintStatus(sync: ListeningSyncSettingsState, footprint:
             if (footprint.pending?.paused == true && footprint.failure == null) {
                 Text(stringResource(R.string.footprint_paused), style = MaterialTheme.typography.bodyMedium)
             }
-            if (footprint.history != null) {
+            if (footprint.history?.revision != null) {
                 TextButton(onClick = { sync.startFootprint() }) {
                     Text(stringResource(if (footprint.pending != null) R.string.footprint_resume else R.string.listening_sync_refresh))
                 }
@@ -335,19 +336,29 @@ private fun MaterialArtistRegions(
 }
 
 @Composable
-private fun MaterialMemories(stats: FootprintStats) {
+private fun MaterialMemories(history: StoredFootprint) {
+    val stats = history.stats
     MaterialFootprintCard {
         Text(stringResource(R.string.footprint_memories), style = MaterialTheme.typography.titleMedium)
         if (stats.memories.isEmpty()) {
             Text(stringResource(R.string.footprint_memories_empty), style = MaterialTheme.typography.bodyMedium)
         } else stats.memories.forEachIndexed { index, memory ->
             if (index > 0) HorizontalDivider()
+            val tracks = history.memories[memory.year]
             if (memory.date != null) {
                 Text(stringResource(R.string.footprint_memory_day, footprintDate(memory.date), listeningCount(memory.sameDay)),
                     style = MaterialTheme.typography.bodyMedium)
             } else Text(memory.year.toString(), style = MaterialTheme.typography.bodyMedium)
+            tracks?.sameDay?.forEach { rank ->
+                Text(stringResource(R.string.listening_sync_memory_track, rank.name, rank.artist.orEmpty(), listeningCount(rank.count)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text(stringResource(R.string.footprint_memory_window, listeningCount(memory.weekAround)),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            tracks?.nearby?.forEach { rank ->
+                Text(stringResource(R.string.listening_sync_memory_track, rank.name, rank.artist.orEmpty(), listeningCount(rank.count)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

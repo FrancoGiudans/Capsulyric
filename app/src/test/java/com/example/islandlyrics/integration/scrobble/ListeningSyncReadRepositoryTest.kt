@@ -77,6 +77,19 @@ class ListeningSyncReadRepositoryTest {
     }
 
     @Test
+    fun completedLocalHistoryUsesExactCountsInsteadOfTheOnlineChartSnapshot() {
+        val track = ListeningTrack("Track", "Artist")
+        val chartCounts = mapOf(track.identity to 4L)
+        val request = LocalHistoryRequest()
+        val page = LocalHistoryPage(1, 1, 1, request, emptyList(), mapOf(track.identity to 7L))
+        val dashboard = ListeningDashboard(localRevision = 1L, localPage = page, localPlayingCount = 9L)
+
+        assertEquals(4L, ListeningDashboard().songCount(track, chartCounts))
+        assertEquals(7L, dashboard.songCount(track, chartCounts))
+        assertEquals(9L, dashboard.songCount(track, chartCounts, playingNow = true))
+    }
+
+    @Test
     fun pagingFailsWhenTheCursorCannotCoverAllEntriesAtItsBoundary() = runBlocking {
         val sameSecond = (1..1_001).map { record(now, "Track " + it) }
         val result = runCatching { readListeningChart(now, ListeningChartRange.WEEK, fetch = pages(sameSecond)) }

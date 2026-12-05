@@ -40,6 +40,7 @@ import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.listenbrainz.ListeningHistoryConsent
 import com.example.islandlyrics.integration.scrobble.FootprintCalendar
 import com.example.islandlyrics.integration.scrobble.FootprintCommand
 import com.example.islandlyrics.integration.scrobble.FootprintRange
@@ -52,6 +53,10 @@ import com.example.islandlyrics.integration.scrobble.ListeningReadIssue
 import com.example.islandlyrics.integration.scrobble.ListeningRecord
 import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
 import com.example.islandlyrics.integration.scrobble.ListeningSyncReadRepository
+import com.example.islandlyrics.integration.scrobble.LOCAL_HISTORY_GROUP_BATCH
+import com.example.islandlyrics.integration.scrobble.LOCAL_HISTORY_PAGE_SIZE
+import com.example.islandlyrics.integration.scrobble.LocalHistoryPage
+import com.example.islandlyrics.integration.scrobble.LocalHistoryRequest
 import com.example.islandlyrics.integration.scrobble.footprintCalendar
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.groupListeningRecords
@@ -65,6 +70,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,7 +101,7 @@ internal enum class ListeningSyncTab(@StringRes val label: Int) {
     FOOTPRINT(R.string.listening_footprint),
 }
 
-internal enum class ListeningSyncOverlay { ACCOUNT, CREDENTIALS, DISCONNECT }
+internal enum class ListeningSyncOverlay { ACCOUNT, CREDENTIALS, DISCONNECT, HISTORY_CONSENT }
 
 @Composable
 internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
@@ -106,6 +112,7 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
     val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val restoreCount by state.restoredCredentials.collectAsState()
     val footprint by state.footprint.collectAsState()
+    val dashboard by state.dashboard.collectAsState()
     val calendar = footprintCalendar(rememberListeningClock())
     DisposableEffect(state) {
         val prefs = AppPreferences.of(context)
@@ -135,17 +142,28 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
         }
     }
     LaunchedEffect(state, restoreCount) { state.loadAccount() }
+    val localRevision = footprint.takeIf { it.account == state.listenBrainzAccount }?.history?.revision
+        ?: dashboard.takeIf { it.account == state.listenBrainzAccount }?.localRevision
+    val localRequest = if (localRevision != null && state.visibleTab == ListeningSyncTab.OVERVIEW) state.localHistoryRequest
+        else LocalHistoryRequest()
+    val chart = state.chartLoadKey(local = localRevision != null)
     LaunchedEffect(
-        state.platform, state.listenBrainzAccount, state.visibleTab, state.chartLoadKey,
-        state.historyOffline, state.refreshRequest, state.initializing,
+        state.platform, state.listenBrainzAccount, state.visibleTab, chart,
+        state.historyOffline, state.refreshRequest, state.initializing, state.cleaningHistory, started,
+        localRevision, localRequest, calendar.takeIf { localRevision != null },
     ) {
-        state.loadHistory()
+        if (started) state.loadHistory(chart, localRequest)
     }
     LaunchedEffect(state, state.platform, state.listenBrainzAccount, state.historyOffline, state.footprintRequest, state.initializing, started) {
         if (started) state.loadFootprint()
     }
     LaunchedEffect(state, state.platform, state.listenBrainzAccount, calendar) {
         state.updateFootprintCalendar(calendar)
+    }
+    LaunchedEffect(state, started, state.platform, state.listenBrainzAccount, state.historyOffline) {
+        if (started && state.platform == ListeningSyncPlatform.LISTENBRAINZ && !state.historyOffline) {
+            state.observeSubmissions()
+        }
     }
     val hasFootprint = footprint.account == state.listenBrainzAccount && (footprint.history?.stats?.total ?: 0) > 0L
     LaunchedEffect(
@@ -169,7 +187,6 @@ internal class ListeningSyncSettingsState(
     private val lastFmApi = LastFmApiClient(networkAllowed = { !OfflineModeManager.isEnabled(context) })
     private val repository by lazy { ListeningSyncReadRepository.of(context) }
     private val notices = mutableStateMapOf<ListeningSyncPlatform, Int>()
-    private var clearedAccount: String? = null
     private var handledRefreshRequest = 0
     private var handledFootprintRequest = 0
     private var handledRegionRequest = 0
@@ -203,19 +220,23 @@ internal class ListeningSyncSettingsState(
     var chartDimension by mutableStateOf(ListeningChartDimension.SONG)
     var chartLimit by mutableIntStateOf(20)
     val selectedChart: ListeningChartKey get() = ListeningChartKey(chartRange, chartDimension, chartLimit)
-    val chartLoadKey: ListeningChartKey?
-        get() = when {
-            visibleTab != ListeningSyncTab.CHARTS -> null
-            chartRange == ListeningChartRange.ALL_TIME -> selectedChart
-            else -> ListeningChartKey(chartRange)
-        }
+    fun chartLoadKey(local: Boolean): ListeningChartKey? = when {
+        visibleTab != ListeningSyncTab.CHARTS -> null
+        local || chartRange == ListeningChartRange.ALL_TIME -> selectedChart
+        else -> ListeningChartKey(chartRange)
+    }
     var collapseRepeats by mutableStateOf(true)
         private set
-    var expandedGroups by mutableStateOf<Set<Pair<Long, String>>>(emptySet())
-        private set
+    private var groupSizes by mutableStateOf<Map<Pair<Long, String>, Int>>(emptyMap())
+    val expandedGroups get() = groupSizes.keys
+    val localHistoryRequest get() = LocalHistoryRequest(historyPage, collapseRepeats, groupSizes)
     var historyPage by mutableIntStateOf(1)
         private set
-    val loadingHistoryPage: Boolean get() = historyPageLoad != null
+    val loadingHistoryPage: Boolean get() {
+        val page = dashboard.value.takeIf { it.account == listenBrainzAccount }?.localPage
+        return historyPageLoad != null || page != null &&
+            (page.request.page != historyPage || page.request.collapse != collapseRepeats)
+    }
     var refreshRequest by mutableIntStateOf(0)
         private set
     var footprintRequest by mutableIntStateOf(0)
@@ -323,6 +344,7 @@ internal class ListeningSyncSettingsState(
                 ?: ListeningSyncPlatform.LISTENBRAINZ
         }
         initializing = false
+        if (listenBrainz?.userName != null && platform == ListeningSyncPlatform.LISTENBRAINZ) offerHistory(listenBrainz)
     }
 
     fun selectPlatform(value: ListeningSyncPlatform) {
@@ -332,6 +354,9 @@ internal class ListeningSyncSettingsState(
         tab = ListeningSyncTab.OVERVIEW
         platform = value
         prefs.edit { putString(LAST_PLATFORM, value.name) }
+        if (value == ListeningSyncPlatform.LISTENBRAINZ) {
+            listenBrainzAccount?.takeIf { it.userName != null }?.let { account -> scope.launch { offerHistory(account) } }
+        }
     }
 
     fun selectTab(value: ListeningSyncTab) {
@@ -344,20 +369,52 @@ internal class ListeningSyncSettingsState(
     }
 
     fun toggleGroup(key: Pair<Long, String>) {
-        expandedGroups = if (key in expandedGroups) expandedGroups - key else expandedGroups + key
+        groupSizes = if (key in groupSizes) groupSizes - key else groupSizes + (key to LOCAL_HISTORY_GROUP_BATCH)
+    }
+
+    fun loadMoreGroup(key: Pair<Long, String>) {
+        val count = groupSizes[key] ?: return
+        groupSizes = groupSizes + (key to (count + LOCAL_HISTORY_GROUP_BATCH))
     }
 
     fun refreshHistory() {
-        clearedAccount = null
         if (visibleTab == ListeningSyncTab.FOOTPRINT) regionRefreshRequest++ else refreshRequest++
         requestFootprint(FootprintCommand.REFRESH)
     }
 
     fun startFootprint(rebuild: Boolean = false) {
-        if (!hasTabs || historyOffline || cleaningHistory) return
-        tab = ListeningSyncTab.FOOTPRINT
-        closeOverlay()
-        requestFootprint(if (rebuild) FootprintCommand.REBUILD else FootprintCommand.START)
+        if (!hasTabs || cleaningHistory) return
+        saveHistoryChoice(allow = true, onlyIfOffered = false,
+            command = if (rebuild) FootprintCommand.REBUILD else FootprintCommand.START)
+    }
+
+    fun chooseHistory(allow: Boolean) {
+        if (overlay == ListeningSyncOverlay.HISTORY_CONSENT) saveHistoryChoice(allow, onlyIfOffered = true)
+    }
+
+    private fun saveHistoryChoice(allow: Boolean, onlyIfOffered: Boolean, command: FootprintCommand = FootprintCommand.START) {
+        val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
+        accountAction(ListeningSyncPlatform.LISTENBRAINZ, R.string.listening_sync_history_choice_failed) {
+            check(repository.footprint.chooseHistory(account, allow, onlyIfOffered))
+            if (platform == ListeningSyncPlatform.LISTENBRAINZ && listenBrainzAccount == account) {
+                closeOverlay()
+                if (allow) {
+                    tab = ListeningSyncTab.FOOTPRINT
+                    requestFootprint(command)
+                }
+            }
+        }
+    }
+
+    suspend fun observeSubmissions() {
+        repository.successfulSubmissions.collectLatest { account ->
+            if (account != listenBrainzAccount) return@collectLatest
+            delay(5_000)
+            val current = footprint.value
+            if (!cleaningHistory && current.account == account && current.history?.revision != null &&
+                current.phase == null && current.pending == null
+            ) requestFootprint(FootprintCommand.REFRESH)
+        }
     }
 
     fun cancelFootprint() {
@@ -374,7 +431,7 @@ internal class ListeningSyncSettingsState(
         val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
         if (platform != ListeningSyncPlatform.LISTENBRAINZ || initializing || cleaningHistory) return
         val command = if (handledFootprintRequest != footprintRequest) footprintCommand else FootprintCommand.OPEN
-        handledFootprintRequest = footprintRequest
+        if (!historyOffline) handledFootprintRequest = footprintRequest
         repository.footprint.load(account, online = !historyOffline, command = command)
     }
 
@@ -391,18 +448,18 @@ internal class ListeningSyncSettingsState(
         repository.footprint.loadRegion(account, footprintRange, online = !historyOffline, force = force)
     }
 
-    suspend fun loadHistory() {
+    suspend fun loadHistory(chart: ListeningChartKey?, request: LocalHistoryRequest) {
         val account = listenBrainzAccount ?: return
-        val userName = account.userName ?: return
-        if (platform != ListeningSyncPlatform.LISTENBRAINZ || initializing) return
+        if (account.userName == null || platform != ListeningSyncPlatform.LISTENBRAINZ || initializing || cleaningHistory) return
         val force = refreshRequest != handledRefreshRequest
         handledRefreshRequest = refreshRequest
         repository.load(
             account = account,
             overview = visibleTab == ListeningSyncTab.OVERVIEW,
-            chart = chartLoadKey,
+            chart = chart,
             force = force,
-            refreshAllowed = !historyOffline && clearedAccount != userName,
+            refreshAllowed = !historyOffline,
+            localRequest = request,
         )
     }
 
@@ -410,11 +467,11 @@ internal class ListeningSyncSettingsState(
         historyPageLoad?.cancel()
         historyPageLoad = null
         historyPage = page
+        groupSizes = emptyMap()
     }
 
     private fun resetHistoryPage() {
         showHistoryPage(1)
-        expandedGroups = emptySet()
     }
 
     fun nextHistoryPage(pages: ListeningHistoryPages) {
@@ -424,6 +481,10 @@ internal class ListeningSyncSettingsState(
         if (platform != ListeningSyncPlatform.LISTENBRAINZ || current.account != account) return
 
         val nextPage = pages.loadedPage(historyPage) + 1
+        if (pages.isLocal) {
+            if (pages.hasPage(nextPage)) showHistoryPage(nextPage)
+            return
+        }
         val canLoad = canLoadOlderHistory(current)
         // Fill an incomplete online page before opening it so a later batch does not hide rows on that page.
         if (pages.hasPage(nextPage) && (!canLoad || pages.hasFullPage(nextPage))) {
@@ -441,7 +502,9 @@ internal class ListeningSyncSettingsState(
                     ListeningHistoryPages(updated.history, collapseRepeats).hasPage(nextPage)
                 ) historyPage = nextPage
             } finally {
-                if (historyPageLoad === currentCoroutineContext().job) historyPageLoad = null
+                if (historyPageLoad === currentCoroutineContext().job) {
+                    historyPageLoad = null
+                }
             }
         }
         historyPageLoad = job
@@ -450,10 +513,11 @@ internal class ListeningSyncSettingsState(
 
     fun canLoadOlderHistory(dashboard: ListeningDashboard): Boolean =
         !loadingHistoryPage && !historyOffline && !cleaningHistory && !dashboard.refreshing && !dashboard.older.loading &&
-            !dashboard.historyExhausted && dashboard.snapshot.recent != null
+            dashboard.localRevision == null && !dashboard.historyExhausted && dashboard.snapshot.recent != null
 
     @StringRes
     fun olderHistoryHint(dashboard: ListeningDashboard, pages: ListeningHistoryPages, page: Int): Int? = when {
+        pages.isLocal -> R.string.listening_sync_history_end.takeUnless { pages.hasPage(page + 1) }
         !pages.hasPage(page + 1) && historyOffline -> R.string.listening_sync_history_offline
         !pages.hasPage(page + 1) && dashboard.historyExhausted -> R.string.listening_sync_history_end
         !pages.hasFullPage(page + 1) && !historyOffline -> dashboard.older.issue?.label
@@ -573,9 +637,19 @@ internal class ListeningSyncSettingsState(
     fun verifyListenBrainz() {
         accountAction(ListeningSyncPlatform.LISTENBRAINZ, R.string.listenbrainz_account_failed) {
             check(connect())
-            if (platform == ListeningSyncPlatform.LISTENBRAINZ) closeOverlay()
+            if (platform == ListeningSyncPlatform.LISTENBRAINZ) {
+                closeOverlay()
+                listenBrainzAccount?.let { offerHistory(it) }
+            }
             notices[ListeningSyncPlatform.LISTENBRAINZ] = R.string.listening_sync_account_verified
         }
+    }
+
+    private suspend fun offerHistory(account: ListenBrainzSecureStore.Account) {
+        val choice = withContext(Dispatchers.IO) { listenBrainzStore.historyConsent(account) }
+        if (choice == ListeningHistoryConsent.OFFER && listenBrainzAccount == account &&
+            platform == ListeningSyncPlatform.LISTENBRAINZ
+        ) overlay = ListeningSyncOverlay.HISTORY_CONSENT
     }
 
     suspend fun connect(): Boolean {
@@ -594,7 +668,6 @@ internal class ListeningSyncSettingsState(
                     }
                 }
             }
-            clearedAccount = null
             listenBrainzAccount = verified
             if (previous?.userName != name) tab = ListeningSyncTab.OVERVIEW
             token = ""
@@ -610,11 +683,10 @@ internal class ListeningSyncSettingsState(
     fun clearHistory() {
         val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
         accountAction(ListeningSyncPlatform.LISTENBRAINZ, R.string.listening_sync_clear_failed) {
-            clearedAccount = account.userName
             cleaningHistory = true
             resetHistoryPage()
             try {
-                withContext(NonCancellable) { repository.invalidate(account) }
+                withContext(NonCancellable) { repository.clearHistory(account) }
                 notices[ListeningSyncPlatform.LISTENBRAINZ] = R.string.listening_sync_cache_cleared
             } finally {
                 cleaningHistory = false
@@ -650,7 +722,6 @@ internal class ListeningSyncSettingsState(
                         }
                         listenBrainzAccount = null
                         tab = ListeningSyncTab.OVERVIEW
-                        clearedAccount = null
                         token = ""
                     } finally {
                         cleaningHistory = false
@@ -792,17 +863,18 @@ internal fun listeningCount(value: Long?): String {
 
 internal data class ListeningHistoryRow(
     val record: ListeningRecord,
-    val repeatCount: Int = 1,
+    val repeatCount: Long = 1,
     val expanded: Boolean = false,
     val child: Boolean = false,
+    val moreFrom: Pair<Long, String>? = null,
 )
 
 @Composable
 internal fun rememberListeningHistoryPages(
     dashboard: ListeningDashboard,
     collapse: Boolean,
-): ListeningHistoryPages = remember(dashboard.snapshot.recent, dashboard.older.records, collapse) {
-    ListeningHistoryPages(dashboard.history, collapse)
+): ListeningHistoryPages = remember(dashboard.snapshot.recent, dashboard.older.records, dashboard.localPage, collapse) {
+    ListeningHistoryPages(dashboard.history, collapse, dashboard.localPage)
 }
 
 @Composable
@@ -828,39 +900,51 @@ internal fun listeningHistoryPageLabel(page: Int, totalPages: Long?): String =
 internal class ListeningHistoryPages(
     private val records: List<ListeningRecord>,
     private val collapse: Boolean,
+    private val local: LocalHistoryPage? = null,
 ) {
-    private val groups = if (collapse) groupListeningRecords(records) else null
+    private val groups = if (collapse && local == null) groupListeningRecords(records) else null
     private val itemCount = groups?.size ?: records.size
     private val pageCount = pageCount(itemCount.toLong()).toInt()
 
-    fun loadedPage(page: Int): Int = page.coerceIn(1, pageCount)
+    val isLocal get() = local != null
 
-    fun hasPage(page: Int): Boolean = page in 1..pageCount
+    fun loadedPage(page: Int): Int = local?.number ?: page.coerceIn(1, pageCount)
 
-    fun hasFullPage(page: Int): Boolean = page.toLong() * PAGE_SIZE <= itemCount
+    fun hasPage(page: Int): Boolean = page.toLong() in 1..(local?.totalPages ?: pageCount.toLong())
+
+    fun hasFullPage(page: Int): Boolean = if (isLocal) hasPage(page) else page.toLong() * LOCAL_HISTORY_PAGE_SIZE <= itemCount
 
     fun totalPages(allTime: Long?, exhausted: Boolean): Long? {
+        local?.let { return it.totalPages }
         if (collapse || allTime == null) return null
         return if (exhausted) pageCount.toLong() else maxOf(pageCount.toLong(), pageCount(allTime))
     }
 
     fun rows(page: Int, expandedGroups: Set<Pair<Long, String>>): List<ListeningHistoryRow> {
-        val start = (loadedPage(page) - 1) * PAGE_SIZE
-        val end = start + minOf(PAGE_SIZE, itemCount - start)
+        if (local != null) return buildList {
+            for (group in local.groups) {
+                val head = group.records.first()
+                val expanded = head.key in expandedGroups
+                add(ListeningHistoryRow(head, group.count, expanded))
+                if (expanded) group.records.drop(1).forEachIndexed { index, child ->
+                    val lastChild = index == group.records.size - 2
+                    val more = head.key.takeIf { lastChild && group.records.size < group.count }
+                    add(ListeningHistoryRow(child, child = true, moreFrom = more))
+                }
+            }
+        }
+        val start = (loadedPage(page) - 1) * LOCAL_HISTORY_PAGE_SIZE
+        val end = start + minOf(LOCAL_HISTORY_PAGE_SIZE, itemCount - start)
         if (groups == null) return records.subList(start, end).map { ListeningHistoryRow(it) }
         return buildList {
             for (group in groups.subList(start, end)) {
                 val head = group.records.first()
                 val expanded = head.key in expandedGroups
-                add(ListeningHistoryRow(head, group.records.size, expanded))
+                add(ListeningHistoryRow(head, group.records.size.toLong(), expanded))
                 if (expanded) group.records.drop(1).forEach { add(ListeningHistoryRow(it, child = true)) }
             }
         }
     }
 
-    private fun pageCount(count: Long): Long = (count.coerceAtLeast(1) - 1) / PAGE_SIZE + 1
-
-    private companion object {
-        const val PAGE_SIZE = 20
-    }
+    private fun pageCount(count: Long): Long = (count.coerceAtLeast(1) - 1) / LOCAL_HISTORY_PAGE_SIZE + 1
 }

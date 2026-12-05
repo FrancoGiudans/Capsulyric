@@ -11,6 +11,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
+internal enum class ListeningHistoryConsent { OFFER, DEFERRED, ALLOWED }
+
 internal class ListenBrainzSecureStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(
         "ListenBrainzSecurePrefs", Context.MODE_PRIVATE
@@ -20,7 +22,26 @@ internal class ListenBrainzSecureStore(context: Context) {
         override fun toString(): String = "ListenBrainz account"
     }
 
-    fun getAccount(): Account? = synchronized(lock) { readAccount() }
+    private data class Binding(val account: Account, val historyConsent: ListeningHistoryConsent?)
+
+    fun getAccount(): Account? = synchronized(lock) { readBinding()?.account }
+
+    fun historyConsent(expected: Account): ListeningHistoryConsent? = synchronized(lock) {
+        readBinding()?.takeIf { it.account == expected }?.historyConsent
+    }
+
+    fun setHistoryConsent(
+        expected: Account,
+        choice: ListeningHistoryConsent,
+        onlyIfOffered: Boolean = false,
+    ): Boolean = synchronized(lock) {
+        val binding = readBinding()
+        if (binding?.account != expected || expected.userName == null ||
+            onlyIfOffered && binding.historyConsent != ListeningHistoryConsent.OFFER
+        ) return@synchronized false
+        if (binding.historyConsent != choice) writeBinding(binding.copy(historyConsent = choice))
+        true
+    }
 
     fun saveVerified(
         token: String,
@@ -28,23 +49,25 @@ internal class ListenBrainzSecureStore(context: Context) {
         previousAccount: Account?,
         beforeReplace: () -> Unit = {},
     ) = synchronized(lock) {
-        check(readAccount() == previousAccount) { "The ListenBrainz account changed during validation" }
+        val previous = readBinding()
+        check(previous?.account == previousAccount) { "The ListenBrainz account changed during validation" }
         require(userName.isNotBlank())
+        val consent = if (previous?.account?.userName == userName) previous.historyConsent else ListeningHistoryConsent.OFFER
         beforeReplace()
-        writeAccount(Account(token, userName))
+        writeBinding(Binding(Account(token, userName), consent))
     }
 
     fun restoreFromBackup(token: String) = synchronized(lock) {
-        writeAccount(Account(token, null))
+        writeBinding(Binding(Account(token, null), null))
     }
 
     fun clear(expected: Account, beforeClear: () -> Unit) = synchronized(lock) {
-        check(readAccount() == expected) { "The ListenBrainz account has changed" }
+        check(readBinding()?.account == expected) { "The ListenBrainz account has changed" }
         beforeClear()
         commitAccount(null)
     }
 
-    private fun readAccount(): Account? {
+    private fun readBinding(): Binding? {
         val ciphertext = prefs.getString(KEY_ACCOUNT, null) ?: return null
         return runCatching {
             val data = Base64.decode(ciphertext, Base64.NO_WRAP)
@@ -54,16 +77,21 @@ internal class ListenBrainzSecureStore(context: Context) {
                 Cipher.DECRYPT_MODE, getKey(), GCMParameterSpec(128, data, 0, IV_BYTES)
             )
             val decoded = JSONObject(String(cipher.doFinal(data, IV_BYTES, data.size - IV_BYTES), Charsets.UTF_8))
-            Account(
-                token = decoded.getString("token").also { require(it.isNotBlank()) },
-                userName = decoded.optString("user_name").takeIf(String::isNotBlank),
+            Binding(
+                Account(
+                    token = decoded.getString("token").also { require(it.isNotBlank()) },
+                    userName = decoded.optString("user_name").takeIf(String::isNotBlank),
+                ),
+                ListeningHistoryConsent.entries.firstOrNull { it.name == decoded.optString("history_consent") },
             )
         }.getOrNull()
     }
 
-    private fun writeAccount(account: Account) {
+    private fun writeBinding(binding: Binding) {
+        val account = binding.account
         require(account.token.isNotBlank())
         val data = JSONObject().put("token", account.token).put("user_name", account.userName)
+            .put("history_consent", binding.historyConsent?.name)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getKey())
         val ciphertext = cipher.doFinal(data.toString().toByteArray(Charsets.UTF_8))

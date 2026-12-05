@@ -4,7 +4,9 @@ import android.content.Context
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.listenbrainz.ListeningHistoryConsent
 import java.io.IOException
+import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -13,7 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
@@ -29,6 +33,9 @@ internal data class ListeningTrack(
     val coverUrl: String? = null,
     val artistCredits: List<ListeningArtist> = emptyList(),
     val releaseGroupMbid: String? = null,
+    val releaseMbid: String? = null,
+    val coverReleaseMbid: String? = null,
+    val coverId: Long? = null,
 ) {
     val identity: String
         get() = recordingIdentity(title, artist, recordingMbid)
@@ -40,9 +47,10 @@ internal data class ListeningRecord(
     val track: ListeningTrack,
     val listenedAt: Long,
     val recordingMsid: String? = null,
+    val localKey: String? = null,
 ) {
     val key: Pair<Long, String>
-        get() = listenedAt to (recordingMsid ?: track.identity + '\u0000' + track.album.orEmpty())
+        get() = listenedAt to (localKey ?: recordingMsid ?: track.identity + '\u0000' + track.album.orEmpty())
 }
 
 internal data class ListeningPage(
@@ -127,12 +135,19 @@ internal data class ListeningDashboard(
     val recentExhausted: Boolean = false,
     val older: ListeningOlderHistory = ListeningOlderHistory(),
     val incompleteMonth: ListeningWindowRanks? = null,
+    val localRevision: Long? = null,
+    val localPage: LocalHistoryPage? = null,
+    val localPlayingCount: Long? = null,
 ) {
     val history: List<ListeningRecord>
         get() = snapshot.recent?.value.orEmpty() + older.records
 
     val historyExhausted: Boolean
         get() = recentExhausted || older.exhausted || snapshot.recent?.value?.isEmpty() == true
+
+    fun songCount(track: ListeningTrack, onlineCounts: Map<String, Long>, playingNow: Boolean = false): Long? =
+        if (localRevision == null) onlineCounts[track.identity]
+        else if (playingNow) localPlayingCount else localPage?.songCounts?.get(track.identity)
 }
 
 internal class ListeningSyncReadRepository(
@@ -145,10 +160,16 @@ internal class ListeningSyncReadRepository(
     val footprint = ListeningFootprintSync(ListeningFootprintStore(context), api, accounts)
     private val mutableRestores = MutableStateFlow(0)
     val restoredCredentials = mutableRestores.asStateFlow()
+    private val mutableSubmissions = MutableSharedFlow<ListenBrainzSecureStore.Account>(extraBufferCapacity = 1)
+    val successfulSubmissions = mutableSubmissions.asSharedFlow()
     private val lock = Mutex()
     private var inFlight: Job? = null
     private val mutableDashboard = MutableStateFlow(ListeningDashboard())
     val dashboard = mutableDashboard.asStateFlow()
+
+    fun listenSubmitted(account: ListenBrainzSecureStore.Account) {
+        mutableSubmissions.tryEmit(account)
+    }
 
     suspend fun resetOlderHistory(account: ListenBrainzSecureStore.Account) = lock.withLock {
         val current = mutableDashboard.value
@@ -166,6 +187,7 @@ internal class ListeningSyncReadRepository(
         chart: ListeningChartKey?,
         force: Boolean,
         refreshAllowed: Boolean,
+        localRequest: LocalHistoryRequest = LocalHistoryRequest(),
     ) = withContext(Dispatchers.IO) {
         val userName = requireNotNull(account.userName)
         val job = coroutineContext.job
@@ -182,7 +204,7 @@ internal class ListeningSyncReadRepository(
         val zone = ZoneId.systemDefault()
         val today = Instant.ofEpochSecond(now).atZone(zone).toLocalDate()
         val calendar = FootprintCalendar(today, zone)
-        val snapshot = initial.snapshot
+        val snapshot = if (initial.localRevision == null) initial.snapshot else store.read(userName)
         val totals = snapshot.totals?.value
         val overviewDue = overview && (force || !snapshot.recent.isFresh(now, OVERVIEW_TTL) ||
             !snapshot.totals.isFresh(now, OVERVIEW_TTL) ||
@@ -197,7 +219,7 @@ internal class ListeningSyncReadRepository(
                 }
             }
         }
-        val playingDue = overview && (overviewDue || !initial.playingNow.isFresh(now, NOW_PLAYING_TTL))
+        val playingDue = overview && (force || !initial.playingNow.isFresh(now, NOW_PLAYING_TTL))
 
         suspend fun publish(
             nextSnapshot: ListeningSnapshot? = null,
@@ -217,20 +239,64 @@ internal class ListeningSyncReadRepository(
             api.listens(account.token, userName, cursor, count).getOrThrow()
         }
         var issue: ListeningReadIssue? = null
-        suspend fun refreshPart(block: suspend () -> Unit) {
+        suspend fun <T> refreshPart(block: suspend () -> T): T? =
             try {
                 block()
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: ListenBrainzApiClient.RateLimited) {
                 issue = ListeningReadIssue.RATE_LIMITED
+                null
             } catch (_: Exception) {
                 if (issue != ListeningReadIssue.RATE_LIMITED) issue = ListeningReadIssue.ERROR
+                null
             }
-        }
 
         try {
-            if (!refreshAllowed || !(overviewDue || countDue || chartToRefresh != null || playingDue)) return@withContext
+            val local = refreshPart {
+                footprint.readLocal(account) { revision ->
+                    job.ensureActive()
+                    val previousTotals = initial.snapshot.totals?.value
+                    val current = initial.localRevision == revision && previousTotals != null && previousTotals.localZone == zone.id &&
+                        previousTotals.localDate == today.toString()
+                    val cached = if (current) initial.snapshot else ListeningSnapshot(
+                        totals = ListeningSnapshotValue(listeningLocalTotals(calendar), now),
+                        allTime = ListeningSnapshotValue(listeningTotalCount(), now),
+                    )
+                    val previousPage = initial.localPage
+                    val page = if (!overview || previousPage?.revision == revision && previousPage.request == localRequest) previousPage
+                        else listeningPage(revision, localRequest, previousPage, previousPage?.revision != revision)
+                    val ranks = chart?.takeUnless { cached.chart(it, coveredOnly = true) != null }
+                        ?.let { mapOf(it to ListeningSnapshotValue(listeningChart(it, calendar), now)) }.orEmpty()
+                    val localSnapshot = cached.copy(
+                        recent = page?.let { ListeningSnapshotValue(it.groups.map { group -> group.records.first() }, now) },
+                        charts = cached.charts + ranks,
+                    )
+                    initial.copy(snapshot = localSnapshot, localRevision = revision, localPage = page,
+                        localPlayingCount = if (current) initial.localPlayingCount
+                            else initial.playingNow?.value?.let { listeningSongCount(it, resolveText = true) },
+                        recentExhausted = true, older = ListeningOlderHistory(), incompleteMonth = null)
+                }
+            }
+            if (local != null) {
+                publish { local }
+                if (refreshAllowed && playingDue) refreshPart {
+                    val playing = api.playingNow(account.token, userName).getOrThrow()
+                    val count = if (playing == null) null
+                        else footprint.readLocal(account) { listeningSongCount(playing, resolveText = true) }
+                    publish { it.copy(playingNow = ListeningSnapshotValue(playing, now), localPlayingCount = count) }
+                }
+                return@withContext
+            }
+            if (issue != null && initial.localRevision != null) {
+                publish { it.copy(issue = issue) }
+                return@withContext
+            }
+            if (initial.localRevision != null) publish { ListeningDashboard(account, snapshot) }
+            if (!refreshAllowed || !(overviewDue || countDue || chartToRefresh != null || playingDue)) {
+                if (issue != null) publish { it.copy(issue = issue) }
+                return@withContext
+            }
             publish { it.copy(refreshing = true, issue = null) }
             if (overviewDue) refreshPart {
                 val next = readListeningOverview(now, calendar, snapshot.recent?.value.orEmpty(), fetch)
@@ -288,7 +354,7 @@ internal class ListeningSyncReadRepository(
         val initial = lock.withLock {
             val current = mutableDashboard.value
             if (inFlight != null || current.account != account || accounts.getAccount() != account ||
-                current.historyExhausted
+                current.localRevision != null || current.historyExhausted
             ) return@withContext
             val before = current.older.nextBefore
                 ?: current.snapshot.recent?.value?.lastOrNull()?.listenedAt?.plus(1)
@@ -382,6 +448,13 @@ internal class ListeningSyncReadRepository(
         mutableRestores.update { it + 1 }
     }
 
+    suspend fun clearHistory(account: ListenBrainzSecureStore.Account) {
+        invalidate(account) { remove ->
+            check(accounts.setHistoryConsent(account, ListeningHistoryConsent.DEFERRED))
+            remove()
+        }
+    }
+
     companion object {
         const val NOW_PLAYING_TTL = 120L
         private const val OVERVIEW_TTL = 15 * 60L
@@ -389,8 +462,11 @@ internal class ListeningSyncReadRepository(
         private var instance: ListeningSyncReadRepository? = null
 
         @Synchronized
-        fun of(context: Context): ListeningSyncReadRepository =
-            instance ?: ListeningSyncReadRepository(context.applicationContext).also { instance = it }
+        fun of(context: Context): ListeningSyncReadRepository {
+            val application = context.applicationContext
+            return instance?.takeIf { it.context === application }
+                ?: ListeningSyncReadRepository(application).also { instance = it }
+        }
     }
 }
 
@@ -583,10 +659,10 @@ private class ListeningRankings(
         }
 }
 
-private fun recordingIdentity(title: String, artist: String, mbid: String?): String =
-    mbid ?: artist.normalized() + '\u0000' + title.normalized()
+internal fun recordingIdentity(title: String, artist: String, mbid: String?): String =
+    mbid?.normalized() ?: artist.normalized() + '\u0000' + title.normalized()
 
-private fun String.normalized(): String = trim().lowercase(Locale.ROOT)
+internal fun String.normalized(): String = Normalizer.normalize(trim(), Normalizer.Form.NFC).lowercase(Locale.ROOT)
 
 private fun ListeningSnapshotValue<*>?.isFresh(now: Long, seconds: Long): Boolean =
     this != null && now - updatedAt in 0 until seconds

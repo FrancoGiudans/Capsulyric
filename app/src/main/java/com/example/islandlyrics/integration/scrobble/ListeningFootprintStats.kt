@@ -23,7 +23,7 @@ internal data class FootprintCalendar(val today: LocalDate, val zone: ZoneId) {
     fun startOfDay(date: LocalDate): Long = date.atStartOfDay(zone).toEpochSecond()
 }
 
-internal data class FootprintListen(val at: Long, val recordingKey: String)
+internal data class FootprintListen(val at: Long, val recordingKey: String, val track: ListeningTrack? = null)
 
 internal data class FootprintActivity(val hours: List<Long>, val weekdays: List<Long>) {
     val total get() = hours.sum()
@@ -37,7 +37,11 @@ internal data class FootprintMilestone(val previous: Long, val next: Long, val t
     val progress get() = ((total - previous).toDouble() / (next - previous)).toFloat()
 }
 
-internal data class FootprintMemory(val year: Int, val date: LocalDate?, val sameDay: Long, val weekAround: Long)
+internal data class FootprintMemory(val year: Int, val date: LocalDate?, val sameDay: Long, val weekAround: Long) {
+    fun center(today: LocalDate): LocalDate = MonthDay.from(today).atYear(year)
+}
+
+internal data class FootprintMemoryTracks(val sameDay: List<ListeningRank>, val nearby: List<ListeningRank>)
 
 internal data class FootprintStats(
     val calendar: FootprintCalendar,
@@ -68,6 +72,22 @@ internal data class FootprintStats(
         val sameDate = center.takeIf { monthDay.isValidYear(year) }
         val around = (-7L..7L).sumOf { daily[center.plusDays(it)] ?: 0L }
         if (around == 0L) null else FootprintMemory(year, sameDate, sameDate?.let(daily::get) ?: 0L, around)
+    }
+
+    fun replacing(before: FootprintStats, after: FootprintStats): FootprintStats {
+        val days = daily.toMutableMap()
+        before.daily.forEach { (date, count) ->
+            val remaining = days.getValue(date) - count
+            if (remaining == 0L) days.remove(date) else days[date] = remaining
+        }
+        after.daily.forEach { (date, count) -> days[date] = (days[date] ?: 0L) + count }
+        val windows = activity.mapValues { (range, current) ->
+            val old = before.activity.getValue(range)
+            val new = after.activity.getValue(range)
+            FootprintActivity(current.hours.mapIndexed { index, count -> count - old.hours[index] + new.hours[index] },
+                current.weekdays.mapIndexed { index, count -> count - old.weekdays[index] + new.weekdays[index] })
+        }
+        return FootprintStats(calendar, days, windows)
     }
 
     fun weeks(year: Int): List<List<LocalDate?>> {

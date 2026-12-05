@@ -4,7 +4,6 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.example.islandlyrics.integration.listenbrainz.toFootprintListen
 import java.io.File
-import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.zip.ZipFile
 import okio.buffer
@@ -26,6 +25,8 @@ internal data class StoredFootprint(
     val coveredThrough: Long,
     val syncedAt: Long,
     val stats: FootprintStats,
+    val revision: Long? = null,
+    val memories: Map<Int, FootprintMemoryTracks> = emptyMap(),
 )
 
 internal data class StoredArtistMap(
@@ -42,14 +43,18 @@ internal class ListeningFootprintStore(context: Context) {
         return database(user).use { db ->
             val covered = db.meta("covered")?.toLong() ?: return@use null
             val synced = requireNotNull(db.meta("synced")).toLong()
-            val cached = db.meta("summary")?.let { summary ->
-                runCatching { JSONObject(summary).toStats(calendar) }.getOrNull()
-            }
-            val stats = cached ?: db.aggregate(calendar, checkActive).also {
+            val stats = db.cachedStats(calendar) ?: db.aggregate(calendar, checkActive).also {
                 checkActive()
                 db.meta("summary", it.toJson().toString())
             }
-            StoredFootprint(covered, synced, stats)
+            db.storedHistory(covered, synced, stats)
+        }
+    }
+
+    fun <T> readLocal(user: String, read: SQLiteDatabase.(Long) -> T): T? {
+        if (!file(user).isFile) return null
+        return database(user).use { db ->
+            if (db.version != HISTORY_VERSION) null else db.read(requireNotNull(db.meta("history_revision")).toLong())
         }
     }
 
@@ -135,37 +140,52 @@ internal class ListeningFootprintStore(context: Context) {
     ): StoredFootprint = database(user).use { db ->
         db.beginTransaction()
         try {
-            if (from == null) db.delete("listens", null, null)
-            else db.delete("listens", "at BETWEEN ? AND ?", arrayOf(from.toString(), coveredThrough.toString()))
-
-            val digest = MessageDigest.getInstance("SHA-256")
-            db.compileStatement("INSERT OR IGNORE INTO listens(at, recording) VALUES (?, ?)").use { insert ->
-                read { listen ->
-                    checkActive()
-                    if (from == null || listen.at in from..coveredThrough) {
-                        val hash = digest.digest(listen.recordingKey.toByteArray(Charsets.UTF_8)).copyOf(16)
-                        insert.bindLong(1, listen.at)
-                        insert.bindBlob(2, hash)
-                        insert.executeInsert()
-                    }
-                }
+            if (db.version != HISTORY_VERSION) {
+                check(from == null)
+                db.createListeningHistory()
+                db.version = HISTORY_VERSION
+                db.execSQL("DROP TABLE IF EXISTS listens")
             }
-            val stats = db.aggregate(calendar, checkActive)
+            val cached = from?.let { db.cachedStats(calendar) }
+            val before = if (cached != null) db.aggregate(calendar, checkActive, from, coveredThrough) else null
+            db.replaceListeningHistory(from, coveredThrough, checkActive, read)
+            val stats = if (cached == null || before == null) db.aggregate(calendar, checkActive)
+                else cached.replacing(before, db.aggregate(calendar, checkActive, from, coveredThrough))
             db.meta("covered", coveredThrough.toString())
             db.meta("synced", syncedAt.toString())
             db.meta("summary", stats.toJson().toString())
+            val revision = (db.meta("history_revision")?.toLong() ?: 0L) + 1
+            db.meta("history_revision", revision.toString())
             db.delete("metadata", "name = 'export'", null)
+            val history = db.storedHistory(coveredThrough, syncedAt, stats)
             checkActive()
             db.setTransactionSuccessful()
-            StoredFootprint(coveredThrough, syncedAt, stats)
+            history
         } finally {
             db.endTransaction()
         }
     }
 
-    private fun SQLiteDatabase.aggregate(calendar: FootprintCalendar, checkActive: () -> Unit): FootprintStats =
+    private fun SQLiteDatabase.storedHistory(covered: Long, synced: Long, stats: FootprintStats): StoredFootprint =
+        if (version == HISTORY_VERSION) {
+            StoredFootprint(covered, synced, stats, requireNotNull(meta("history_revision")).toLong(),
+                listeningMemoryTracks(stats))
+        } else StoredFootprint(covered, synced, stats)
+
+    private fun SQLiteDatabase.cachedStats(calendar: FootprintCalendar): FootprintStats? = meta("summary")?.let { summary ->
+        runCatching { JSONObject(summary).toStats(calendar) }.getOrNull()
+    }
+
+    private fun SQLiteDatabase.aggregate(
+        calendar: FootprintCalendar,
+        checkActive: () -> Unit,
+        from: Long? = null,
+        through: Long? = null,
+    ): FootprintStats =
         footprintStats(calendar) { consume ->
-            rawQuery("SELECT at, COUNT(*) FROM listens GROUP BY at", null).use { rows ->
+            val table = if (version == HISTORY_VERSION) "history_plays" else "listens"
+            val where = if (from == null) "" else "WHERE at BETWEEN $from AND ${requireNotNull(through)}"
+            rawQuery("SELECT at, COUNT(*) FROM $table $where GROUP BY at", null).use { rows ->
                 while (rows.moveToNext()) {
                     checkActive()
                     consume(rows.getLong(0), rows.getLong(1))
@@ -179,8 +199,6 @@ internal class ListeningFootprintStore(context: Context) {
         check(parent.isDirectory || parent.mkdirs())
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
         try {
-            db.execSQL("CREATE TABLE IF NOT EXISTS listens (at INTEGER NOT NULL, recording BLOB NOT NULL, " +
-                "PRIMARY KEY(at, recording)) WITHOUT ROWID")
             db.execSQL("CREATE TABLE IF NOT EXISTS metadata (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
         } catch (failure: Exception) {
             db.close()
@@ -219,6 +237,7 @@ internal fun readFootprintArchive(file: File, user: String, consume: (FootprintL
 }
 
 private const val MAX_LISTEN_LINE = 1_048_576L
+private const val HISTORY_VERSION = 2
 private val LISTEN_ENTRY = Regex("listens/\\d{4}/\\d{1,2}\\.jsonl")
 
 private fun SQLiteDatabase.meta(key: String): String? =

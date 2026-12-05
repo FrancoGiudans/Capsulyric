@@ -33,7 +33,7 @@ internal fun ListeningSyncCover(
     val context = LocalContext.current
     val url = track.coverUrl
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (url == null || !allowNetwork) {
+        if (url == null) {
             placeholder()
         } else {
             key(url) {
@@ -42,8 +42,8 @@ internal fun ListeningSyncCover(
                 val cached = remember(loader, cacheKey) {
                     loader.memoryCache?.get(cacheKey)?.image?.asDrawable(context.resources)?.toBitmap()?.asImageBitmap()
                 }
-                val bitmap by produceState<ImageBitmap?>(cached) {
-                    if (cached != null) return@produceState
+                val bitmap by produceState<ImageBitmap?>(cached, allowNetwork) {
+                    if (cached != null || !allowNetwork) return@produceState
                     val request = ImageRequest.Builder(context)
                         .data(url)
                         .size(128)

@@ -227,10 +227,11 @@ fun MiuixLastFmSettingsScreen(
                     val current = if (page == 1) dashboard.currentTrack(now, sync.historyOffline) else null
                     val totals = snapshot.allTimeSongCounts()
                     if (current != null) item {
-                        MiuixTrackRow(sync, current, null, now, totals[current.identity], divider = rows.isNotEmpty())
+                        MiuixTrackRow(sync, current, null, now, dashboard.songCount(current, totals, playingNow = true),
+                            divider = rows.isNotEmpty())
                     }
                     itemsIndexed(rows, key = { _, row -> row.record.key.toString() }) { index, row ->
-                        MiuixTrackRow(sync, row.record.track, row, now, totals[row.record.track.identity],
+                        MiuixTrackRow(sync, row.record.track, row, now, dashboard.songCount(row.record.track, totals),
                             divider = index < rows.lastIndex)
                     }
                     if (rows.isEmpty() && current == null && !dashboard.refreshing) item {
@@ -477,7 +478,7 @@ private fun MiuixHistoryPager(
     val colors = MiuixTheme.colorScheme
     val label = listeningHistoryPageLabel(page, pages.totalPages(dashboard.snapshot.allTime?.value, dashboard.historyExhausted))
     val firstPage = stringResource(R.string.listening_sync_history_first)
-    val canGoBack = page > 1
+    val canGoBack = page > 1 && !sync.loadingHistoryPage
     val canGoForward = !sync.loadingHistoryPage && !sync.cleaningHistory &&
         (pages.hasPage(page + 1) || sync.canLoadOlderHistory(dashboard))
     Column(
@@ -565,7 +566,7 @@ private fun MiuixTrackRow(
             },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(track.title, Modifier.weight(1f, fill = false), style = theme.body1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title.ifBlank { stringResource(R.string.listening_sync_unknown_track) }, Modifier.weight(1f, fill = false), style = theme.body1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (row != null && row.repeatCount > 1) Badge(
                     modifier = Modifier.clickable(role = Role.Button) { sync.toggleGroup(row.record.key) },
                     containerColor = colors.secondaryContainer,
@@ -575,8 +576,13 @@ private fun MiuixTrackRow(
                         else R.string.listening_sync_repeats, row.repeatCount), style = theme.footnote2, maxLines = 1)
                 }
             }
-            Text(if (count != null) stringResource(R.string.listening_sync_artist_count, track.artist, listeningCount(count)) else track.artist,
+            val artist = track.artist.ifBlank { stringResource(R.string.media_control_unknown_artist) }
+            Text(if (count != null) stringResource(R.string.listening_sync_artist_count, artist, listeningCount(count)) else artist,
                 style = theme.footnote1, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        row?.moreFrom?.let { key ->
+            TextButton(text = stringResource(R.string.listening_sync_history_more_repeats),
+                onClick = { sync.loadMoreGroup(key) }, modifier = Modifier.padding(start = 68.dp))
         }
         if (divider) HorizontalDivider(Modifier.padding(start = 68.dp, end = 12.dp), thickness = 0.5.dp)
     }
@@ -754,6 +760,22 @@ private fun MiuixAccountOverlay(
                 Text(stringResource(if (lastFm) R.string.lastfm_description else R.string.listening_sync_privacy), style = style)
                 if (!lastFm) Text(stringResource(R.string.footprint_privacy), style = style)
             }
+        }
+    }
+    MiuixBlurDialog(
+        show = overlay == ListeningSyncOverlay.HISTORY_CONSENT,
+        title = stringResource(R.string.listening_sync_history_consent_title),
+        summary = stringResource(R.string.footprint_intro_body),
+        onDismissRequest = { sync.chooseHistory(false) },
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (sync.notice == R.string.listening_sync_history_choice_failed) {
+                Text(stringResource(R.string.listening_sync_history_choice_failed), color = MiuixTheme.colorScheme.error)
+            }
+            TextButton(text = stringResource(R.string.listening_sync_history_allow), onClick = { sync.chooseHistory(true) },
+                modifier = Modifier.fillMaxWidth(), enabled = !sync.busy, colors = ButtonDefaults.textButtonColorsPrimary())
+            TextButton(text = stringResource(R.string.listening_sync_history_defer), onClick = { sync.chooseHistory(false) },
+                modifier = Modifier.fillMaxWidth(), enabled = !sync.busy)
         }
     }
     MiuixBlurDialog(
