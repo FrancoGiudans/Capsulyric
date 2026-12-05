@@ -15,6 +15,7 @@ import android.os.ParcelFileDescriptor.AutoCloseInputStream
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.InputDevice
@@ -33,6 +34,7 @@ import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.feature.mediacontrol.MediaControlActivity
 import com.example.islandlyrics.feature.settings.SettingsActivity
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SyllableInfo
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
@@ -82,19 +84,19 @@ class FloatingLyricsWindowTest {
         val lyricColor = 0xFF184F9B.toInt()
         val artColor = 0xFF12EF67.toInt()
         val cover = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(artColor) }
+        val previousProgress = repo.liveProgress.value
+        val parsed = LyricRepository.ParsedLyricsInfo(
+            lines = listOf(LyricLine(1_000, 4_500, lyric, listOf(
+                SyllableInfo(1_000, 1_500, "逐字"), SyllableInfo(1_500, 2_500, "歌词完成！"),
+            ))),
+            hasSyllable = true,
+            timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE,
+        )
         val state = UIState(
             title = track.title,
             artist = track.artist,
             fullLyric = lyric,
             albumArt = cover,
-            lyricPresentation = LyricPresentation(
-                currentLine = LyricPresentation.DisplayLine(
-                    text = lyric,
-                    startTime = 1_000,
-                    endTime = 4_500,
-                    syllables = listOf(SyllableInfo(1_000, 1_500, "逐字"), SyllableInfo(1_500, 2_500, "歌词完成"))
-                )
-            )
         )
         try {
             onMain {
@@ -116,7 +118,10 @@ class FloatingLyricsWindowTest {
                     putString(FloatingLyricsVisibility.RECOVERY, FloatingLyricsRecovery.NEXT_TRACK.value)
                 }
                 FloatingLyricsVisibility.updatePlayback(FloatingLyricsPlayback.PAUSED, track)
-                renderer.updateTrack(track)
+                renderer.updatePlayback(FloatingLyricsVisibility.session.value)
+                renderer.onParsedLyricsChanged(parsed)
+                repo.updateProgress(1_000, 5_000)
+                renderer.onPlaybackPositionChanged()
                 renderer.start()
                 renderer.render(state)
             }
@@ -305,6 +310,7 @@ class FloatingLyricsWindowTest {
         } finally {
             onMain {
                 renderer.stop()
+                repo.liveProgress.value = previousProgress
                 FloatingLyricsVisibility.showNow(prefs)
                 FloatingLyricsVisibility.updatePlayback(FloatingLyricsPlayback.INACTIVE)
                 prefs.edit {
@@ -365,6 +371,71 @@ class FloatingLyricsWindowTest {
     }
 
     @Test
+    fun translationAndRomanizationUseTheirOwnHighlightAndHoldDuringSourceGaps() {
+        val line = LyricLine(100, 1_100, "晚风！", listOf(
+            SyllableInfo(100, 500, "晚"), SyllableInfo(700, 1_100, "风"),
+        ), translation = "Wind", roma = "wǎnfēng")
+        val kanaLine = LyricLine(2_000, 3_000, "スターだよ", listOf(
+            SyllableInfo(2_000, 2_500, "スター"), SyllableInfo(2_500, 3_000, "だよ"),
+        ), roma = "sutādayo")
+        val presented = LyricPresentation.DisplayLine(
+            line.text, line.roma, line.translation, line.startTime, line.endTime, line.syllables,
+        )
+        val previous = repo.liveParsedLyrics.value
+        try {
+            repo.liveParsedLyrics.postValue(LyricRepository.ParsedLyricsInfo(listOf(line, kanaLine), hasSyllable = true))
+            waitUntil("Repository did not publish sidecar timing") {
+                repo.liveParsedLyrics.value?.sidecarTimings?.forDisplayLine(presented) != null
+            }
+            val timingIndex = requireNotNull(repo.liveParsedLyrics.value?.sidecarTimings)
+            val sidecars = requireNotNull(timingIndex.forDisplayLine(presented))
+            val romanization = requireNotNull(sidecars.romanization)
+            assertEquals(listOf("wǎn", "fēng"), romanization.ranges.map {
+                romanization.text.substring(it.startOffset, it.endOffset)
+            })
+            val kanaRomanization = requireNotNull(timingIndex.forLine(kanaLine)?.romanization)
+            assertEquals(listOf("sutā", "dayo"), kanaRomanization.ranges.map {
+                kanaRomanization.text.substring(it.startOffset, it.endOffset)
+            })
+            assertEquals(listOf(2_000.0, 2_500.0), kanaRomanization.ranges.map { it.startMs })
+
+            onMain {
+                val view = FloatingLyricsContentView(context)
+                val lower = (view.getChildAt(1) as ViewGroup).getChildAt(1) as TextView
+                val state = UIState(lyricPresentation = LyricPresentation(currentLine = presented))
+                val style = FloatingLyricsStyleStore(context).style
+                fun colors(): List<Int> = (lower.text as Spanned)
+                    .getSpans(0, lower.text.length, ForegroundColorSpan::class.java).map { it.foregroundColor }
+
+                for (mode in listOf(SecondaryTextMode.TRANSLATION, SecondaryTextMode.ROMANIZATION)) {
+                    val config = FloatingLyricsDisplayConfig(listOf(mode), true, FloatingLyricsNeighborAlignment.CENTER, true)
+                    val text = if (mode == SecondaryTextMode.TRANSLATION) line.translation else line.roma
+                    view.render(state, style, config, Color.WHITE, "", sidecars, 500)
+                    val paused = colors()
+                    assertEquals(text, lower.text.toString())
+                    if (mode == SecondaryTextMode.ROMANIZATION) {
+                        assertEquals(lower.currentTextColor, paused.first())
+                        assertTrue(Color.alpha(paused.last()) < Color.alpha(lower.currentTextColor))
+                    }
+                    view.renderWordProgress(null, 699)
+                    assertEquals(paused, colors())
+                    view.renderWordProgress(null, 1_100)
+                    assertEquals(text, lower.text.toString())
+                    assertFalse(lower.text is Spanned)
+                    view.renderWordProgress(null, 500)
+                    assertEquals(paused, colors())
+
+                    view.render(state, style, config.copy(wordHighlight = false), Color.WHITE, "", sidecars, 500)
+                    assertEquals(text, lower.text.toString())
+                    assertFalse(lower.text is Spanned)
+                }
+            }
+        } finally {
+            onMain { repo.liveParsedLyrics.value = previous }
+        }
+    }
+
+    @Test
     fun extraOutlineFollowsTheSystemThemeAndStaysThin() = onMain {
         val light = Configuration(context.resources.configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
@@ -374,18 +445,18 @@ class FloatingLyricsWindowTest {
         }
         val view = OutlineTextView(context.createConfigurationContext(light))
         val outline = view.getChildAt(0) as TextView
-        view.setStyle(Color.BLACK, 20f, Gravity.CENTER, stroke = true)
+        view.setStyle(Color.BLACK, 20f, weight = 400, alignment = Gravity.CENTER, stroke = true, maxLines = 2)
         assertEquals(0, outline.currentTextColor and 0xFFFFFF)
         assertTrue(Color.alpha(outline.currentTextColor) in 1..127)
         assertTrue(outline.paint.strokeWidth in 0f..(context.resources.displayMetrics.density * 0.65f))
 
         view.dispatchConfigurationChanged(dark)
-        view.setStyle(Color.WHITE, 20f, Gravity.CENTER, stroke = true)
+        view.setStyle(Color.WHITE, 20f, weight = 400, alignment = Gravity.CENTER, stroke = true, maxLines = 2)
         assertEquals(0xFFFFFF, outline.currentTextColor and 0xFFFFFF)
         view.dispatchConfigurationChanged(light)
         assertEquals(0, outline.currentTextColor and 0xFFFFFF)
 
-        view.setStyle(Color.WHITE, 20f, Gravity.CENTER, stroke = false)
+        view.setStyle(Color.WHITE, 20f, weight = 400, alignment = Gravity.CENTER, stroke = false, maxLines = 2)
         assertEquals(View.GONE, outline.visibility)
     }
 

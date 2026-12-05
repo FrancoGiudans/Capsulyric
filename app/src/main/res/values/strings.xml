@@ -1104,6 +1104,8 @@ Within the log interface, select the share/export icon. You can specify a timefr
     <string name="online_lyric_debug_reset_order">Restore Default Order</string>
     <string name="online_lyric_debug_fetch">Fetch Lyrics</string>
     <string name="online_lyric_debug_fetch_cached">Prefer Cache When Fetching Lyrics</string>
+    <string name="online_lyric_debug_applying">Applying…</string>
+    <string name="online_lyric_debug_need_main">Select a main lyric first, or wait for a matching result.</string>
     <string name="online_lyric_debug_fetching">Fetching...</string>
     <string name="online_lyric_debug_force_refresh">Ignore Cache and Force Online Refresh</string>
     <string name="online_lyric_debug_fetch_mode_smart">Fetch Mode: Smart Selection</string>

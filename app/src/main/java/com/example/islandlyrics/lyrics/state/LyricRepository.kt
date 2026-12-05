@@ -24,13 +24,22 @@ package com.example.islandlyrics.lyrics.state
 
 import android.graphics.Bitmap
 import android.media.session.MediaSession
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
 import com.example.islandlyrics.core.logging.AppLogger
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
 import com.example.islandlyrics.lyrics.online.parser.OnlineLyricParser
+import com.example.islandlyrics.lyrics.timing.AndroidLyricTextAnalysis
+import com.example.islandlyrics.lyrics.timing.SidecarTimingIndex
 import com.example.islandlyrics.integration.shizuku.ShizukuUserServiceRecycler
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Singleton repository to hold lyric state.
@@ -130,7 +139,8 @@ class LyricRepository private constructor() {
         val timelineCapability: TimelineCapability = TimelineCapability.NONE,
         val receiveTranslation: Boolean = true,
         val receiveRomanization: Boolean = true,
-        val writers: List<String> = emptyList()
+        val writers: List<String> = emptyList(),
+        internal val sidecarTimings: SidecarTimingIndex = SidecarTimingIndex.EMPTY,
     )
     val liveParsedLyrics = MutableLiveData<ParsedLyricsInfo?>()
 
@@ -146,6 +156,35 @@ class LyricRepository private constructor() {
     private val sidecarStore = LyricSidecarStore()
     private val lyricSourceArbiter = LyricSourceArbiter()
     private val trackChangeDetector = TrackChangeDetector()
+    private val sidecarTimingScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var sidecarTimingJob: Job? = null
+
+    init {
+        // Observe the accepted snapshot on the main thread, including updates posted by a source.
+        sidecarTimingScope.launch {
+            liveParsedLyrics.observeForever { parsed ->
+                sidecarTimingJob?.cancel()
+                if (parsed == null || parsed.sidecarTimings !== SidecarTimingIndex.EMPTY) return@observeForever
+                val hasCandidates = parsed.lines.any { line ->
+                    (line.syllables?.size ?: 0) >= 2 &&
+                        ((parsed.receiveTranslation && !line.translation.isNullOrBlank()) ||
+                            (parsed.receiveRomanization && !line.roma.isNullOrBlank()))
+                }
+                if (!hasCandidates) return@observeForever
+
+                sidecarTimingJob = sidecarTimingScope.launch {
+                    val timing = withContext(Dispatchers.Default) {
+                        SidecarTimingIndex.prepare(
+                            parsed.lines, AndroidLyricTextAnalysis(), parsed.receiveTranslation, parsed.receiveRomanization,
+                        ) { ensureActive() }
+                    }
+                    if (liveParsedLyrics.value === parsed && timing !== SidecarTimingIndex.EMPTY) {
+                        liveParsedLyrics.value = parsed.copy(sidecarTimings = timing)
+                    }
+                }
+            }
+        }
+    }
 
     // Update methods
     fun updatePlaybackStatus(playing: Boolean) {
@@ -349,7 +388,11 @@ class LyricRepository private constructor() {
             current = liveParsedLyrics.value,
             candidate = info
         ) ?: return false
-        postOrSet(liveParsedLyrics, acceptedInfo)
+        val previous = liveParsedLyrics.value
+        val timing = previous?.takeIf {
+            it.sidecarTimings !== SidecarTimingIndex.EMPTY && it.copy(sidecarTimings = SidecarTimingIndex.EMPTY) == acceptedInfo
+        }?.sidecarTimings
+        postOrSet(liveParsedLyrics, timing?.let { acceptedInfo.copy(sidecarTimings = it) } ?: acceptedInfo)
         if (acceptedInfo.lines.isNotEmpty()) {
             updateLyricResolveState(LyricResolveState.FOUND)
         }

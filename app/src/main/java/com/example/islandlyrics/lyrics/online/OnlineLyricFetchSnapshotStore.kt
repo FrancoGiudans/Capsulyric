@@ -28,6 +28,14 @@ package com.example.islandlyrics.lyrics.online
  */
 object OnlineLyricFetchSnapshotStore {
 
+    data class Selection(
+        val main: OnlineLyricFetcher.LyricResult,
+        val translation: OnlineLyricFetcher.LyricResult?,
+        val roman: OnlineLyricFetcher.LyricResult?,
+        val translationCleared: Boolean = false,
+        val romanCleared: Boolean = false
+    )
+
     data class Snapshot(
         val packageName: String,
         val queryTitle: String,
@@ -37,15 +45,18 @@ object OnlineLyricFetchSnapshotStore {
         val attempts: List<OnlineLyricFetcher.ProviderAttempt>,
         val usedCleanTitleFallback: Boolean,
         val fromCache: Boolean = false,
-        val songKey: String? = null
+        val songKey: String? = null,
+        val selection: Selection? = null
     )
 
     private var snapshot: Snapshot? = null
+    private var applied: Snapshot? = null
     private var trackIdSnapshot: Snapshot? = null
 
-    fun save(snapshot: Snapshot) {
+    fun save(snapshot: Snapshot, appliedToPlayback: Boolean = false) {
         synchronized(this) {
             this.snapshot = snapshot
+            if (appliedToPlayback && snapshot.bestResult != null) applied = snapshot
             val idAttempts = snapshot.attempts.filter { it.queryVariant == "track_id" }
             if (snapshot.songKey != null && idAttempts.isNotEmpty()) {
                 trackIdSnapshot = snapshot.copy(attempts = idAttempts)
@@ -65,9 +76,17 @@ object OnlineLyricFetchSnapshotStore {
         }
         val retained = trackIdSnapshot?.takeIf { songKey != null && it.songKey == songKey }
         // ID selections belong to the song, even when notification lyrics change the query.
-        retained?.copy(
+        if (retained == null) return@synchronized current
+        val matchingQuery = current ?: retained.copy(
+            queryTitle = queryTitle, queryArtist = queryArtist, bestResult = null, selection = null, fromCache = false
+        )
+        matchingQuery.copy(
             attempts = current?.attempts.orEmpty().filterNot { it.queryVariant == "track_id" } + retained.attempts
-        ) ?: current
+        )
+    }
+
+    fun appliedFor(songKey: String?): Snapshot? = synchronized(this) {
+        applied?.takeIf { songKey != null && it.songKey == songKey }
     }
 
     fun getTrackId(songKey: String?): Snapshot? = synchronized(this) {
@@ -77,6 +96,7 @@ object OnlineLyricFetchSnapshotStore {
     fun clear() {
         synchronized(this) {
             snapshot = null
+            applied = null
             trackIdSnapshot = null
         }
     }

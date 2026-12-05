@@ -189,7 +189,7 @@ internal class CalibratedTextWindow(
         return fromIndex(start)
     }
 
-    fun atFocus(focus: IntRange, centered: Boolean): String {
+    fun atFocus(focus: IntRange, centered: Boolean, preferWholeFocus: Boolean = centered): String {
         if (fits(text)) return text
         if (focus.isEmpty()) return prefix()
         val tail = tailStart()
@@ -207,7 +207,7 @@ internal class CalibratedTextWindow(
             kotlin.math.abs(prefixWidths.getValue(it) - target)
         } ?: 0
         val lastStart = minOf(focusStart, tail)
-        val keepWholeSyllable = centered && lastStart + fromIndex(lastStart).length >= focusEnd
+        val keepWholeSyllable = preferWholeFocus && lastStart + fromIndex(lastStart).length >= focusEnd
         if (keepWholeSyllable) start = minOf(start, lastStart)
         val requiredEnd = if (keepWholeSyllable) focusEnd else nextIndex(focusStart)
         var result = fromIndex(start)

@@ -26,11 +26,13 @@ import android.content.Context
 import com.example.islandlyrics.core.logging.AppLogger
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.runtime.service.LyricService
+import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.lyrics.importer.LyricifyDatabaseImporter
 import com.example.islandlyrics.lyrics.cache.TrackIdentityCacheStore
+import com.example.islandlyrics.lyrics.online.OnlineLyricCommitCoordinator
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetchSnapshotStore
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
@@ -61,20 +63,16 @@ internal fun sameLyricRequestTrack(first: LyricRepository.MediaInfo, second: Lyr
  *
  * Thread-safety: [fetchFor] and [cancel] are safe to call from any thread.
  */
-class OnlineLyricSource(private val context: Context) {
+class OnlineLyricSource internal constructor(private val context: Context, private val fetcher: OnlineLyricFetcher) {
+    constructor(context: Context) : this(context, OnlineLyricFetcher { !OfflineModeManager.isEnabled(context) })
 
-    private val fetcher    = OnlineLyricFetcher(networkAllowed = { !OfflineModeManager.isEnabled(context) })
     private val cacheStore = OnlineLyricCacheStore(context)
+    private val commits get() = OnlineLyricCommitCoordinator.playback
     private val identityCacheStore = TrackIdentityCacheStore(context)
     private val scope      = CoroutineScope(Dispatchers.Main + Job())
     private var importedJob: Job? = null
     private var fetchJob: Job? = null
     private var reapplyJob: Job? = null
-
-    // Track the last request so we can discard stale results
-    private var pendingTitle  = ""
-    private var pendingArtist = ""
-    private var pendingPackageName = ""
 
     @Volatile
     private var lastResolvedMatchedDurationMs: Long? = null
@@ -109,12 +107,43 @@ class OnlineLyricSource(private val context: Context) {
         }
     }
 
+    private fun songKey(media: LyricRepository.MediaInfo) = "${media.packageName}|${media.title}|${media.artist}"
+
+    private fun report(outcome: OnlineLyricCommitCoordinator.Outcome, found: Boolean, callback: ((Boolean) -> Unit)?) {
+        when (outcome) {
+            OnlineLyricCommitCoordinator.Outcome.PUBLISHED -> callback?.invoke(found)
+            OnlineLyricCommitCoordinator.Outcome.ALREADY_APPLIED -> callback?.invoke(true)
+            OnlineLyricCommitCoordinator.Outcome.OBSOLETE -> Unit
+        }
+    }
+
+    private fun publishLyrics(
+        result: OnlineLyricFetcher.LyricResult,
+        rule: ParserRule,
+        metadata: LyricRepository.MediaInfo?,
+        apiPath: String,
+        sourceLabel: String
+    ): Boolean {
+        val processed = OnlineLyricPresentationProcessor.prepare(context, result, rule, metadata)
+        return LyricRepository.getInstance().updateParsedLyrics(
+            lines = processed.lines,
+            hasSyllable = result.hasSyllable,
+            sourceLabel = sourceLabel,
+            apiPath = apiPath,
+            timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE,
+            receiveTranslation = result.hasTranslationContent,
+            receiveRomanization = result.hasRomanContent,
+            writers = processed.writers
+        )
+    }
+
     fun fetchImportedFor(metadata: LyricRepository.MediaInfo, onResolve: (Boolean) -> Unit) {
         importedJob?.cancel()
         importedJob = null
         val rule = ParserRuleHelper.getRuleForPackage(context, metadata.packageName)
             ?: ParserRuleHelper.createDefaultRule(metadata.packageName)
         importedJob = scope.launch {
+            val ticket = commits.ticket()
             try {
                 val lookup = withContext(Dispatchers.IO) {
                     if (!cacheStore.hasImportedLyrics()) null else {
@@ -127,31 +156,30 @@ class OnlineLyricSource(private val context: Context) {
                 }
                 coroutineContext.ensureActive()
                 if (!sameLyricRequestTrack(metadata, LyricRepository.getInstance().liveMetadata.value)) return@launch
-                if (lookup == null) { onResolve(false); return@launch }
-                val (state, candidates, hit) = lookup
-                if (hit == null) { onResolve(false); return@launch }
-                val attempts = (listOf(hit.result) + candidates).distinctBy(LyricifyDatabaseImporter::candidateKey).map { result ->
-                    OnlineLyricFetcher.ProviderAttempt(result.provider, result, 0L, false, queryVariant = "lyricify_import")
+                val outcome = commits.background(ticket) {
+                    if (lookup != null && lookup.third != null) {
+                        val (state, candidates, cached) = lookup
+                        val hit = checkNotNull(cached)
+                        val attempts = (listOf(hit.result) + candidates).distinctBy(LyricifyDatabaseImporter::candidateKey).map { result ->
+                            OnlineLyricFetcher.ProviderAttempt(result.provider, result, 0L, false, queryVariant = "lyricify_import")
+                        }
+                        val applied = publishLyrics(hit.result, rule, metadata, "Online Cache", "${hit.result.api} · Cache")
+                        OnlineLyricFetchSnapshotStore.save(
+                            OnlineLyricFetchSnapshotStore.Snapshot(
+                                metadata.packageName, state.effectiveTitle, state.effectiveArtist, hit.updatedAt, hit.result,
+                                attempts, false, fromCache = true, songKey = songKey(metadata)
+                            ),
+                            appliedToPlayback = applied
+                        )
+                    }
                 }
-                OnlineLyricFetchSnapshotStore.save(OnlineLyricFetchSnapshotStore.Snapshot(
-                    packageName = metadata.packageName, queryTitle = state.effectiveTitle, queryArtist = state.effectiveArtist,
-                    fetchedAt = hit.updatedAt, bestResult = hit.result, attempts = attempts,
-                    usedCleanTitleFallback = false, fromCache = true
-                ))
-                val processed = OnlineLyricPresentationProcessor.prepare(context, hit.result, rule, metadata)
-                LyricRepository.getInstance().updateParsedLyrics(
-                    lines = processed.lines, hasSyllable = hit.result.hasSyllable,
-                    sourceLabel = "${hit.result.api} · Cache", apiPath = "Online Cache",
-                    timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE,
-                    writers = processed.writers
-                )
-                onResolve(true)
+                report(outcome, lookup?.third != null, onResolve)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 AppLogger.getInstance().e(TAG, "Imported lyric lookup failed: ${error.message}")
                 coroutineContext.ensureActive()
-                if (sameLyricRequestTrack(metadata, LyricRepository.getInstance().liveMetadata.value)) onResolve(false)
+                report(commits.background(ticket) {}, false, onResolve)
             }
         }
     }
@@ -193,18 +221,21 @@ class OnlineLyricSource(private val context: Context) {
         val requestedMetadata = LyricRepository.getInstance().liveMetadata.value?.takeIf { it.packageName == packageName }
 
         fetchJob = scope.launch {
+            val ticket = commits.ticket()
             try {
                 val currentSongState = resolveQuery(packageName, title, artist) ?: return@launch
                 if (requestedMetadata != null && !sameLyricRequestTrack(requestedMetadata, LyricRepository.getInstance().liveMetadata.value)) return@launch
                 if (currentSongState.isInstrumental) {
                     AppLogger.getInstance().i(TAG, "[$packageName] Marked instrumental — using no-lyrics state")
-                    LyricRepository.getInstance().updateLyric("", packageName, LyricRepository.API_PATH_INSTRUMENTAL)
-                    LyricRepository.getInstance().updateParsedLyrics(
-                        lines = emptyList(), hasSyllable = false,
-                        timelineCapability = LyricRepository.TimelineCapability.NONE
-                    )
-                    LyricRepository.getInstance().updateCurrentLine(null)
-                    onResolve?.invoke(true)
+                    val outcome = commits.background(ticket) {
+                        LyricRepository.getInstance().updateLyric("", packageName, LyricRepository.API_PATH_INSTRUMENTAL)
+                        LyricRepository.getInstance().updateParsedLyrics(
+                            lines = emptyList(), hasSyllable = false,
+                            timelineCapability = LyricRepository.TimelineCapability.NONE
+                        )
+                        LyricRepository.getInstance().updateCurrentLine(null)
+                    }
+                    report(outcome, true, onResolve)
                     return@launch
                 }
                 val queryTitle = currentSongState.effectiveTitle
@@ -214,9 +245,6 @@ class OnlineLyricSource(private val context: Context) {
                     onResolve?.invoke(false)
                     return@launch
                 }
-                pendingTitle = queryTitle
-                pendingArtist = queryArtist
-                pendingPackageName = packageName
                 // If the player's first metadata frame arrived with duration=0, wait
                 // briefly inside this coroutine so a second frame carrying real
                 // duration/album/mediaId is picked up atomically without race conditions.
@@ -238,40 +266,36 @@ class OnlineLyricSource(private val context: Context) {
                 }
 
                 if (cacheHit != null) {
-                    lastResolvedMatchedDurationMs = cacheHit.result.matchedDurationMs
-                    AppLogger.getInstance().i(
-                        TAG,
-                        "♻️ Online lyric cache hit [${cacheHit.result.api}] custom=${cacheHit.hasCustomMatch}"
-                    )
-                    val processed = OnlineLyricPresentationProcessor.prepare(context, cacheHit.result, rule, metadata)
-                    OnlineLyricFetchSnapshotStore.save(
-                        OnlineLyricFetchSnapshotStore.Snapshot(
-                            packageName = packageName,
-                            queryTitle = queryTitle,
-                            queryArtist = queryArtist,
-                            fetchedAt = cacheHit.updatedAt,
-                            bestResult = cacheHit.result,
-                            attempts = listOf(
-                                OnlineLyricFetcher.ProviderAttempt(
-                                    provider = cacheHit.result.provider,
-                                    result = cacheHit.result,
-                                    durationMs = 0L,
-                                    usedCleanTitleFallback = false
-                                )
-                            ),
-                            usedCleanTitleFallback = false,
-                            fromCache = true
+                    val committed = commits.background(ticket) {
+                        lastResolvedMatchedDurationMs = cacheHit.result.matchedDurationMs
+                        AppLogger.getInstance().i(
+                            TAG,
+                            "♻️ Online lyric cache hit [${cacheHit.result.api}] custom=${cacheHit.hasCustomMatch}"
                         )
-                    )
-                    LyricRepository.getInstance().updateParsedLyrics(
-                        lines = processed.lines,
-                        hasSyllable = cacheHit.result.hasSyllable,
-                        sourceLabel = "${cacheHit.result.api} · Cache",
-                        apiPath = "Online Cache",
-                        timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE,
-                        writers = processed.writers
-                    )
-                    onResolve?.invoke(true)
+                        val applied = publishLyrics(cacheHit.result, rule, metadata, "Online Cache", "${cacheHit.result.api} · Cache")
+                        OnlineLyricFetchSnapshotStore.save(
+                            OnlineLyricFetchSnapshotStore.Snapshot(
+                                packageName = packageName,
+                                queryTitle = queryTitle,
+                                queryArtist = queryArtist,
+                                fetchedAt = cacheHit.updatedAt,
+                                bestResult = cacheHit.result,
+                                attempts = listOf(
+                                    OnlineLyricFetcher.ProviderAttempt(
+                                        provider = cacheHit.result.provider,
+                                        result = cacheHit.result,
+                                        durationMs = 0L,
+                                        usedCleanTitleFallback = false
+                                    )
+                                ),
+                                usedCleanTitleFallback = false,
+                                fromCache = true,
+                                songKey = metadata?.let(::songKey)
+                            ),
+                            appliedToPlayback = applied
+                        )
+                    }
+                    report(committed, true, onResolve)
                     return@launch
                 }
 
@@ -324,23 +348,6 @@ class OnlineLyricSource(private val context: Context) {
                 )
                 val mainResult = outcome.bestResult
 
-                // Staleness check: ensure the song hasn't changed while we were fetching
-                val current = LyricRepository.getInstance().liveMetadata.value
-                val currentQuery = if (current?.packageName == pendingPackageName) {
-                    resolveQuery(current.packageName, current.title, current.artist)
-                } else {
-                    null
-                }
-                if (currentQuery?.isInstrumental == true) {
-                    AppLogger.getInstance().i(TAG, "⚠️ Stale fetch discarded (track is marked instrumental)")
-                    return@launch
-                }
-                if (currentQuery?.effectiveTitle != pendingTitle || currentQuery.effectiveArtist != pendingArtist) {
-                    AppLogger.getInstance().i(TAG,
-                        "⚠️ Stale fetch discarded (song changed). Expected: $pendingTitle")
-                    return@launch
-                }
-
                 // The best main lyric and the best translation/romanization
                 // may come from different providers. Merge sidecars before
                 // snapshotting or caching so the normal playback path keeps
@@ -356,62 +363,43 @@ class OnlineLyricSource(private val context: Context) {
                         targetDurationMs = metadata?.duration ?: 0L
                     )
                 }
-                lastResolvedMatchedDurationMs = result?.matchedDurationMs
-
-                // 进程内抓取快照：保留所有源的 attempts 与最佳结果，供在线歌词重匹配页直接填充
-                OnlineLyricFetchSnapshotStore.save(
-                    OnlineLyricFetchSnapshotStore.Snapshot(
-                        packageName = packageName,
-                        queryTitle = queryTitle,
-                        queryArtist = queryArtist,
-                        fetchedAt = System.currentTimeMillis(),
-                        bestResult = result,
-                        attempts = outcome.attempts,
-                        usedCleanTitleFallback = outcome.usedCleanTitleFallback
-                    )
-                )
-
-                if (result != null &&
-                    result.parsedLines != null &&
-                    result.parsedLines.isNotEmpty())
-                {
-                    // Save raw unfiltered parsed lines to cache so toggling info-line filtering
-                    // or duet alignment later can reprocess losslessly without re-fetching.
-                    val rawLinesWithSidecars = OnlineLyricSidecarMerger.withSidecars(result, rule, filterInfoLines = false)
-                    val cacheResult = result.copy(parsedLines = rawLinesWithSidecars)
-                    val currentMetadata = LyricRepository.getInstance().liveMetadata.value
-                    if (currentMetadata?.packageName == packageName) {
-                        withContext(Dispatchers.IO) {
-                            cacheStore.saveLyricResult(
-                                mediaInfo = currentMetadata,
-                                queryTitle = queryTitle,
-                                queryArtist = queryArtist,
-                                result = cacheResult
-                            )
+                val usable = result?.takeIf { !it.parsedLines.isNullOrEmpty() }
+                val target = metadata?.takeIf { it.packageName == packageName }
+                val committed = commits.background(
+                    ticket,
+                    valid = {
+                        val current = LyricRepository.getInstance().liveMetadata.value
+                        if (current?.packageName != packageName || (target != null && !sameLyricRequestTrack(target, current))) false
+                        else {
+                            val state = resolveQuery(packageName, current.title, current.artist)
+                            state != null && !state.isInstrumental && state.effectiveTitle == queryTitle && state.effectiveArtist == queryArtist
+                        }
+                    },
+                    save = {
+                        if (usable != null && target != null) {
+                            val cacheResult = if (usable.translationReference != null) usable else
+                                usable.copy(parsedLines = OnlineLyricSidecarMerger.withSidecars(usable, rule, filterInfoLines = false))
+                            withContext(Dispatchers.IO) { cacheStore.saveLyricResult(target, queryTitle, queryArtist, cacheResult) }
                         }
                     }
-                    val processed = OnlineLyricPresentationProcessor.prepare(context, result, rule, currentMetadata)
-                    AppLogger.getInstance().i(TAG,
-                        "✅ Online fetch OK [${result.api}] syllable=${result.hasSyllable} filtered=${processed.removedInfoLineCount} writers=${processed.writers.size} fallback=${outcome.usedCleanTitleFallback}")
-                    LyricRepository.getInstance()
-                        .updateParsedLyrics(
-                            lines = processed.lines,
-                            hasSyllable = result.hasSyllable,
-                            sourceLabel = result.api,
-                            apiPath = "Online API",
-                            timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE,
-                            writers = processed.writers
-                        )
-                    onResolve?.invoke(true)
-                } else {
-                    AppLogger.getInstance().i(TAG, "Online fetch: no usable result")
-                    onResolve?.invoke(false)
+                ) {
+                    lastResolvedMatchedDurationMs = usable?.matchedDurationMs
+                    val applied = usable != null && publishLyrics(usable, rule, target, "Online API", usable.api)
+                    OnlineLyricFetchSnapshotStore.save(
+                        OnlineLyricFetchSnapshotStore.Snapshot(
+                            packageName, queryTitle, queryArtist, System.currentTimeMillis(), usable, outcome.attempts,
+                            outcome.usedCleanTitleFallback, songKey = target?.let(::songKey)
+                        ),
+                        appliedToPlayback = applied
+                    )
                 }
+                report(committed, usable != null, onResolve)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 AppLogger.getInstance().d(TAG, "Online fetch cancelled (song changed)")
             } catch (e: Exception) {
                 AppLogger.getInstance().e(TAG, "Online fetch error: ${e.message}")
-                onResolve?.invoke(false)
+                coroutineContext.ensureActive()
+                report(commits.background(ticket) {}, false, onResolve)
             }
         }
     }
@@ -432,17 +420,14 @@ class OnlineLyricSource(private val context: Context) {
 
         reapplyJob?.cancel()
         reapplyJob = scope.launch {
+            val ticket = commits.ticket()
             try {
                 val songState = resolveQuery(metadata.packageName, metadata.title, metadata.artist) ?: return@launch
                 if (songState.isInstrumental) return@launch
                 val queryTitle = songState.effectiveTitle
                 val queryArtist = songState.effectiveArtist
 
-                val snapshotResult = OnlineLyricFetchSnapshotStore.get(
-                    packageName = metadata.packageName,
-                    queryTitle = queryTitle,
-                    queryArtist = queryArtist
-                )?.bestResult
+                val snapshotResult = OnlineLyricFetchSnapshotStore.appliedFor(songKey(metadata))?.bestResult
                 val rawResult = snapshotResult ?: withContext(Dispatchers.IO) {
                     cacheStore.getCachedLyric(metadata, queryTitle, queryArtist)?.result
                 } ?: return@launch
@@ -450,32 +435,36 @@ class OnlineLyricSource(private val context: Context) {
                 coroutineContext.ensureActive()
                 if (!sameLyricRequestTrack(metadata, repo.liveMetadata.value)) return@launch
 
-                val apiPath = currentParsed.apiPath
-                val processed = OnlineLyricPresentationProcessor.prepare(context, rawResult, rule, metadata)
-                val accepted = repo.updateParsedLyrics(
-                    lines = processed.lines,
-                    hasSyllable = rawResult.hasSyllable,
-                    sourceLabel = currentParsed.sourceLabel ?: rawResult.api,
-                    apiPath = apiPath,
-                    timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE,
-                    writers = processed.writers
-                )
-                if (accepted) {
-                    val position = repo.liveProgress.value?.position
-                    if (position != null) {
-                        val activeLine = processed.lines.firstOrNull { position >= it.startTime && position < it.endTime }
-                        repo.updateCurrentLine(activeLine)
-                        if (activeLine != null) {
-                            val appLabel = ParserRuleHelper.getAppNameForPackage(context, metadata.packageName)
-                            repo.updateLyric(
-                                lyric = activeLine.text,
-                                app = appLabel,
-                                apiPath = apiPath,
-                                translation = activeLine.translation,
-                                roma = activeLine.roma,
-                                receiveTranslation = currentParsed.receiveTranslation,
-                                receiveRomanization = currentParsed.receiveRomanization
-                            )
+                commits.background(ticket, reapply = true) {
+                    val apiPath = currentParsed.apiPath
+                    val processed = OnlineLyricPresentationProcessor.prepare(context, rawResult, rule, metadata)
+                    val accepted = repo.updateParsedLyrics(
+                        lines = processed.lines,
+                        hasSyllable = rawResult.hasSyllable,
+                        sourceLabel = currentParsed.sourceLabel ?: rawResult.api,
+                        apiPath = apiPath,
+                        timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE,
+                        receiveTranslation = rawResult.hasTranslationContent,
+                        receiveRomanization = rawResult.hasRomanContent,
+                        writers = processed.writers
+                    )
+                    if (accepted) {
+                        val position = repo.liveProgress.value?.position
+                        if (position != null) {
+                            val activeLine = processed.lines.firstOrNull { position >= it.startTime && position < it.endTime }
+                            repo.updateCurrentLine(activeLine)
+                            if (activeLine != null) {
+                                val appLabel = ParserRuleHelper.getAppNameForPackage(context, metadata.packageName)
+                                repo.updateLyric(
+                                    lyric = activeLine.text,
+                                    app = appLabel,
+                                    apiPath = apiPath,
+                                    translation = activeLine.translation,
+                                    roma = activeLine.roma,
+                                    receiveTranslation = rawResult.hasTranslationContent,
+                                    receiveRomanization = rawResult.hasRomanContent
+                                )
+                            }
                         }
                     }
                 }

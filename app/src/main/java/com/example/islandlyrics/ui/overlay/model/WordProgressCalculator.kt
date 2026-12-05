@@ -23,6 +23,8 @@
 package com.example.islandlyrics.ui.overlay.model
 
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
+import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 
 /**
  * 逐字进度的共享计算器：
@@ -91,5 +93,52 @@ internal object WordProgressCalculator {
             lineProgress = lineProgress,
             syllables = syllableProgresses
         )
+    }
+
+    fun compute(timing: TimedSidecarText, position: Long): LyricPresentation.WordProgress {
+        val syllables = timing.ranges.map { range ->
+            LyricPresentation.WordProgress.SyllableProgress(
+                text = timing.text.substring(range.startOffset, range.endOffset),
+                charStart = range.startOffset,
+                charEnd = range.endOffset,
+                progress = range.fractionAt(position),
+            )
+        }
+        val begun = timing.ranges.indexOfLast { position >= it.startMs } + 1
+        val lineProgress = (syllables.sumOf { it.progress.toDouble() } / syllables.size).toFloat()
+        return LyricPresentation.WordProgress(
+            sungText = timing.text.substring(0, timing.ranges.getOrNull(begun - 1)?.endOffset ?: 0),
+            sungSyllableCount = begun,
+            totalSyllableCount = syllables.size,
+            lineProgress = lineProgress,
+            syllables = syllables,
+        )
+    }
+}
+
+internal fun LineSidecarTimings.forSecondary(mode: SecondaryTextMode, text: String): TimedSidecarText? =
+    when (mode) {
+        SecondaryTextMode.TRANSLATION -> translation
+        SecondaryTextMode.ROMANIZATION -> romanization
+        SecondaryTextMode.NEXT_LYRIC -> null
+    }?.takeIf { it.text == text }
+
+/** Keep the timing chosen when a line becomes visible, including the decision to use its fallback. */
+internal class VisibleSidecarTiming<Key : Any, Timing : Any> {
+    private var key: Key? = null
+    var timing: Timing? = null
+        private set
+
+    fun select(key: Key?, resolve: (Key) -> Timing?): Timing? {
+        if (this.key != key) {
+            this.key = key
+            timing = key?.let(resolve)
+        }
+        return timing
+    }
+
+    fun reset() {
+        key = null
+        timing = null
     }
 }

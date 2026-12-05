@@ -97,6 +97,7 @@ import com.example.islandlyrics.feature.licenses.OpenSourceLicensesActivity
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixPopupHostAvailable
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.effects.MiuixAuroraBackground
 import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
@@ -150,7 +151,12 @@ fun MiuixAboutScreen(
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
-    val backdrop = rememberLayerBackdrop()
+    val auroraBackdrop = rememberLayerBackdrop()
+    val surfaceColor = MiuixTheme.colorScheme.surface
+    val pageBackdrop = rememberLayerBackdrop {
+        drawRect(surfaceColor)
+        drawContent()
+    }
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val scrollProgress by remember {
         derivedStateOf {
@@ -180,8 +186,9 @@ fun MiuixAboutScreen(
     val blurEnabled = cardBlurEnabled && isRenderEffectSupported()
 
     CompositionLocalProvider(
-        LocalMiuixBlurBackdrop provides backdrop,
-        LocalMiuixBlurEnabled provides blurEnabled
+        LocalMiuixBlurBackdrop provides pageBackdrop,
+        LocalMiuixBlurEnabled provides blurEnabled,
+        LocalMiuixPopupHostAvailable provides true,
     ) {
         Scaffold(
             topBar = {
@@ -211,7 +218,8 @@ fun MiuixAboutScreen(
                 listState = listState,
                 scrollBehavior = scrollBehavior,
                 scrollProgress = scrollProgress,
-                backdrop = backdrop,
+                auroraBackdrop = auroraBackdrop,
+                pageBackdrop = pageBackdrop,
                 blurEnabled = blurEnabled,
                 updateVersionText = updateVersionText,
                 updateCodenameText = updateCodenameText,
@@ -235,7 +243,8 @@ private fun MiuixAboutContent(
     listState: LazyListState,
     scrollBehavior: ScrollBehavior,
     scrollProgress: Float,
-    backdrop: LayerBackdrop,
+    auroraBackdrop: LayerBackdrop,
+    pageBackdrop: LayerBackdrop,
     blurEnabled: Boolean,
     updateVersionText: String,
     updateCodenameText: String,
@@ -334,7 +343,11 @@ private fun MiuixAboutContent(
             }
     }
 
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (blurEnabled) Modifier.layerBackdrop(pageBackdrop) else Modifier)
+    ) {
         val layoutInfo = LocalAppWindowLayout.current
         val useTwoPane = layoutInfo.isLandscape && maxWidth >= 600.dp
         val singlePaneHorizontalExtra = if (
@@ -363,7 +376,7 @@ private fun MiuixAboutContent(
             item(key = "about") {
                 SmallTitle(text = stringResource(R.string.about_title))
                 FrostedAboutCard(
-                    backdrop = backdrop,
+                    backdrop = auroraBackdrop,
                     blurEnabled = blurEnabled,
                     blurColors = cardBlurColors
                 ) {
@@ -378,7 +391,7 @@ private fun MiuixAboutContent(
                 item(key = "update") {
                     SmallTitle(text = stringResource(R.string.update_check_title))
                     FrostedAboutCard(
-                        backdrop = backdrop,
+                        backdrop = auroraBackdrop,
                         blurEnabled = blurEnabled,
                         blurColors = cardBlurColors
                     ) {
@@ -410,7 +423,7 @@ private fun MiuixAboutContent(
             item(key = "licenses") {
                 SmallTitle(text = stringResource(R.string.open_source_licenses_header))
                 FrostedAboutCard(
-                    backdrop = backdrop,
+                    backdrop = auroraBackdrop,
                     blurEnabled = blurEnabled,
                     blurColors = cardBlurColors
                 ) {
@@ -445,7 +458,7 @@ private fun MiuixAboutContent(
                 effectBackground = true,
                 isDark = isDark,
                 modifier = Modifier.fillMaxSize(),
-                backgroundModifier = Modifier.layerBackdrop(backdrop),
+                backgroundModifier = Modifier.layerBackdrop(auroraBackdrop),
                 alpha = { 1f },
             ) {
                 AdaptiveTwoPane(
@@ -467,7 +480,7 @@ private fun MiuixAboutContent(
                             contentAlignment = Alignment.Center,
                         ) {
                             HeaderContent(
-                                backdrop = backdrop,
+                                backdrop = auroraBackdrop,
                                 blurEnabled = blurEnabled,
                                 logoBlendColors = logoBlendColors,
                                 versionInfoText = versionInfoText,
@@ -504,11 +517,11 @@ private fun MiuixAboutContent(
                 effectBackground = true,
                 isDark = isDark,
                 modifier = Modifier.fillMaxSize(),
-                backgroundModifier = Modifier.layerBackdrop(backdrop),
+                backgroundModifier = Modifier.layerBackdrop(auroraBackdrop),
                 alpha = { 1f - scrollProgress },
             ) {
                 HeaderContent(
-                    backdrop = backdrop,
+                    backdrop = auroraBackdrop,
                     blurEnabled = blurEnabled,
                     logoBlendColors = logoBlendColors,
                     versionInfoText = versionInfoText,

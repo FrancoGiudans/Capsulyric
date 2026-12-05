@@ -1985,42 +1985,42 @@ fun MiuixCustomSettingsScreen(
                     )
                 }
             }
-        }
 
-        if (showRightCalibration) {
-            RightCalibrationSheet(miuix = true, onDismiss = { showRightCalibration = false })
-        }
-        if (showHomeLyricPreviewDialog) {
-            MiuixHomeLyricSecondaryTextModeBottomSheet(
-                selectedModes = homeLyricPreviewDisplayModes,
-                onDismiss = { showHomeLyricPreviewDialog = false },
-                onCommit = { modes ->
-                    homeLyricPreviewDisplayModes = modes
-                    viewModel.dispatch(
-                        CustomSettingsAction.SetHomeLyricPreviewDisplayModes(modes)
-                    )
-                }
-            )
-        }
-        if (showSecondaryTextModeDialog) {
-            MiuixSecondaryTextModeBottomSheet(
-                selectedModes = secondaryTextModes,
-                onDismiss = { showSecondaryTextModeDialog = false },
-                onCommit = { modes ->
-                    secondaryTextModes = modes
-                    viewModel.dispatch(CustomSettingsAction.SetSuperIslandSecondaryTextModes(modes))
-                }
-            )
-        }
-        if (showTemplate18TextModeDialog) {
-            MiuixTemplate18TextModeBottomSheet(
-                selectedModes = superIslandTemplate18TextModes,
-                onDismiss = { showTemplate18TextModeDialog = false },
-                onCommit = { modes ->
-                    superIslandTemplate18TextModes = modes
-                    viewModel.dispatch(CustomSettingsAction.SetSuperIslandTemplate18TextModes(modes))
-                }
-            )
+            if (showRightCalibration) {
+                RightCalibrationSheet(miuix = true, onDismiss = { showRightCalibration = false })
+            }
+            if (showHomeLyricPreviewDialog) {
+                MiuixHomeLyricSecondaryTextModeBottomSheet(
+                    selectedModes = homeLyricPreviewDisplayModes,
+                    onDismiss = { showHomeLyricPreviewDialog = false },
+                    onCommit = { modes ->
+                        homeLyricPreviewDisplayModes = modes
+                        viewModel.dispatch(
+                            CustomSettingsAction.SetHomeLyricPreviewDisplayModes(modes)
+                        )
+                    }
+                )
+            }
+            if (showSecondaryTextModeDialog) {
+                MiuixSecondaryTextModeBottomSheet(
+                    selectedModes = secondaryTextModes,
+                    onDismiss = { showSecondaryTextModeDialog = false },
+                    onCommit = { modes ->
+                        secondaryTextModes = modes
+                        viewModel.dispatch(CustomSettingsAction.SetSuperIslandSecondaryTextModes(modes))
+                    }
+                )
+            }
+            if (showTemplate18TextModeDialog) {
+                MiuixTemplate18TextModeBottomSheet(
+                    selectedModes = superIslandTemplate18TextModes,
+                    onDismiss = { showTemplate18TextModeDialog = false },
+                    onCommit = { modes ->
+                        superIslandTemplate18TextModes = modes
+                        viewModel.dispatch(CustomSettingsAction.SetSuperIslandTemplate18TextModes(modes))
+                    }
+                )
+            }
         }
     }
 }

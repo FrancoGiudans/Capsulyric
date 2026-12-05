@@ -1111,6 +1111,8 @@
     <string name="online_lyric_debug_reset_order">重設排序</string>
     <string name="online_lyric_debug_fetch">獲取歌詞</string>
     <string name="online_lyric_debug_fetch_cached">讀取快取</string>
+    <string name="online_lyric_debug_applying">正在套用…</string>
+    <string name="online_lyric_debug_need_main">請先選用主歌詞，或等候相符的主歌詞傳回。</string>
     <string name="online_lyric_debug_fetching">正在獲取...</string>
     <string name="online_lyric_debug_force_refresh">強制重新整理</string>
     <string name="online_lyric_debug_fetch_mode_smart">智慧模式</string>

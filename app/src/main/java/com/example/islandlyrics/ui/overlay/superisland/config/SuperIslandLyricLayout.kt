@@ -22,8 +22,7 @@
 
 package com.example.islandlyrics.ui.overlay.superisland.config
 
-import java.text.BreakIterator
-import java.util.Locale
+import com.example.islandlyrics.ui.overlay.display.LyricTextWindowCalculator
 import com.example.islandlyrics.ui.overlay.superisland.calibration.RightTextWidthPolicy
 import com.example.islandlyrics.ui.overlay.superisland.calibration.Glyphs
 
@@ -66,10 +65,10 @@ internal object SuperIslandLyricLayout {
     }
 
     fun takeByWeight(text: String, maxWeight: Int): String {
-        return extractTextByWeight(text.trim(), 0, maxWeight)
+        return LyricTextWindowCalculator.extractByWeight(text.trim(), 0, maxWeight)
     }
 
-    fun calculateWeight(text: String): Int = text.sumOf { charWeight(it) }
+    fun calculateWeight(text: String): Int = LyricTextWindowCalculator.weight(text)
 
     private fun splitBalancedByWeight(
         text: String,
@@ -83,7 +82,7 @@ internal object SuperIslandLyricLayout {
         if (normalized.isEmpty()) return Split("", "")
 
         val chars = normalized.toList()
-        val boundaries = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(normalized) }
+        val boundaries = Glyphs.boundaries(normalized).toHashSet()
         val fullFit = findBestSplit(
             chars = chars,
             boundaries = boundaries,
@@ -115,14 +114,10 @@ internal object SuperIslandLyricLayout {
                         (leftVisualNumerator + leftVisualDenominator)
                 )
             )
-            val left = if (rightPolicy == null) extractTextByWeight(normalized, 0, leftTarget) else {
-                val end = Glyphs.boundaries(normalized).lastOrNull {
-                    calculateWeight(normalized.substring(0, it)) <= leftTarget
-                } ?: 0
-                normalized.substring(0, end)
-            }
-            val remainder = normalized.drop(left.length).let { if (rightPolicy == null) it.trimStart() else it }
-            val right = rightPolicy?.prefix(remainder) ?: extractTextByWeight(remainder, 0, rightMaxWeight)
+            val end = boundaries.filter { calculateWeight(normalized.substring(0, it)) <= leftTarget }.maxOrNull() ?: 0
+            val left = normalized.substring(0, end).let { if (rightPolicy == null) it.trim() else it }
+            val remainder = normalized.substring(end)
+            val right = rightPolicy?.prefix(remainder) ?: takeByWeight(remainder, rightMaxWeight)
             return balanceWithRightPadding(left, right, leftVisualNumerator, leftVisualDenominator, rightPolicy)
         }
 
@@ -141,7 +136,7 @@ internal object SuperIslandLyricLayout {
 
     private fun findBestSplit(
         chars: List<Char>,
-        boundaries: BreakIterator,
+        boundaries: Set<Int>,
         endIndices: IntRange,
         leftMaxWeight: Int,
         rightMaxWeight: Int,
@@ -150,14 +145,10 @@ internal object SuperIslandLyricLayout {
         leftVisualDenominator: Int
     ): Candidate? {
         var best: Candidate? = null
-        val safeBoundaries = if (rightPolicy != null) Glyphs.boundaries(chars.joinToString("")).toHashSet() else null
-
         for (endIndex in endIndices) {
-            if (!boundaries.isBoundary(endIndex)) continue
-            if (safeBoundaries != null && endIndex !in safeBoundaries) continue
+            if (endIndex !in boundaries) continue
             for (splitIndex in 0..endIndex) {
-                if (!boundaries.isBoundary(splitIndex)) continue
-                if (safeBoundaries != null && splitIndex !in safeBoundaries) continue
+                if (splitIndex !in boundaries) continue
                 // Keep original separating spaces on the right instead of
                 // trimming them off the end of the left column.
                 if (rightPolicy != null && splitIndex > 0 && chars[splitIndex - 1].isWhitespace()) continue
@@ -221,42 +212,4 @@ internal object SuperIslandLyricLayout {
         return (leftVisualWeight - rightWeight).coerceIn(0, MAX_RIGHT_PADDING_SPACES)
     }
 
-    private fun charWeight(c: Char): Int {
-        if (c.isWhitespace()) return 0
-        return when (Character.UnicodeBlock.of(c)) {
-            Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS,
-            Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A,
-            Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_B,
-            Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS,
-            Character.UnicodeBlock.HIRAGANA,
-            Character.UnicodeBlock.KATAKANA,
-            Character.UnicodeBlock.HANGUL_SYLLABLES -> 2
-            null -> 1
-            else -> 1
-        }
-    }
-
-    private fun extractTextByWeight(text: String, startWeight: Int, maxWeight: Int): String {
-        var currentWeight = 0
-        var startIndex = 0
-        var endIndex = 0
-        for (i in text.indices) {
-            if (currentWeight >= startWeight) {
-                startIndex = i
-                break
-            }
-            currentWeight += charWeight(text[i])
-        }
-        while (startIndex < text.length && text[startIndex].isWhitespace()) {
-            startIndex++
-        }
-        currentWeight = 0
-        for (i in startIndex until text.length) {
-            currentWeight += charWeight(text[i])
-            if (currentWeight > maxWeight) break
-            endIndex = i + 1
-        }
-        if (endIndex <= startIndex) return ""
-        return text.substring(startIndex, endIndex).trim()
-    }
 }

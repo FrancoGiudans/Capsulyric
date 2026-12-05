@@ -1,6 +1,9 @@
 package com.example.islandlyrics.ui.overlay.superisland.calibration
 
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
+import com.example.islandlyrics.lyrics.timing.TimedTextRange
+import com.example.islandlyrics.lyrics.timing.TimingSlice
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -10,16 +13,30 @@ class CalibratedLyricWindowResolverTest {
 
     private fun resolve(resolver: CalibratedLyricWindowResolver, now: Long, text: String = this.text,
         line: OnlineLyricFetcher.LyricLine? = null, position: Long = 0L, disabled: Boolean = false,
-        syllables: Boolean = false, left: Int? = null, centered: Boolean = true) = resolver.resolve(
+        syllables: Boolean = false, left: Int? = null, centered: Boolean = true,
+        sidecarTiming: TimedSidecarText? = null,
+        shared: OnlineLyricFetcher.SharedTranslation? = null) = resolver.resolve(
         text = text, policy = policy, leftLimit = left, disabled = disabled, line = line,
         syllablesEnabled = syllables, centered = centered, position = position, now = now,
-        shiftDelay = 100L, initialPause = 400L, finalPause = 300L
+        shiftDelay = 100L, initialPause = 400L, finalPause = 300L, sidecarTiming = sidecarTiming, sharedTranslation = shared,
     )
 
     @Test fun disabledScrollingKeepsPrefixAndDoesNotAnimate() {
         val r = resolve(CalibratedLyricWindowResolver(), 0, disabled = true)
         assertEquals("一二三", r.text)
         assertTrue(r.done)
+    }
+
+    @Test fun calibratedFallbackUsesSharedBoundsEvenWhenTheOriginalLineChanges() {
+        val shared = OnlineLyricFetcher.SharedTranslation(text, listOf(1_000L, 3_300L), 5_000)
+        val first = OnlineLyricFetcher.LyricLine(1_000, 3_000, "原文第一行")
+        val second = OnlineLyricFetcher.LyricLine(3_300, 5_000, "原文第二行")
+        val resolver = CalibratedLyricWindowResolver()
+        val position = 3_300L
+        val withoutPrimary = resolve(resolver, position, position = position, shared = shared).text
+        assertEquals(withoutPrimary, resolve(resolver, position, line = first, position = position, shared = shared).text)
+        assertEquals(withoutPrimary, resolve(resolver, position, line = second, position = position, shared = shared).text)
+        assertNotEquals(withoutPrimary, resolve(resolver, position, line = second, position = position).text)
     }
 
     @Test fun adaptiveScrollKeepsInitialPauseReachesTailAndResetsForNextLine() {
@@ -88,5 +105,55 @@ class CalibratedLyricWindowResolverTest {
         ))
         val result = resolve(CalibratedLyricWindowResolver(), 850, line = line, position = 850, syllables = true)
         assertEquals("八九十", result.text)
+    }
+
+    @Test fun calibratedSidecarWindowKeepsMovingForwardAfterAnOversizedRangeWithCenteringOff() {
+        val text = "一二三四五六七八九十甲乙"
+        val timing = TimedSidecarText(text, listOf(
+            TimedTextRange(0, 7, listOf(TimingSlice(0.0, 700.0))),
+            TimedTextRange(7, 8, listOf(TimingSlice(700.0, 800.0))),
+            TimedTextRange(8, 12, listOf(TimingSlice(800.0, 1_200.0))),
+        ), IntArray(text.length + 1) { it })
+        val resolver = CalibratedLyricWindowResolver()
+        fun window(position: Long) = resolve(resolver, position, text, position = position,
+            centered = false, sidecarTiming = timing).text
+
+        val before = window(699)
+        val after = window(700)
+        assertTrue("七" in before && "八" in after)
+        assertTrue(text.indexOf(after) >= text.indexOf(before))
+    }
+
+    @Test fun usesTheSelectedTargetsTimingWithBothCalibratedColumnLayouts() {
+        val timing = TimedSidecarText(text, listOf(
+            TimedTextRange(0, 4, listOf(TimingSlice(100.0, 450.0))),
+            TimedTextRange(4, 7, listOf(TimingSlice(700.0, 1_400.0))),
+            TimedTextRange(7, 10, listOf(TimingSlice(1_400.0, 2_000.0))),
+        ), IntArray(text.length + 1) { it })
+        val original = OnlineLyricFetcher.LyricLine(100, 2_000, "原文")
+        val resolver = CalibratedLyricWindowResolver()
+        fun window(position: Long, left: Int? = null, disabled: Boolean = false) = resolve(
+            resolver, position, line = original, position = position, left = left, disabled = disabled, sidecarTiming = timing,
+        ).text
+
+        assertEquals(window(450), window(699))
+        assertEquals("五六七", window(700))
+        assertEquals("八九十", window(1_400))
+        assertEquals("六七八九十", window(1_400, left = 4))
+        assertEquals("一二三", window(1_400, disabled = true))
+    }
+
+    @Test fun calibrationPreservesTheWholeSidecarWordWithCenteringOff() {
+        val timing = TimedSidecarText(text, listOf(
+            TimedTextRange(0, 4, listOf(TimingSlice(100.0, 450.0))),
+            TimedTextRange(4, 7, listOf(TimingSlice(700.0, 1_400.0))),
+            TimedTextRange(7, 10, listOf(TimingSlice(1_400.0, 2_000.0))),
+        ), IntArray(text.length + 1) { it })
+        val resolver = CalibratedLyricWindowResolver()
+
+        for (left in listOf(null, 4)) {
+            val window = resolve(resolver, 700, position = 700, left = left, centered = false, sidecarTiming = timing).text
+            assertTrue(window, "五六七" in window)
+        }
     }
 }
