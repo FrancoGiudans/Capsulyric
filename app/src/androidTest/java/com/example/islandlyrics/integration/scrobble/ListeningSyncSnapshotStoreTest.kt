@@ -10,6 +10,7 @@ import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -49,8 +50,12 @@ class ListeningSyncSnapshotStoreTest {
         totals = ListeningSnapshotValue(ListeningTotals(1, 2, "2026-12-05"), 101),
         allTime = ListeningSnapshotValue(3, 102),
         charts = mapOf(
-            ListeningChartRange.WEEK to ListeningSnapshotValue(listOf(ListeningRank(track, 2)), 103),
-            ListeningChartRange.ALL_TIME to ListeningSnapshotValue(listOf(ListeningRank(track, 3)), 104),
+            ListeningChartKey(ListeningChartRange.WEEK) to ListeningSnapshotValue(listOf(ListeningRank(track.title, 2, track.artist)), 103),
+            ListeningChartKey(ListeningChartRange.ALL_TIME) to ListeningSnapshotValue(listOf(ListeningRank(track.title, 3, track.artist)), 104),
+            ListeningChartKey(ListeningChartRange.MONTH, ListeningChartDimension.ARTIST, 100) to
+                ListeningSnapshotValue(listOf(ListeningRank(track.artist, 2)), 105),
+            ListeningChartKey(ListeningChartRange.ALL_TIME, ListeningChartDimension.ALBUM, 50) to
+                ListeningSnapshotValue(listOf(ListeningRank("An album", 3, track.artist)), 106),
         ),
     )
 
@@ -73,6 +78,26 @@ class ListeningSyncSnapshotStoreTest {
     }
 
     @Test
+    fun existingSongOnlyChartSnapshotStillLoads() {
+        val user = "legacy"
+        val name = MessageDigest.getInstance("SHA-256").digest(user.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val file = File(directory, "listening_sync/listenbrainz/$name.json")
+        check(file.parentFile?.mkdirs() == true)
+        file.writeText("""{"version":1,"total":{"count":81,"updated_at":100},"charts":{"WEEK":{
+            "updated_at":101,"items":[{"count":12,"track":{"title":"Legacy song","artist":"Legacy artist","mbid":"id"}}]}}}
+        """.trimIndent())
+
+        val cached = store.read(user)
+        assertEquals(81L, cached.allTime?.value)
+        assertEquals(ListeningSnapshotValue(listOf(ListeningRank("Legacy song", 12, "Legacy artist", "id")), 101),
+            cached.chart(ListeningChartKey(ListeningChartRange.WEEK)))
+        assertEquals(null, cached.chart(ListeningChartKey(ListeningChartRange.WEEK, ListeningChartDimension.ARTIST)))
+        store.write(user, cached)
+        assertEquals(cached, store.read(user))
+    }
+
+    @Test
     fun unavailableAllTimeChartKeepsTheOldCompleteSnapshot() = runBlocking {
         credentials.saveVerified("test-token", "first", null)
         val account = requireNotNull(credentials.getAccount())
@@ -80,7 +105,8 @@ class ListeningSyncSnapshotStoreTest {
         val client = OkHttpClient.Builder().addInterceptor { chain -> response(chain.request(), 204, "") }.build()
         val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
 
-        repository.load(account, overview = false, range = ListeningChartRange.ALL_TIME, force = true, refreshAllowed = true)
+        val key = ListeningChartKey(ListeningChartRange.ALL_TIME, ListeningChartDimension.ALBUM, 50)
+        repository.load(account, overview = false, chart = key, force = true, refreshAllowed = true)
 
         assertEquals(ListeningReadIssue.NOT_READY, repository.dashboard.value.issue)
         assertEquals(snapshot, store.read("first"))
@@ -91,13 +117,14 @@ class ListeningSyncSnapshotStoreTest {
         credentials.saveVerified("test-token", "first", null)
         val account = requireNotNull(credentials.getAccount())
         val listenedAt = System.currentTimeMillis() / 1_000 - 1
+        val historyReads = AtomicInteger()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val body = when (request.url.pathSegments.last()) {
                 "listens" -> """
                     {"payload":{"count":1,"listens":[{"listened_at":$listenedAt,
-                    "track_metadata":{"track_name":"Saved song","artist_name":"An artist"}}]}}
-                """.trimIndent()
+                    "track_metadata":{"track_name":"Saved song","artist_name":"An artist","release_name":"An album"}}]}}
+                """.trimIndent().also { historyReads.incrementAndGet() }
                 "listen-count" -> """{"payload":{"count":1}}"""
                 "playing-now" -> """
                     {"payload":{"count":1,"listens":[
@@ -109,12 +136,20 @@ class ListeningSyncSnapshotStoreTest {
         }.build()
         val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
 
-        repository.load(account, overview = true, range = null, force = true, refreshAllowed = true)
+        repository.load(account, overview = true, chart = null, force = true, refreshAllowed = true)
 
         assertEquals("Live song", repository.dashboard.value.playingNow?.value?.title)
         assertEquals("Saved song", store.read("first").recent?.value?.single()?.track?.title)
         assertEquals(1L, store.read("first").totals?.value?.week)
         assertEquals(1L, store.read("first").allTime?.value)
+
+        val week = ListeningChartKey(ListeningChartRange.WEEK, ListeningChartDimension.ARTIST, 100)
+        val month = ListeningChartKey(ListeningChartRange.MONTH, ListeningChartDimension.ALBUM, 50)
+        repository.load(account, overview = false, chart = week, force = false, refreshAllowed = true)
+        repository.load(account, overview = false, chart = month, force = false, refreshAllowed = true)
+        assertEquals(1, historyReads.get())
+        assertEquals(listOf(ListeningRank("An artist", 1)), store.read("first").chart(week)?.value)
+        assertEquals(listOf(ListeningRank("An album", 1, "An artist")), store.read("first").chart(month)?.value)
     }
 
     @Test
@@ -124,7 +159,8 @@ class ListeningSyncSnapshotStoreTest {
             val body = if (request.url.pathSegments.last() == "listens") {
                 """{"payload":{"count":3,"listens":[
                     {"listened_at":99,"track_metadata":{"track_name":" ","artist_name":"Artist"}},
-                    {"listened_at":98,"track_metadata":{"track_name":"Valid","artist_name":"Artist"}},
+                    {"listened_at":98,"track_metadata":{"track_name":"Valid","artist_name":"Artist",
+                    "mbid_mapping":{"release_group_mbid":"group","artists":[{"artist_credit_name":"Artist","artist_mbid":"id"}]}}},
                     {"listened_at":97,"track_metadata":{"track_name":"Song","artist_name":""}}
                 ]}}""".trimIndent()
             } else {
@@ -138,12 +174,50 @@ class ListeningSyncSnapshotStoreTest {
         }.build()
         val api = ListenBrainzApiClient(client) { true }
         val page = api.listens("test-token", "first", 100, 100).getOrThrow()
-        val ranks = api.topRecordings("test-token", "first", 20).getOrThrow()
+        val ranks = api.topChart("test-token", "first", ListeningChartKey(ListeningChartRange.ALL_TIME)).getOrThrow()
 
         assertEquals("Valid", page.records.single().track.title)
+        assertEquals(listOf(ListeningArtist("Artist", "id")), page.records.single().track.artistCredits)
+        assertEquals("group", page.records.single().track.releaseGroupMbid)
         assertEquals(3, page.rawCount)
         assertEquals(97L, page.oldestAt)
-        assertEquals(listOf("Valid"), ranks?.map { it.track.title })
+        assertEquals(listOf("Valid"), ranks?.map(ListeningRank::name))
+    }
+
+    @Test
+    fun allTimeSelectsTheOfficialEndpointsAndRequestedLimits() = runBlocking {
+        credentials.saveVerified("test-token", "first", null)
+        val account = requireNotNull(credentials.getAccount())
+        val requests = mutableListOf<Pair<String, String?>>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val endpoint = request.url.pathSegments.last()
+            check(request.url.encodedPath.startsWith("/1/stats/user/first/"))
+            check(request.url.queryParameter("range") == "all_time")
+            requests += endpoint to request.url.queryParameter("count")
+            val results = when (endpoint) {
+                "artists" -> """"artists":[{"artist_name":"Artist","listen_count":32}]"""
+                "release-groups" -> """"release_groups":[{"release_group_name":"Album","artist_name":"Artist","listen_count":16}]"""
+                "recordings" -> """"recordings":[{"track_name":"Song","artist_name":"Artist","listen_count":8}]"""
+                else -> error("Unexpected endpoint")
+            }
+            response(request, 200, """{"payload":{"range":"all_time","count":1,$results}}""")
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        val artist = ListeningChartKey(ListeningChartRange.ALL_TIME, ListeningChartDimension.ARTIST, 50)
+        val album = ListeningChartKey(ListeningChartRange.ALL_TIME, ListeningChartDimension.ALBUM, 100)
+        val song = ListeningChartKey(ListeningChartRange.ALL_TIME)
+        for (query in listOf(artist, artist.copy(limit = 20), album, song)) {
+            repository.load(account, overview = false, chart = query, force = false, refreshAllowed = true)
+        }
+
+        assertEquals(listOf("artists" to "50", "release-groups" to "100", "recordings" to "20"), requests)
+        val saved = store.read("first")
+        assertEquals(listOf(ListeningRank("Artist", 32)), saved.chart(artist)?.value)
+        assertEquals(listOf(ListeningRank("Album", 16, "Artist")), saved.chart(album)?.value)
+        assertEquals(listOf(ListeningRank("Song", 8, "Artist")), saved.chart(song)?.value)
+        repository.invalidate(account)
+        assertTrue(store.read("first").charts.isEmpty())
     }
 
     @Test
@@ -167,7 +241,7 @@ class ListeningSyncSnapshotStoreTest {
             response(request, 200, """{"payload":{"count":${page.size},"listens":[$listens]}}""")
         }.build()
         val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
-        repository.load(account, overview = true, range = null, force = false, refreshAllowed = false)
+        repository.load(account, overview = true, chart = null, force = false, refreshAllowed = false)
         repository.loadOlder(account)
 
         assertEquals(source.take(198), repository.dashboard.value.history)
@@ -198,7 +272,7 @@ class ListeningSyncSnapshotStoreTest {
 
         try {
             repeat(2) {
-                repository.load(account, overview = false, range = ListeningChartRange.ALL_TIME,
+                repository.load(account, overview = false, chart = ListeningChartKey(ListeningChartRange.ALL_TIME),
                     force = true, refreshAllowed = true)
             }
             assertEquals(1, requests.get())
@@ -246,7 +320,7 @@ class ListeningSyncSnapshotStoreTest {
         }.build()
         val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
         val old = launch {
-            repository.load(account, overview = true, range = null, force = true, refreshAllowed = true)
+            repository.load(account, overview = true, chart = null, force = true, refreshAllowed = true)
         }
         try {
             withTimeout(8_000) { started.await() }
@@ -281,7 +355,7 @@ class ListeningSyncSnapshotStoreTest {
                 {"track_name":"Older","artist_name":"Artist"}}],"count":1}}""".trimIndent())
         }.build()
         val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
-        repository.load(account, overview = true, range = null, force = false, refreshAllowed = false)
+        repository.load(account, overview = true, chart = null, force = false, refreshAllowed = false)
         val load = launch { repository.loadOlder(account) }
         try {
             withTimeout(8_000) { started.await() }

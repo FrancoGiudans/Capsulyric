@@ -37,6 +37,8 @@ import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.scrobble.ListeningChartDimension
+import com.example.islandlyrics.integration.scrobble.ListeningChartKey
 import com.example.islandlyrics.integration.scrobble.ListeningChartRange
 import com.example.islandlyrics.integration.scrobble.ListeningDashboard
 import com.example.islandlyrics.integration.scrobble.ListeningDestination
@@ -124,7 +126,7 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
     }
     LaunchedEffect(state) { state.loadAccount() }
     LaunchedEffect(
-        state.platform, state.listenBrainzAccount, state.visibleTab, state.chartRange,
+        state.platform, state.listenBrainzAccount, state.visibleTab, state.chartLoadKey,
         state.historyOffline, state.refreshRequest, state.initializing,
     ) {
         state.loadHistory()
@@ -173,6 +175,15 @@ internal class ListeningSyncSettingsState(
             listOf(ListeningSyncTab.OVERVIEW, ListeningSyncTab.RULES)
 
     var chartRange by mutableStateOf(ListeningChartRange.WEEK)
+    var chartDimension by mutableStateOf(ListeningChartDimension.SONG)
+    var chartLimit by mutableIntStateOf(20)
+    val selectedChart: ListeningChartKey get() = ListeningChartKey(chartRange, chartDimension, chartLimit)
+    val chartLoadKey: ListeningChartKey?
+        get() = when {
+            visibleTab != ListeningSyncTab.CHARTS -> null
+            chartRange == ListeningChartRange.ALL_TIME -> selectedChart
+            else -> ListeningChartKey(chartRange)
+        }
     var collapseRepeats by mutableStateOf(true)
         private set
     var expandedGroups by mutableStateOf<Set<Pair<Long, String>>>(emptySet())
@@ -307,7 +318,7 @@ internal class ListeningSyncSettingsState(
         repository.load(
             account = account,
             overview = visibleTab == ListeningSyncTab.OVERVIEW,
-            range = chartRange.takeIf { visibleTab == ListeningSyncTab.CHARTS },
+            chart = chartLoadKey,
             force = force,
             refreshAllowed = !historyOffline && clearedAccount != userName,
         )
@@ -618,11 +629,25 @@ internal class ListeningSyncSettingsState(
     }
 }
 
+internal val listeningChartRangeOptions = listOf(
+    ListeningChartRange.ALL_TIME, ListeningChartRange.WEEK, ListeningChartRange.MONTH,
+)
+
 internal val ListeningChartRange.label: Int
     @StringRes get() = when (this) {
         ListeningChartRange.WEEK -> R.string.listening_sync_week
         ListeningChartRange.MONTH -> R.string.listening_sync_month
         ListeningChartRange.ALL_TIME -> R.string.listening_sync_all_time
+    }
+
+internal val ListeningChartRange.compactLabel: Int
+    @StringRes get() = if (this == ListeningChartRange.ALL_TIME) R.string.listening_sync_all_time_short else label
+
+internal val ListeningChartDimension.label: Int
+    @StringRes get() = when (this) {
+        ListeningChartDimension.ARTIST -> R.string.listening_sync_chart_artists
+        ListeningChartDimension.ALBUM -> R.string.listening_sync_chart_albums
+        ListeningChartDimension.SONG -> R.string.listening_sync_chart_songs
     }
 
 internal val ListeningReadIssue.label: Int

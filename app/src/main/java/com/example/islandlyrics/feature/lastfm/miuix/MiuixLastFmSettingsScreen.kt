@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
@@ -77,8 +79,10 @@ import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
 import com.example.islandlyrics.feature.lastfm.ListeningSyncPlatform
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.ListeningSyncTab
+import com.example.islandlyrics.feature.lastfm.compactLabel
 import com.example.islandlyrics.feature.lastfm.currentTrack
 import com.example.islandlyrics.feature.lastfm.label
+import com.example.islandlyrics.feature.lastfm.listeningChartRangeOptions
 import com.example.islandlyrics.feature.lastfm.listeningCount
 import com.example.islandlyrics.feature.lastfm.listeningHistoryPageLabel
 import com.example.islandlyrics.feature.lastfm.relativeListeningTime
@@ -89,7 +93,8 @@ import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsStat
 import com.example.islandlyrics.feature.lastfm.todayIsCurrent
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
-import com.example.islandlyrics.integration.scrobble.ListeningChartRange
+import com.example.islandlyrics.integration.scrobble.LISTENING_CHART_SIZES
+import com.example.islandlyrics.integration.scrobble.ListeningChartDimension
 import com.example.islandlyrics.integration.scrobble.ListeningDashboard
 import com.example.islandlyrics.integration.scrobble.ListeningRank
 import com.example.islandlyrics.integration.scrobble.ListeningSnapshot
@@ -216,8 +221,7 @@ fun MiuixLastFmSettingsScreen(
                         } }
                         val snapshot = dashboard.snapshot
                         val current = if (page == 1) dashboard.currentTrack(now, sync.historyOffline) else null
-                        val totals = snapshot.charts[ListeningChartRange.ALL_TIME]?.value.orEmpty()
-                            .associate { it.track.identity to it.count }
+                        val totals = snapshot.allTimeSongCounts()
                         if (current != null) item {
                             MiuixTrackRow(sync, current, null, now, totals[current.identity], divider = rows.isNotEmpty())
                         }
@@ -232,10 +236,10 @@ fun MiuixLastFmSettingsScreen(
                         }
                         item { MiuixHistoryPager(sync, dashboard, pages, page) }
                     } else if (sync.connected) {
-                        val chart = dashboard.snapshot.charts[sync.chartRange]
+                        val chart = dashboard.snapshot.chart(sync.selectedChart)
                         item { MiuixChartHeader(sync, dashboard, chart?.updatedAt, now) }
                         dashboard.issue?.let { issue -> item { MiuixMessage(stringResource(issue.label)) } }
-                        val ranks = chart?.value.orEmpty()
+                        val ranks = chart?.value.orEmpty().take(sync.chartLimit)
                         val max = ranks.maxOfOrNull(ListeningRank::count) ?: 1L
                         items(ranks.size) { index ->
                             MiuixRankRow(ranks[index], index, max,
@@ -391,19 +395,54 @@ private fun MiuixHistoryHeader(sync: ListeningSyncSettingsState, dashboard: List
 
 @Composable
 private fun MiuixChartHeader(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard, updatedAt: Long?, now: Long) {
-    MiuixSegments(
-        labels = ListeningChartRange.entries.map { stringResource(it.label) },
-        selected = sync.chartRange.ordinal,
-        onSelect = { sync.chartRange = ListeningChartRange.entries[it] },
-    )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
+        MiuixChartFilter(
+            labels = listeningChartRangeOptions.map { stringResource(it.label) },
+            selected = listeningChartRangeOptions.indexOf(sync.chartRange),
+            onSelect = { sync.chartRange = listeningChartRangeOptions[it] },
+            selectedLabel = stringResource(sync.chartRange.compactLabel),
+        )
+        MiuixChartFilter(
+            labels = ListeningChartDimension.entries.map { stringResource(it.label) },
+            selected = sync.chartDimension.ordinal,
+            onSelect = { sync.chartDimension = ListeningChartDimension.entries[it] },
+        )
+        MiuixChartFilter(
+            labels = LISTENING_CHART_SIZES.map { stringResource(R.string.listening_sync_chart_top, it) },
+            selected = LISTENING_CHART_SIZES.indexOf(sync.chartLimit),
+            onSelect = { sync.chartLimit = LISTENING_CHART_SIZES[it] },
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (updatedAt != null) {
-                Text(stringResource(R.string.listening_sync_updated, relativeListeningTime(now, updatedAt)),
-                    style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                val relative = relativeListeningTime(now, updatedAt)
+                val description = stringResource(R.string.listening_sync_updated, relative)
+                Text(relative, Modifier.clearAndSetSemantics { contentDescription = description },
+                    style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         MiuixRefresh(sync, dashboard)
+    }
+}
+
+@Composable
+private fun MiuixChartFilter(
+    labels: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    selectedLabel: String = labels[selected],
+) {
+    BlurOverlayIconDropdownMenu(
+        entry = DropdownEntry(items = labels.mapIndexed { index, label ->
+            DropdownItem(text = label, selected = index == selected, onClick = { onSelect(index) })
+        }),
+        minHeight = 44.dp,
+    ) {
+        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(selectedLabel, style = MiuixTheme.textStyles.footnote1, maxLines = 1)
+            DropdownArrowEndAction(actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions)
+        }
     }
 }
 
@@ -545,15 +584,25 @@ private fun MiuixTrackRow(
 @Composable
 private fun MiuixRankRow(rank: ListeningRank, index: Int, max: Long, modifier: Modifier, divider: Boolean) {
     val colors = MiuixTheme.colorScheme
+    val styles = MiuixTheme.textStyles
+    val numberStyle = styles.footnote1.copy(fontFeatureSettings = "tnum")
     Column(modifier.fillMaxWidth().background(colors.surfaceContainer)) {
         BasicComponent(
-            startAction = { Text(listeningCount((index + 1).toLong()), color = colors.primary) },
-            endActions = { Text(stringResource(R.string.listening_sync_play_count, listeningCount(rank.count))) },
+            startAction = {
+                Text(listeningCount((index + 1).toLong()), Modifier.width(28.dp), color = colors.primary,
+                    style = numberStyle, textAlign = TextAlign.Center, maxLines = 1)
+            },
+            endActions = {
+                Text(stringResource(R.string.listening_sync_play_count, listeningCount(rank.count)),
+                    color = colors.onSurfaceVariantSummary, style = numberStyle, maxLines = 1)
+            },
             insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
         ) {
-            Text(rank.track.title, style = MiuixTheme.textStyles.body1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(rank.track.artist, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(rank.name, style = styles.body1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            rank.artist?.let { artist ->
+                Text(artist, style = styles.footnote1, color = colors.onSurfaceVariantSummary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         LinearProgressIndicator(
             progress = (rank.count.toDouble() / max).toFloat(),

@@ -26,11 +26,14 @@ internal data class ListeningTrack(
     val album: String? = null,
     val recordingMbid: String? = null,
     val coverUrl: String? = null,
+    val artistCredits: List<ListeningArtist> = emptyList(),
+    val releaseGroupMbid: String? = null,
 ) {
     val identity: String
-        get() = recordingMbid ?: artist.trim().lowercase(Locale.ROOT) + '\u0000' +
-            title.trim().lowercase(Locale.ROOT)
+        get() = recordingIdentity(title, artist, recordingMbid)
 }
+
+internal data class ListeningArtist(val name: String, val mbid: String? = null)
 
 internal data class ListeningRecord(
     val track: ListeningTrack,
@@ -48,7 +51,14 @@ internal data class ListeningPage(
     val oldestAt: Long?,
 )
 
-internal data class ListeningRank(val track: ListeningTrack, val count: Long)
+internal data class ListeningRank(
+    val name: String,
+    val count: Long,
+    val artist: String? = null,
+    val recordingMbid: String? = null,
+) {
+    val recordingKey: String? get() = artist?.let { recordingIdentity(name, it, recordingMbid) }
+}
 internal data class ListeningTotals(val today: Long, val week: Long, val localDate: String)
 internal data class ListeningSnapshotValue<T>(val value: T, val updatedAt: Long)
 
@@ -56,12 +66,31 @@ internal enum class ListeningChartRange(val days: Int) {
     WEEK(7), MONTH(30), ALL_TIME(0),
 }
 
+internal enum class ListeningChartDimension { ARTIST, ALBUM, SONG }
+
+internal data class ListeningChartKey(
+    val range: ListeningChartRange,
+    val dimension: ListeningChartDimension = ListeningChartDimension.SONG,
+    val limit: Int = 20,
+)
+
 internal data class ListeningSnapshot(
     val recent: ListeningSnapshotValue<List<ListeningRecord>>? = null,
     val totals: ListeningSnapshotValue<ListeningTotals>? = null,
     val allTime: ListeningSnapshotValue<Long>? = null,
-    val charts: Map<ListeningChartRange, ListeningSnapshotValue<List<ListeningRank>>> = emptyMap(),
-)
+    val charts: Map<ListeningChartKey, ListeningSnapshotValue<List<ListeningRank>>> = emptyMap(),
+) {
+    fun chart(query: ListeningChartKey, coveredOnly: Boolean = false): ListeningSnapshotValue<List<ListeningRank>>? {
+        val matches = charts.entries.filter { it.key.range == query.range && it.key.dimension == query.dimension }
+        val covered = matches.filter { it.key.limit >= query.limit }
+            .maxWithOrNull(compareBy({ it.value.updatedAt }, { it.key.limit }))
+        return covered?.value ?: if (coveredOnly) null else matches.maxByOrNull { it.key.limit }?.value
+    }
+
+    fun allTimeSongCounts(): Map<String, Long> = chart(
+        ListeningChartKey(ListeningChartRange.ALL_TIME, limit = LISTENING_CHART_MAX),
+    )?.value.orEmpty().mapNotNull { rank -> rank.recordingKey?.let { it to rank.count } }.toMap()
+}
 
 internal data class ListeningRecordGroup(val records: List<ListeningRecord>)
 
@@ -96,6 +125,7 @@ internal data class ListeningDashboard(
     val issue: ListeningReadIssue? = null,
     val recentExhausted: Boolean = false,
     val older: ListeningOlderHistory = ListeningOlderHistory(),
+    val incompleteMonth: ListeningWindowRanks? = null,
 ) {
     val history: List<ListeningRecord>
         get() = snapshot.recent?.value.orEmpty() + older.records
@@ -129,7 +159,7 @@ internal class ListeningSyncReadRepository(
     suspend fun load(
         account: ListenBrainzSecureStore.Account,
         overview: Boolean,
-        range: ListeningChartRange?,
+        chart: ListeningChartKey?,
         force: Boolean,
         refreshAllowed: Boolean,
     ) = withContext(Dispatchers.IO) {
@@ -141,7 +171,7 @@ internal class ListeningSyncReadRepository(
             inFlight = job
             val cached = mutableDashboard.value.takeIf { it.account == account }
                 ?: ListeningDashboard(account, store.read(userName))
-            cached.copy(refreshing = false, older = cached.older.copy(loading = false))
+            cached.copy(refreshing = false, issue = null, older = cached.older.copy(loading = false))
                 .also { mutableDashboard.value = it }
         }
         val now = System.currentTimeMillis() / 1_000
@@ -152,7 +182,15 @@ internal class ListeningSyncReadRepository(
             !snapshot.totals.isFresh(now, OVERVIEW_TTL) ||
             snapshot.totals?.value?.localDate != today.toString())
         val countDue = overview && (force || !snapshot.allTime.isFresh(now, OVERVIEW_TTL))
-        val chartToRefresh = range?.takeIf { force || !snapshot.charts[it].isFresh(now, CHART_TTL) }
+        val chartToRefresh = chart?.takeIf { requested ->
+            force || if (requested.range == ListeningChartRange.ALL_TIME) {
+                !snapshot.chart(requested, coveredOnly = true).isFresh(now, CHART_TTL)
+            } else {
+                ListeningChartDimension.entries.any { dimension ->
+                    !snapshot.charts[ListeningChartKey(requested.range, dimension, LISTENING_CHART_MAX)].isFresh(now, CHART_TTL)
+                }
+            }
+        }
         val playingDue = overview && (overviewDue || !initial.playingNow.isFresh(now, NOW_PLAYING_TTL))
 
         suspend fun publish(
@@ -196,11 +234,11 @@ internal class ListeningSyncReadRepository(
                 publish(current.copy(
                     recent = ListeningSnapshotValue(next.recent, updatedAt),
                     totals = ListeningSnapshotValue(next.totals, updatedAt),
-                    charts = current.charts + (ListeningChartRange.WEEK to ListeningSnapshotValue(next.week, updatedAt)),
+                    charts = current.charts + next.window.charts(),
                 )) {
                     val older = if (next.historyExhausted) ListeningOlderHistory()
                         else retainOlderHistory(snapshot.recent?.value.orEmpty(), next.recent, it.older)
-                    it.copy(recentExhausted = next.historyExhausted, older = older)
+                    it.copy(recentExhausted = next.historyExhausted, older = older, incompleteMonth = next.window.incompleteMonth)
                 }
             }
             if (countDue) refreshPart {
@@ -210,17 +248,23 @@ internal class ListeningSyncReadRepository(
                 ))
             }
             if (chartToRefresh != null) refreshPart {
-                val ranks = if (chartToRefresh == ListeningChartRange.ALL_TIME) {
-                    api.topRecordings(account.token, userName, LISTENING_CHART_LIMIT).getOrThrow()
+                val current = mutableDashboard.value.snapshot
+                if (chartToRefresh.range == ListeningChartRange.ALL_TIME) {
+                    val ranks = api.topChart(account.token, userName, chartToRefresh).getOrThrow()
+                    if (ranks == null) {
+                        issue = ListeningReadIssue.NOT_READY
+                    } else {
+                        val value = ListeningSnapshotValue(ranks, System.currentTimeMillis() / 1_000)
+                        publish(current.copy(charts = current.charts + (chartToRefresh to value)))
+                    }
                 } else {
-                    readListeningChart(now, chartToRefresh.days, fetch)
-                }
-                if (ranks == null) {
-                    issue = ListeningReadIssue.NOT_READY
-                } else {
-                    val current = mutableDashboard.value.snapshot
-                    val chart = ListeningSnapshotValue(ranks, System.currentTimeMillis() / 1_000)
-                    publish(current.copy(charts = current.charts + (chartToRefresh to chart)))
+                    val prefix = initial.incompleteMonth?.takeIf {
+                        !force && chartToRefresh.range == ListeningChartRange.MONTH && now - it.asOf in 0 until CHART_TTL
+                    }
+                    val result = readListeningChart(now, chartToRefresh.range, prefix, fetch)
+                    publish(current.copy(charts = current.charts + result.charts())) {
+                        it.copy(incompleteMonth = result.incompleteMonth)
+                    }
                 }
             }
             if (playingDue) refreshPart {
@@ -328,14 +372,15 @@ internal class ListeningSyncReadRepository(
 }
 
 internal const val LISTENING_RECENT_LIMIT = 100
-internal const val LISTENING_CHART_LIMIT = 20
+internal const val LISTENING_CHART_MAX = 100
+internal val LISTENING_CHART_SIZES = listOf(20, 50, LISTENING_CHART_MAX)
 private const val SECONDS_PER_DAY = 86_400L
 private const val MAX_PAGE_SIZE = 1_000
 
 internal data class ListeningOverview(
     val recent: List<ListeningRecord>,
     val totals: ListeningTotals,
-    val week: List<ListeningRank>,
+    val window: ListeningWindowRanks,
     val historyExhausted: Boolean,
 )
 
@@ -346,61 +391,60 @@ internal suspend fun readListeningOverview(
     previousRecent: List<ListeningRecord>,
     fetch: suspend (Long, Int) -> ListeningPage,
 ): ListeningOverview {
-    val weekStart = now - ListeningChartRange.WEEK.days * SECONDS_PER_DAY
+    val window = ListeningWindowRanks(now)
+    val weekStart = window.start(ListeningChartRange.WEEK)
     val previousKeys = previousRecent.mapTo(HashSet(), ListeningRecord::key)
     val recent = mutableListOf<ListeningRecord>()
-    val rankings = ListeningRankings()
     var overlaps = false
     var hasOlderRecords = false
     var todayCount = 0L
     var weekCount = 0L
-    val reachedEnd = scanListeningPages(now + 1, fetch) { page ->
-        for (record in page) {
+    val before = scanListeningPages(now + 1, fetch) { page ->
+        for (record in page.records) {
             if (recent.size < LISTENING_RECENT_LIMIT) recent.add(record) else hasOlderRecords = true
             if (!overlaps && record.key in previousKeys) overlaps = true
-            if (record.listenedAt >= weekStart) {
-                weekCount++
-                rankings.add(record.track)
-            }
+            window.add(record)
+            if (record.listenedAt >= weekStart) weekCount++
             if (record.listenedAt >= todayStart) todayCount++
         }
-        page.last().listenedAt >= weekStart || (recent.size < LISTENING_RECENT_LIMIT && !overlaps)
+        (page.nextBefore ?: 0) > weekStart || (recent.size < LISTENING_RECENT_LIMIT && !overlaps)
     }
+    val reachedEnd = before == null
     if (!reachedEnd && overlaps && recent.size < LISTENING_RECENT_LIMIT) {
         val oldest = recent.last().listenedAt
         recent.addAll(previousRecent.filter { it.listenedAt < oldest }.take(LISTENING_RECENT_LIMIT - recent.size))
     }
-    return ListeningOverview(recent, ListeningTotals(todayCount, weekCount, localDate), rankings.top(),
+    return ListeningOverview(recent, ListeningTotals(todayCount, weekCount, localDate), window.withCursor(before),
         historyExhausted = reachedEnd && !hasOlderRecords)
 }
 
 internal suspend fun readListeningChart(
     now: Long,
-    days: Int,
+    range: ListeningChartRange,
+    prefix: ListeningWindowRanks? = null,
     fetch: suspend (Long, Int) -> ListeningPage,
-): List<ListeningRank> {
-    val start = now - days * SECONDS_PER_DAY
-    val rankings = ListeningRankings()
-    scanListeningPages(now + 1, fetch) { page ->
-        page.takeWhile { it.listenedAt >= start }.forEach { rankings.add(it.track) }
-        page.last().listenedAt >= start
+): ListeningWindowRanks {
+    val window = prefix?.copyForRefresh() ?: ListeningWindowRanks(now)
+    val start = window.start(range)
+    val before = scanListeningPages(requireNotNull(window.before), fetch) { page ->
+        page.records.forEach(window::add)
+        (page.nextBefore ?: 0) > start
     }
-    return rankings.top()
+    return window.withCursor(before)
 }
 
-internal suspend fun scanListeningPages(
+private suspend fun scanListeningPages(
     before: Long,
     fetch: suspend (Long, Int) -> ListeningPage,
-    consume: (List<ListeningRecord>) -> Boolean,
-): Boolean {
+    consume: (ListeningHistoryPage) -> Boolean,
+): Long? {
     val pageSize = 500
     var cursor = before
     var count = pageSize
     while (true) {
         val page = fetch(cursor, count).completeListeningPage(cursor, count)
         val next = page.nextBefore
-        if (page.records.isNotEmpty() && !consume(page.records)) return next == null
-        if (next == null) return true
+        if (!consume(page) || next == null) return next
         if (next == cursor) {
             if (count == MAX_PAGE_SIZE) throw IOException("ListenBrainz pagination did not advance")
             count = MAX_PAGE_SIZE
@@ -448,19 +492,76 @@ private fun retainOlderHistory(
     return older.copy(records = records, issue = null)
 }
 
-private class ListeningRankings {
-    private val counts = mutableMapOf<String, ListeningRank>()
+internal class ListeningWindowRanks private constructor(
+    val asOf: Long,
+    val before: Long?,
+    private val week: ListeningRankings,
+    private val month: ListeningRankings,
+) {
+    constructor(asOf: Long) : this(asOf, asOf + 1, ListeningRankings(), ListeningRankings())
 
-    fun add(track: ListeningTrack) {
-        val identity = track.identity
-        val previous = counts[identity]
-        counts[identity] = ListeningRank(previous?.track ?: track, (previous?.count ?: 0) + 1)
+    private val weekStart = start(ListeningChartRange.WEEK)
+    private val monthStart = start(ListeningChartRange.MONTH)
+    val incompleteMonth: ListeningWindowRanks? get() = takeUnless { covers(monthStart) }
+
+    fun start(range: ListeningChartRange): Long = asOf - range.days * SECONDS_PER_DAY
+
+    fun add(record: ListeningRecord) {
+        if (record.listenedAt >= weekStart) week.add(record.track)
+        if (record.listenedAt >= monthStart) month.add(record.track)
     }
 
-    fun top(): List<ListeningRank> = counts.values
-        .sortedWith(compareByDescending<ListeningRank> { it.count }.thenBy { it.track.identity })
-        .take(LISTENING_CHART_LIMIT)
+    fun withCursor(before: Long?) = ListeningWindowRanks(asOf, before, week, month)
+
+    fun copyForRefresh() = ListeningWindowRanks(asOf, before, week.copy(), month.copy())
+
+    fun charts(): Map<ListeningChartKey, ListeningSnapshotValue<List<ListeningRank>>> = buildMap {
+        if (covers(weekStart)) putAll(week.charts(ListeningChartRange.WEEK, asOf))
+        if (covers(monthStart)) putAll(month.charts(ListeningChartRange.MONTH, asOf))
+    }
+
+    private fun covers(start: Long): Boolean = before == null || before <= start
 }
+
+private class ListeningRankings(
+    private val counts: Map<ListeningChartDimension, MutableMap<String, ListeningRank>> =
+        ListeningChartDimension.entries.associateWith { mutableMapOf() },
+) {
+    fun add(track: ListeningTrack) {
+        if (track.artistCredits.isEmpty()) {
+            add(ListeningChartDimension.ARTIST, track.artist.normalized(), ListeningRank(track.artist, 1))
+        } else {
+            for (artist in track.artistCredits.distinctBy { (it.mbid ?: it.name).normalized() }) {
+                add(ListeningChartDimension.ARTIST, (artist.mbid ?: artist.name).normalized(), ListeningRank(artist.name, 1))
+            }
+        }
+        track.album?.trim()?.takeIf { it.isNotEmpty() }?.let { album ->
+            val key = track.releaseGroupMbid?.normalized() ?: "${track.artist.normalized()}\u0000${album.normalized()}"
+            add(ListeningChartDimension.ALBUM, key, ListeningRank(album, 1, track.artist))
+        }
+        add(ListeningChartDimension.SONG, track.identity, ListeningRank(track.title, 1, track.artist, track.recordingMbid))
+    }
+
+    private fun add(dimension: ListeningChartDimension, key: String, rank: ListeningRank) {
+        val chart = counts.getValue(dimension)
+        val previous = chart[key]
+        chart[key] = previous?.copy(count = previous.count + 1) ?: rank
+    }
+
+    fun copy() = ListeningRankings(counts.mapValues { it.value.toMutableMap() })
+
+    fun charts(range: ListeningChartRange, updatedAt: Long): Map<ListeningChartKey, ListeningSnapshotValue<List<ListeningRank>>> =
+        counts.entries.associate { (dimension, chart) ->
+            val ranks = chart.entries.sortedWith(compareByDescending<Map.Entry<String, ListeningRank>> { it.value.count }.thenBy { it.key })
+                .take(LISTENING_CHART_MAX).map { it.value }
+            ListeningChartKey(range, dimension, LISTENING_CHART_MAX) to ListeningSnapshotValue(ranks, updatedAt)
+        }
+}
+
+private fun recordingIdentity(title: String, artist: String, mbid: String?): String =
+    mbid ?: artist.normalized() + '\u0000' + title.normalized()
+
+private fun String.normalized(): String = trim().lowercase(Locale.ROOT)
 
 private fun ListeningSnapshotValue<*>?.isFresh(now: Long, seconds: Long): Boolean =
     this != null && now - updatedAt in 0 until seconds

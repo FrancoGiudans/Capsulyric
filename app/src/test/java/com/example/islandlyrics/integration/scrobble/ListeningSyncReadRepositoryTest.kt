@@ -17,7 +17,7 @@ class ListeningSyncReadRepositoryTest {
 
         assertEquals(101L, result.totals.today)
         assertEquals(601L, result.totals.week)
-        assertEquals(601L, result.week.single().count)
+        assertEquals(601L, result.window.ranks(ListeningChartRange.WEEK).single().count)
         assertEquals(LISTENING_RECENT_LIMIT, result.recent.size)
         assertEquals(now - 99, result.recent.last().listenedAt)
         assertFalse(result.historyExhausted)
@@ -31,11 +31,11 @@ class ListeningSyncReadRepositoryTest {
             listOf(record(sameSecond), record(sameSecond, "Different track"), record(boundary),
                 record(boundary - 1, "Different track"), record(now - 30 * 86_400L, "Different track"))
 
-        val week = readListeningChart(now, 7, pages(plays))
-        val month = readListeningChart(now, 30, pages(plays))
+        val week = readListeningChart(now, ListeningChartRange.WEEK, fetch = pages(plays))
+        val month = readListeningChart(now, ListeningChartRange.MONTH, fetch = pages(plays))
 
-        assertEquals(listOf(501L, 1L), week.map(ListeningRank::count))
-        assertEquals(listOf(501L, 3L), month.map(ListeningRank::count))
+        assertEquals(listOf(501L, 1L), week.ranks(ListeningChartRange.WEEK).map(ListeningRank::count))
+        assertEquals(listOf(501L, 3L), month.ranks(ListeningChartRange.MONTH).map(ListeningRank::count))
     }
 
     @Test
@@ -61,7 +61,7 @@ class ListeningSyncReadRepositoryTest {
     @Test
     fun pagingFailsWhenTheCursorCannotCoverAllEntriesAtItsBoundary() = runBlocking {
         val sameSecond = (1..1_001).map { record(now, "Track " + it) }
-        val result = runCatching { readListeningChart(now, 7, pages(sameSecond)) }
+        val result = runCatching { readListeningChart(now, ListeningChartRange.WEEK, fetch = pages(sameSecond)) }
 
         assertTrue(result.exceptionOrNull() is IOException)
     }
@@ -71,7 +71,7 @@ class ListeningSyncReadRepositoryTest {
         val plays = (0L..500L).map { record(now - it) }
         var calls = 0
         val result = runCatching {
-            readListeningChart(now, 7) { before, count ->
+            readListeningChart(now, ListeningChartRange.WEEK) { before, count ->
                 calls++
                 if (calls == 1) pages(plays)(before, count) else page(listOf(record(before + 1)))
             }
@@ -88,13 +88,13 @@ class ListeningSyncReadRepositoryTest {
         val older = record(boundary - 1)
         val calls = mutableListOf<Long>()
 
-        val chart = readListeningChart(now, 7) { before, _ ->
+        val chart = readListeningChart(now, ListeningChartRange.WEEK) { before, _ ->
             calls += before
             if (calls.size == 1) ListeningPage(listOf(valid), 500, now, boundary) else page(listOf(older))
         }
 
         assertEquals(listOf(now + 1, boundary + 1), calls)
-        assertEquals(2L, chart.single().count)
+        assertEquals(2L, chart.ranks(ListeningChartRange.WEEK).single().count)
     }
 
     @Test
@@ -110,6 +110,78 @@ class ListeningSyncReadRepositoryTest {
         assertEquals(plays.drop(99), second.records)
         assertEquals(null, second.nextBefore)
     }
+
+    @Test
+    fun oneWindowRanksArtistCreditsAlbumGroupsAndSongs() = runBlocking {
+        val collaboration = ListeningTrack("First", "Artist A & Artist B", "Edition One", "song",
+            artistCredits = listOf(ListeningArtist("Artist A", "a"), ListeningArtist("Artist B", "b")),
+            releaseGroupMbid = "group")
+        val repeat = collaboration.copy(album = "Edition Two", artistCredits = listOf(ListeningArtist("ARTIST A", "A")))
+        val other = ListeningTrack("Other", "Other Artist", "Edition One")
+        val noAlbum = ListeningTrack("Single", "Other Artist")
+        val records = listOf(collaboration, repeat, other, noAlbum).mapIndexed { index, track ->
+            ListeningRecord(track, now - index)
+        }
+
+        val window = readListeningChart(now, ListeningChartRange.WEEK, fetch = pages(records))
+        val artist = window.ranks(ListeningChartRange.WEEK, ListeningChartDimension.ARTIST).associate { it.name to it.count }
+        val albums = window.ranks(ListeningChartRange.WEEK, ListeningChartDimension.ALBUM)
+
+        assertEquals(mapOf("Artist A" to 2L, "Artist B" to 1L, "Other Artist" to 2L), artist)
+        assertEquals(listOf(2L, 1L), albums.map(ListeningRank::count))
+        assertEquals(listOf("Artist A & Artist B", "Other Artist"), albums.map(ListeningRank::artist))
+        assertEquals(listOf(2L, 1L, 1L), window.ranks(ListeningChartRange.WEEK).map(ListeningRank::count))
+        assertEquals(albums, window.ranks(ListeningChartRange.MONTH, ListeningChartDimension.ALBUM))
+    }
+
+    @Test
+    fun monthContinuesAnExistingWindowWithoutRefetchingItsFirstPage() = runBlocking {
+        val week = (0L..49L).map { record(now - it) }
+        val older = (0L..749L).map { record(now - 8 * 86_400L - it) }
+        val monthBoundary = record(now - 30 * 86_400L)
+        val beforeMonth = record(monthBoundary.listenedAt - 1)
+        val requests = mutableListOf<Long>()
+        val fetch: suspend (Long, Int) -> ListeningPage = { before, count ->
+            requests += before
+            pages(week + older + monthBoundary + beforeMonth)(before, count)
+        }
+        val initial = readListeningChart(now, ListeningChartRange.WEEK, fetch = fetch)
+        val previousCursor = requireNotNull(initial.before)
+        assertEquals(listOf(now + 1), requests)
+        assertTrue(initial.charts().keys.none { it.range == ListeningChartRange.MONTH })
+
+        val extended = readListeningChart(now + 10, ListeningChartRange.MONTH, initial, fetch)
+
+        assertEquals(listOf(now + 1, previousCursor), requests)
+        assertEquals(50L, extended.ranks(ListeningChartRange.WEEK).single().count)
+        assertEquals(801L, extended.ranks(ListeningChartRange.MONTH).single().count)
+        assertTrue(initial.charts().keys.none { it.range == ListeningChartRange.MONTH })
+    }
+
+    @Test
+    fun cachedChartCapsAreIsolatedAndReuseLargerResults() = runBlocking {
+        val window = readListeningChart(now, ListeningChartRange.WEEK, fetch = pages((1..110).map {
+            record(now - it, "Song $it")
+        }))
+        val large = ListeningChartKey(ListeningChartRange.ALL_TIME, ListeningChartDimension.ARTIST, 100)
+        val small = large.copy(limit = 20)
+        val lastLarge = ListeningSnapshotValue(listOf(ListeningRank("Large", 100)), now - 1)
+        val lastSmall = ListeningSnapshotValue(listOf(ListeningRank("Small", 50)), now)
+        val snapshot = ListeningSnapshot(charts = window.charts() + mapOf(large to lastLarge, small to lastSmall))
+
+        assertEquals(100, window.ranks(ListeningChartRange.WEEK).size)
+        assertEquals(lastSmall, snapshot.chart(small))
+        assertEquals(lastLarge, snapshot.chart(large.copy(limit = 50), coveredOnly = true))
+        assertEquals(null, snapshot.chart(large.copy(dimension = ListeningChartDimension.ALBUM)))
+        val partial = ListeningSnapshot(charts = mapOf(small to lastSmall))
+        assertEquals(lastSmall, partial.chart(large))
+        assertEquals(null, partial.chart(large, coveredOnly = true))
+    }
+
+    private fun ListeningWindowRanks.ranks(
+        range: ListeningChartRange,
+        dimension: ListeningChartDimension = ListeningChartDimension.SONG,
+    ) = charts().getValue(ListeningChartKey(range, dimension, LISTENING_CHART_MAX)).value
 
     private fun record(at: Long, title: String = "Track") = ListeningRecord(ListeningTrack(title, "Artist"), at)
 

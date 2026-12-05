@@ -417,6 +417,11 @@
     <string name="listening_sync_week">近 7 天</string>
     <string name="listening_sync_month">近 30 天</string>
     <string name="listening_sync_all_time">全部时间</string>
+    <string name="listening_sync_all_time_short">全部</string>
+    <string name="listening_sync_chart_artists">歌手</string>
+    <string name="listening_sync_chart_albums">专辑</string>
+    <string name="listening_sync_chart_songs">歌曲</string>
+    <string name="listening_sync_chart_top">Top %1$d</string>
     <string name="listening_sync_total">总计</string>
     <string name="listening_sync_no_count">—</string>
     <string name="listening_sync_recent">最近记录</string>

@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -106,6 +107,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -124,8 +126,10 @@ import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
 import com.example.islandlyrics.feature.lastfm.ListeningSyncPlatform
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.ListeningSyncTab
+import com.example.islandlyrics.feature.lastfm.compactLabel
 import com.example.islandlyrics.feature.lastfm.currentTrack
 import com.example.islandlyrics.feature.lastfm.label
+import com.example.islandlyrics.feature.lastfm.listeningChartRangeOptions
 import com.example.islandlyrics.feature.lastfm.listeningCount
 import com.example.islandlyrics.feature.lastfm.listeningHistoryPageLabel
 import com.example.islandlyrics.feature.lastfm.relativeListeningTime
@@ -136,7 +140,8 @@ import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsStat
 import com.example.islandlyrics.feature.lastfm.todayIsCurrent
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
-import com.example.islandlyrics.integration.scrobble.ListeningChartRange
+import com.example.islandlyrics.integration.scrobble.LISTENING_CHART_SIZES
+import com.example.islandlyrics.integration.scrobble.ListeningChartDimension
 import com.example.islandlyrics.integration.scrobble.ListeningDashboard
 import com.example.islandlyrics.integration.scrobble.ListeningRank
 import com.example.islandlyrics.integration.scrobble.ListeningSnapshot
@@ -240,8 +245,7 @@ fun LastFmSettingsScreen(
                         } }
                         val snapshot = dashboard.snapshot
                         val current = if (page == 1) dashboard.currentTrack(now, sync.historyOffline) else null
-                        val totals = snapshot.charts[ListeningChartRange.ALL_TIME]?.value.orEmpty()
-                            .associate { it.track.identity to it.count }
+                        val totals = snapshot.allTimeSongCounts()
                         if (current != null) item {
                             MaterialTrackRow(sync, current, null, now, totals[current.identity], divider = rows.isNotEmpty())
                         }
@@ -256,10 +260,10 @@ fun LastFmSettingsScreen(
                         }
                         item { MaterialHistoryPager(sync, dashboard, pages, page) }
                     } else if (sync.connected) {
-                        val chart = dashboard.snapshot.charts[sync.chartRange]
+                        val chart = dashboard.snapshot.chart(sync.selectedChart)
                         item { MaterialChartHeader(sync, dashboard, chart?.updatedAt, now) }
                         dashboard.issue?.let { issue -> item { MaterialMessage(stringResource(issue.label)) } }
-                        val ranks = chart?.value.orEmpty()
+                        val ranks = chart?.value.orEmpty().take(sync.chartLimit)
                         val max = ranks.maxOfOrNull(ListeningRank::count) ?: 1L
                         items(ranks.size) { index ->
                             MaterialRankRow(ranks[index], index, max,
@@ -443,19 +447,63 @@ private fun MaterialHistoryHeader(sync: ListeningSyncSettingsState, dashboard: L
 
 @Composable
 private fun MaterialChartHeader(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard, updatedAt: Long?, now: Long) {
-    MaterialSegments(
-        labels = ListeningChartRange.entries.map { stringResource(it.label) },
-        selected = sync.chartRange.ordinal,
-        onSelect = { sync.chartRange = ListeningChartRange.entries[it] },
-    )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) {
+        MaterialChartFilter(
+            labels = listeningChartRangeOptions.map { stringResource(it.label) },
+            selected = listeningChartRangeOptions.indexOf(sync.chartRange),
+            onSelect = { sync.chartRange = listeningChartRangeOptions[it] },
+            selectedLabel = stringResource(sync.chartRange.compactLabel),
+        )
+        MaterialChartFilter(
+            labels = ListeningChartDimension.entries.map { stringResource(it.label) },
+            selected = sync.chartDimension.ordinal,
+            onSelect = { sync.chartDimension = ListeningChartDimension.entries[it] },
+        )
+        MaterialChartFilter(
+            labels = LISTENING_CHART_SIZES.map { stringResource(R.string.listening_sync_chart_top, it) },
+            selected = LISTENING_CHART_SIZES.indexOf(sync.chartLimit),
+            onSelect = { sync.chartLimit = LISTENING_CHART_SIZES[it] },
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (updatedAt != null) {
-                Text(stringResource(R.string.listening_sync_updated, relativeListeningTime(now, updatedAt)),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val relative = relativeListeningTime(now, updatedAt)
+                val description = stringResource(R.string.listening_sync_updated, relative)
+                Text(relative, Modifier.clearAndSetSemantics { contentDescription = description },
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         MaterialRefresh(sync, dashboard)
+    }
+}
+
+@Composable
+private fun MaterialChartFilter(
+    labels: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    selectedLabel: String = labels[selected],
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+            Text(selectedLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Icon(Icons.Default.ArrowDropDown, contentDescription = null, Modifier.size(18.dp))
+        }
+        MaterialBlurDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            labels.forEachIndexed { index, label ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    trailingIcon = if (index == selected) {
+                        { Icon(Icons.Default.Check, contentDescription = null) }
+                    } else null,
+                    onClick = {
+                        expanded = false
+                        onSelect(index)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -576,12 +624,22 @@ private fun MaterialTrackRow(
 
 @Composable
 private fun MaterialRankRow(rank: ListeningRank, index: Int, max: Long, modifier: Modifier, divider: Boolean) {
-    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+    val colors = MaterialTheme.colorScheme
+    val numberStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+    Column(modifier.fillMaxWidth().background(colors.surfaceContainerLow)) {
         ListItem(
-            headlineContent = { Text(rank.track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            supportingContent = { Text(rank.track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingContent = { Text(listeningCount((index + 1).toLong()), color = MaterialTheme.colorScheme.primary) },
-            trailingContent = { Text(stringResource(R.string.listening_sync_play_count, listeningCount(rank.count))) },
+            headlineContent = { Text(rank.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingContent = if (rank.artist != null) {
+                { Text(rank.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            } else null,
+            leadingContent = {
+                Text(listeningCount((index + 1).toLong()), Modifier.width(28.dp), color = colors.primary,
+                    style = numberStyle, textAlign = TextAlign.Center, maxLines = 1)
+            },
+            trailingContent = {
+                Text(stringResource(R.string.listening_sync_play_count, listeningCount(rank.count)),
+                    style = numberStyle, color = colors.onSurfaceVariant, maxLines = 1)
+            },
             colors = listeningRowColors(),
         )
         LinearProgressIndicator(

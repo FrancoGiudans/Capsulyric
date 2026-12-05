@@ -23,13 +23,7 @@ internal class ListeningSyncSnapshotStore(context: Context) {
                 ListeningTotals(value.getLong("today"), value.getLong("week"), value.getString("date"))
             },
             allTime = json.readValue("total") { it.getLong("count") },
-            charts = ListeningChartRange.entries.mapNotNull { range ->
-                json.optJSONObject("charts")?.readValue(range.name) { value ->
-                    value.getJSONArray("items").objects { row ->
-                        ListeningRank(row.getJSONObject("track").toTrack(), row.getLong("count"))
-                    }
-                }?.let { range to it }
-            }.toMap(),
+            charts = json.optJSONObject("charts")?.readCharts().orEmpty(),
         )
     }.getOrElse { ListeningSnapshot() }
 
@@ -46,10 +40,11 @@ internal class ListeningSyncSnapshotStore(context: Context) {
         }
         json.putValue("total", snapshot.allTime) { JSONObject().put("count", it) }
         json.put("charts", JSONObject().apply {
-            snapshot.charts.forEach { (range, result) ->
-                putValue(range.name, result) { ranks ->
+            snapshot.charts.forEach { (key, result) ->
+                putValue(key.storageKey, result) { ranks ->
                     JSONObject().put("items", JSONArray(ranks.map { rank ->
-                        JSONObject().put("track", rank.track.toJson()).put("count", rank.count)
+                        JSONObject().put("name", rank.name).put("artist", rank.artist)
+                            .put("mbid", rank.recordingMbid).put("count", rank.count)
                     }))
                 }
             }
@@ -85,10 +80,41 @@ internal class ListeningSyncSnapshotStore(context: Context) {
 
 private fun ListeningTrack.toJson(): JSONObject = JSONObject().put("title", title).put("artist", artist)
     .put("album", album).put("mbid", recordingMbid).put("cover", coverUrl)
+    .put("release_group_mbid", releaseGroupMbid).apply {
+        if (artistCredits.isNotEmpty()) put("artist_credits", JSONArray(artistCredits.map {
+            JSONObject().put("name", it.name).put("mbid", it.mbid)
+        }))
+    }
 
 private fun JSONObject.toTrack() = ListeningTrack(
     getString("title"), getString("artist"), string("album"), string("mbid"), string("cover"),
+    optJSONArray("artist_credits")?.objects { ListeningArtist(it.getString("name"), it.string("mbid")) }.orEmpty(),
+    string("release_group_mbid"),
 )
+
+private val ListeningChartKey.storageKey: String get() = "${range.name}.${dimension.name}.$limit"
+
+private fun JSONObject.readCharts(): Map<ListeningChartKey, ListeningSnapshotValue<List<ListeningRank>>> = buildMap {
+    for (range in ListeningChartRange.entries) {
+        // Version 1 stored only the first 20 songs directly under the range name.
+        readValue(range.name) { value ->
+            value.getJSONArray("items").objects { row ->
+                val track = row.getJSONObject("track").toTrack()
+                ListeningRank(track.title, row.getLong("count"), track.artist, track.recordingMbid)
+            }
+        }?.let { put(ListeningChartKey(range), it) }
+        for (dimension in ListeningChartDimension.entries) {
+            for (limit in LISTENING_CHART_SIZES) {
+                val key = ListeningChartKey(range, dimension, limit)
+                readValue(key.storageKey) { value ->
+                    value.getJSONArray("items").objects { row ->
+                        ListeningRank(row.getString("name"), row.getLong("count"), row.string("artist"), row.string("mbid"))
+                    }
+                }?.let { put(key, it) }
+            }
+        }
+    }
+}
 
 private fun JSONObject.string(key: String): String? = optString(key).takeIf { !isNull(key) && it.isNotEmpty() }
 

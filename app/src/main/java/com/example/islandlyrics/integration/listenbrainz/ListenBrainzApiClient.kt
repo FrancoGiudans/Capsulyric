@@ -2,6 +2,9 @@ package com.example.islandlyrics.integration.listenbrainz
 
 import android.os.SystemClock
 import com.example.islandlyrics.BuildConfig
+import com.example.islandlyrics.integration.scrobble.ListeningArtist
+import com.example.islandlyrics.integration.scrobble.ListeningChartDimension
+import com.example.islandlyrics.integration.scrobble.ListeningChartKey
 import com.example.islandlyrics.integration.scrobble.ListeningPage
 import com.example.islandlyrics.integration.scrobble.ListeningRank
 import com.example.islandlyrics.integration.scrobble.ListeningRecord
@@ -75,22 +78,27 @@ internal class ListenBrainzApiClient(
             requireNotNull(it).getJSONObject("payload").getLong("count").also { count -> require(count >= 0) }
         }
 
-    suspend fun topRecordings(token: String, user: String, count: Int): Result<List<ListeningRank>?> {
-        val url = userEndpoint(user, "recordings", stats = true)
-            .addQueryParameter("range", "all_time").addQueryParameter("count", count.toString()).build()
+    suspend fun topChart(token: String, user: String, chart: ListeningChartKey): Result<List<ListeningRank>?> {
+        val (endpoint, collection, nameKey) = when (chart.dimension) {
+            ListeningChartDimension.ARTIST -> Triple("artists", "artists", "artist_name")
+            ListeningChartDimension.ALBUM -> Triple("release-groups", "release_groups", "release_group_name")
+            ListeningChartDimension.SONG -> Triple("recordings", "recordings", "track_name")
+        }
+        val url = userEndpoint(user, endpoint, stats = true)
+            .addQueryParameter("range", "all_time").addQueryParameter("count", chart.limit.toString()).build()
         return request(token, url, allowNoContent = true).mapCatching { response ->
             response?.getJSONObject("payload")?.let { payload ->
                 require(payload.getString("range") == "all_time")
-                val rows = payload.getJSONArray("recordings")
-                require(rows.length() <= count && payload.getInt("count") == rows.length())
+                val rows = payload.getJSONArray(collection)
+                require(rows.length() <= chart.limit && payload.getInt("count") == rows.length())
                 buildList {
                     for (index in 0 until rows.length()) {
                         val row = rows.optJSONObject(index) ?: continue
-                        val title = row.optionalString("track_name") ?: continue
-                        val artist = row.optionalString("artist_name") ?: continue
-                        val track = ListeningTrack(title, artist, row.optionalString("release_name"),
-                            row.optionalString("recording_mbid"))
-                        add(ListeningRank(track, row.getLong("listen_count").also { require(it > 0) }))
+                        val name = row.optionalString(nameKey) ?: continue
+                        val artist = if (chart.dimension == ListeningChartDimension.ARTIST) null
+                            else row.optionalString("artist_name") ?: continue
+                        add(ListeningRank(name, row.getLong("listen_count").also { require(it > 0) }, artist,
+                            row.optionalString("recording_mbid")))
                     }
                 }
             }
@@ -219,12 +227,27 @@ private fun JSONObject.readTrack(): ListeningTrack? {
     val release = mapping?.optionalString("caa_release_mbid") ?: info?.optionalString("release_mbid")
     val cover = release?.let { runCatching { UUID.fromString(it).toString() }.getOrNull() }
         ?.let { "https://coverartarchive.org/release/$it/front-250" }
+    val credits = mapping?.optJSONArray("artists")?.let { artists ->
+        buildList {
+            for (index in 0 until artists.length()) {
+                val row = artists.optJSONObject(index) ?: continue
+                val name = row.optionalString("artist_credit_name") ?: continue
+                add(ListeningArtist(name, row.optionalString("artist_mbid")))
+            }
+        }
+    }.orEmpty()
+    val artistMbids = mapping?.optJSONArray("artist_mbids") ?: info?.optJSONArray("artist_mbids")
+    val singleArtistMbid = artistMbids?.takeIf { it.length() == 1 }?.opt(0) as? String
     return ListeningTrack(
         title = title,
         artist = artist,
         album = track.optionalString("release_name"),
         recordingMbid = mapping?.optionalString("recording_mbid") ?: info?.optionalString("recording_mbid"),
         coverUrl = cover,
+        artistCredits = credits.ifEmpty {
+            singleArtistMbid?.takeIf(String::isNotBlank)?.let { listOf(ListeningArtist(artist, it)) }.orEmpty()
+        },
+        releaseGroupMbid = mapping?.optionalString("release_group_mbid") ?: info?.optionalString("release_group_mbid"),
     )
 }
 

@@ -417,6 +417,11 @@
     <string name="listening_sync_week">直近7日</string>
     <string name="listening_sync_month">直近30日</string>
     <string name="listening_sync_all_time">全期間</string>
+    <string name="listening_sync_all_time_short">全て</string>
+    <string name="listening_sync_chart_artists">アーティスト</string>
+    <string name="listening_sync_chart_albums">アルバム</string>
+    <string name="listening_sync_chart_songs">楽曲</string>
+    <string name="listening_sync_chart_top">Top %1$d</string>
     <string name="listening_sync_total">合計</string>
     <string name="listening_sync_no_count">—</string>
     <string name="listening_sync_recent">最近の再生</string>
