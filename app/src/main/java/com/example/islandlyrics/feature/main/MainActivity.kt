@@ -431,8 +431,9 @@ class MainActivity : BaseActivity() {
         val layoutInfo = LocalAppWindowLayout.current
         val targetBottomBarVisible = bottomBarVisible && pageStack.isEmpty()
         val topIsFullScreenLyrics = pageStack.lastOrNull() is AppPage.LyricsPlayback
+        val hasBottomBar = !layoutInfo.useNavigationRail
         val showNavigationRail = layoutInfo.useNavigationRail && !topIsFullScreenLyrics
-        val showBottomBar = !layoutInfo.useNavigationRail && targetBottomBarVisible
+        val showBottomBar = hasBottomBar && targetBottomBarVisible
 
         Row(
             modifier = Modifier
@@ -471,8 +472,8 @@ class MainActivity : BaseActivity() {
                                 state = pagerState,
                                 modifier = Modifier.fillMaxSize()
                             ) { page ->
-                                // Give enough bottom padding so the last item can scroll clear of the nav bar.
-                                val bottomPadding = if (showBottomBar) 120.dp else 24.dp
+                                // Tie bottom clearance to layout mode so hiding the bottom bar during subpage transitions or scroll does not shrink LazyColumn contentPadding and jump scroll position.
+                                val bottomPadding = if (hasBottomBar) 120.dp else 24.dp
                                 when (TopLevelDestination.entries[page]) {
                                     TopLevelDestination.HOME -> MainScreen(
                                         versionText = versionText,
@@ -755,8 +756,9 @@ class MainActivity : BaseActivity() {
                     (if (navigationBarStyle == MiuixNavigationBarStyle.NORMAL) true else bottomBarVisible) &&
                         pageStack.isEmpty()
                 val topIsFullScreenLyrics = pageStack.lastOrNull() is AppPage.LyricsPlayback
+                val hasBottomBar = !layoutInfo.useNavigationRail
                 val showNavigationRail = layoutInfo.useNavigationRail && !topIsFullScreenLyrics
-                val showBottomBar = !layoutInfo.useNavigationRail && targetBottomBarVisible
+                val showBottomBar = hasBottomBar && targetBottomBarVisible
                 var navigationBounds by remember { mutableStateOf(Rect.Zero) }
 
                 Row(
@@ -826,7 +828,7 @@ class MainActivity : BaseActivity() {
                                                         Toast.makeText(this@MainActivity, "Requesting Rebind...", Toast.LENGTH_SHORT).show()
                                                     },
                                                     onOpenOnlineLyricRematch = { pushPage(AppPage.OnlineLyricDebug) },
-                                                    extraBottomPadding = if (showBottomBar) 116.dp else 24.dp,
+                                                    extraBottomPadding = if (hasBottomBar) 116.dp else 24.dp,
                                                     onBottomBarVisibilityChange = { bottomBarVisible = it },
                                                     onOpenLyricsPlayback = { anchor, start ->
                                                         if (pageStack.isEmpty()) {
@@ -837,7 +839,7 @@ class MainActivity : BaseActivity() {
 
                                                 TopLevelDestination.PARSER_RULES -> MiuixParserRuleScreen(
                                                     showBackButton = false,
-                                                    extraBottomPadding = if (showBottomBar) 92.dp else 0.dp,
+                                                    extraBottomPadding = if (hasBottomBar) 92.dp else 0.dp,
                                                     onBottomBarVisibilityChange = { bottomBarVisible = it },
                                                     onOpenFaq = { pushPage(AppPage.Faq) },
                                                     onOpenRuleEditor = { pkg, name ->
@@ -971,7 +973,7 @@ class MainActivity : BaseActivity() {
                                                             onOpenLab = { pushPage(AppPage.Lab()) },
                                                             onNavigateAction = ::handleNavigate,
                                                             showBackButton = false,
-                                                            extraBottomPadding = if (showBottomBar) 92.dp else 0.dp,
+                                                            extraBottomPadding = if (hasBottomBar) 92.dp else 0.dp,
                                                             onBottomBarVisibilityChange = { bottomBarVisible = it }
                                                         )
                                                     }
