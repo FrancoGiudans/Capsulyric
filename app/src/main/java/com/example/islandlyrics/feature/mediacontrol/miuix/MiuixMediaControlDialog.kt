@@ -24,6 +24,7 @@ package com.example.islandlyrics.feature.mediacontrol.miuix
 
 import android.content.Context
 import com.example.islandlyrics.R
+import com.example.islandlyrics.runtime.media.MediaSessionVisibilityBridge
 import com.example.islandlyrics.runtime.media.openMediaApp
 import com.example.islandlyrics.ui.overlay.floating.rememberFloatingLyricsRestoreAction
 import com.example.islandlyrics.core.network.OfflineModeManager
@@ -145,6 +146,9 @@ fun MiuixMediaControlDialog(
     val enabledControllers = remember(activeControllers) {
         val enabledPackages = ParserRuleHelper.getEnabledPackages(context)
         activeControllers.filter { enabledPackages.contains(it.packageName) }
+    }
+    LaunchedEffect(enabledControllers) {
+        enabledControllers.forEach { MediaSessionVisibilityBridge.ensureVisible(context, it) }
     }
     
     val repo = remember { LyricRepository.getInstance() }

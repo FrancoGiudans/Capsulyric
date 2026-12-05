@@ -50,6 +50,7 @@ import androidx.core.graphics.scale
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.runtime.media.MediaControllerSelection
+import com.example.islandlyrics.runtime.media.MediaSessionVisibilityBridge
 import com.example.islandlyrics.runtime.playingapp.NewPlayingAppNotifier
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsPlayback
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsClock
@@ -334,6 +335,12 @@ class MediaMonitorService : NotificationListenerService() {
             LyricRepository.getInstance().updatePlaybackStatus(false)
             FloatingLyricsVisibility.updatePlayback(FloatingLyricsPlayback.INACTIVE)
             return
+        }
+
+        controllers?.forEach { controller ->
+            if (allowedPackages.contains(controller.packageName)) {
+                MediaSessionVisibilityBridge.ensureVisible(this, controller)
+            }
         }
 
         NewPlayingAppNotifier.maybeNotify(this, controllers ?: emptyList(), configuredPackages)

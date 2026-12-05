@@ -14,6 +14,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,6 +26,7 @@ import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.runtime.media.MediaControllerSelection
+import com.example.islandlyrics.runtime.media.MediaSessionVisibilityBridge
 import com.example.islandlyrics.runtime.service.MediaMonitorService
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
 import kotlin.math.abs
@@ -63,7 +65,7 @@ internal fun rememberWhitelistedMediaSessions(): List<MediaController> {
         }
     }
 
-    return remember(activeControllers, enabledPackages) {
+    val whitelisted = remember(activeControllers, enabledPackages) {
         activeControllers
             .filter { it.packageName in enabledPackages }
             .sortedByDescending {
@@ -71,6 +73,10 @@ internal fun rememberWhitelistedMediaSessions(): List<MediaController> {
                 state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
             }
     }
+    LaunchedEffect(whitelisted) {
+        whitelisted.forEach { MediaSessionVisibilityBridge.ensureVisible(context, it) }
+    }
+    return whitelisted
 }
 
 internal data class MediaSessionCards(val controllers: List<MediaController>, val primaryToken: MediaSession.Token?)
