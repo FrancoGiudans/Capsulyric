@@ -18,7 +18,9 @@ import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -30,6 +32,7 @@ internal class ListeningSyncManager private constructor(private val context: Con
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Paused players can temporarily disappear from getActiveSessions.
     private val sessions = LinkedHashMap<MediaSession.Token, ActivePlay>(4, 0.75f, true)
+    private val submissions = mutableMapOf<Job, ListeningDestination>()
     private var selected: ActivePlay? = null
 
     // Called by the real MediaSession poll, on the progress thread.
@@ -87,6 +90,25 @@ internal class ListeningSyncManager private constructor(private val context: Con
         selected = null
     }
 
+    @Synchronized
+    fun changeAccount(destination: ListeningDestination, change: () -> Unit) {
+        submissions.filterValues { it == destination }.keys.forEach { it.cancel() }
+        sessions.values.forEach { active ->
+            when (destination) {
+                ListeningDestination.LAST_FM -> active.lastFm = null
+                ListeningDestination.LISTENBRAINZ -> active.listenBrainz = null
+            }
+        }
+        change()
+    }
+
+    private fun launchSubmission(destination: ListeningDestination, submit: suspend () -> Unit) {
+        val job = scope.launch(start = CoroutineStart.LAZY) { submit() }
+        submissions[job] = destination
+        job.invokeOnCompletion { synchronized(this) { submissions.remove(job) } }
+        job.start()
+    }
+
     private fun newPlay(sample: ListeningSample, rule: ParserRule?): ActivePlay {
         val active = ActivePlay(ListeningPlay(sample, System.currentTimeMillis() / 1_000))
         if (networkAllowed()) {
@@ -105,8 +127,8 @@ internal class ListeningSyncManager private constructor(private val context: Con
         val destination = ListeningDestination.LAST_FM
         val update = active.play.reserveUpdate(destination) ?: return
         val sample = active.play.sample
-        scope.launch {
-            if (!canSend(active, destination, update) || !lastFm.isSameAccount(credentials)) return@launch
+        launchSubmission(destination) {
+            if (!canSend(active, destination, update) || !lastFm.isSameAccount(credentials)) return@launchSubmission
             lastFm.submit(credentials, sample, update, active.play.startedAt)
         }
     }
@@ -118,7 +140,7 @@ internal class ListeningSyncManager private constructor(private val context: Con
         val destination = ListeningDestination.LISTENBRAINZ
         val update = active.play.reserveUpdate(destination) ?: return
         val sample = active.play.sample
-        scope.launch {
+        launchSubmission(destination) {
             listenBrainz.submit(
                 token = account.token,
                 title = sample.title,

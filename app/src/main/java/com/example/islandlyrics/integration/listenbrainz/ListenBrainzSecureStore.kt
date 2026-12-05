@@ -22,9 +22,15 @@ internal class ListenBrainzSecureStore(context: Context) {
 
     fun getAccount(): Account? = synchronized(lock) { readAccount() }
 
-    fun saveVerified(token: String, userName: String, previousAccount: Account?) = synchronized(lock) {
+    fun saveVerified(
+        token: String,
+        userName: String,
+        previousAccount: Account?,
+        beforeReplace: () -> Unit = {},
+    ) = synchronized(lock) {
         check(readAccount() == previousAccount) { "The ListenBrainz account changed during validation" }
         require(userName.isNotBlank())
+        beforeReplace()
         writeAccount(Account(token, userName))
     }
 
@@ -32,7 +38,11 @@ internal class ListenBrainzSecureStore(context: Context) {
         writeAccount(Account(token, null))
     }
 
-    fun clear() = synchronized(lock) { commitAccount(null) }
+    fun clear(expected: Account, beforeClear: () -> Unit) = synchronized(lock) {
+        check(readAccount() == expected) { "The ListenBrainz account has changed" }
+        beforeClear()
+        commitAccount(null)
+    }
 
     private fun readAccount(): Account? {
         val ciphertext = prefs.getString(KEY_ACCOUNT, null) ?: return null

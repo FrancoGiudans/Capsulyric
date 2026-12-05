@@ -997,17 +997,15 @@ internal fun MiuixSettingsScreen(
                         }
                     )
 
-                    if (!offlineModeEnabled) {
-                        SuperArrow(
-                            title = stringResource(R.string.lastfm_title),
-                            summary = stringResource(R.string.lastfm_settings_summary),
-                            modifier = masterRowModifier(SettingsNavigationTarget.LAST_FM),
-                            onClick = {
-                                onOpenLastFm?.invoke()
-                                    ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
-                            }
-                        )
-                    }
+                    SuperArrow(
+                        title = stringResource(R.string.lastfm_title),
+                        summary = stringResource(R.string.lastfm_settings_summary),
+                        modifier = masterRowModifier(SettingsNavigationTarget.LAST_FM),
+                        onClick = {
+                            onOpenLastFm?.invoke()
+                                ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
+                        }
+                    )
                 }
             }
 

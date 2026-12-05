@@ -966,19 +966,17 @@ internal fun SettingsScreen(
                         },
                         icon = Icons.Filled.NotificationsActive
                     )
-                    if (!offlineModeEnabled) {
-                        SettingsCardDivider()
-                        SettingsActionItem(
-                            title = stringResource(R.string.lastfm_title),
-                            summary = stringResource(R.string.lastfm_settings_summary),
-                            icon = Icons.Filled.Link,
-                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LAST_FM,
-                            onClick = {
-                                onOpenLastFm?.invoke()
-                                    ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
-                            }
-                        )
-                    }
+                    SettingsCardDivider()
+                    SettingsActionItem(
+                        title = stringResource(R.string.lastfm_title),
+                        summary = stringResource(R.string.lastfm_settings_summary),
+                        icon = Icons.Filled.Link,
+                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LAST_FM,
+                        onClick = {
+                            onOpenLastFm?.invoke()
+                                ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
+                        }
+                    )
                 }
             }
 
