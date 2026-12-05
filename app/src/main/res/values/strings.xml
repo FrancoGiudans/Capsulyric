@@ -480,6 +480,9 @@
     <string name="listening_sync_days">%1$d d ago</string>
     <string name="listening_sync_no_cache">No local data yet</string>
     <string name="listening_sync_no_recent">No recent listens</string>
+    <string name="listening_sync_load_older">Load older listens</string>
+    <string name="listening_sync_history_offline">Older listens are unavailable offline</string>
+    <string name="listening_sync_history_end">You’ve reached the earliest listen</string>
     <string name="listening_sync_no_chart">No listens in this period</string>
     <string name="listening_sync_chart_pending">ListenBrainz has yet to calculate this chart.</string>
     <string name="listening_sync_refresh_failed">Could not refresh. Saved data is kept.</string>

@@ -435,6 +435,9 @@
     <string name="listening_sync_days">%1$d 天前</string>
     <string name="listening_sync_no_cache">暂无本机缓存数据</string>
     <string name="listening_sync_no_recent">暂无听歌记录</string>
+    <string name="listening_sync_load_older">加载更早记录</string>
+    <string name="listening_sync_history_offline">离线时无法加载更早记录</string>
+    <string name="listening_sync_history_end">已到最早的听歌记录</string>
     <string name="listening_sync_no_chart">此时段暂无记录</string>
     <string name="listening_sync_chart_pending">ListenBrainz 尚未生成此榜单。</string>
     <string name="listening_sync_refresh_failed">刷新失败，已保留本机数据。</string>

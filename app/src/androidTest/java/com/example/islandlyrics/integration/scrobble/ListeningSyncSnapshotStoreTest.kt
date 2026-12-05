@@ -118,6 +118,73 @@ class ListeningSyncSnapshotStoreTest {
     }
 
     @Test
+    fun listensAndTopRecordingsSkipBlankNamesAndKeepValidRows() = runBlocking {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = if (request.url.pathSegments.last() == "listens") {
+                """{"payload":{"count":3,"listens":[
+                    {"listened_at":99,"track_metadata":{"track_name":" ","artist_name":"Artist"}},
+                    {"listened_at":98,"track_metadata":{"track_name":"Valid","artist_name":"Artist"}},
+                    {"listened_at":97,"track_metadata":{"track_name":"Song","artist_name":""}}
+                ]}}""".trimIndent()
+            } else {
+                """{"payload":{"range":"all_time","count":3,"recordings":[
+                    {"track_name":" ","artist_name":"Artist","listen_count":5},
+                    {"track_name":"Valid","artist_name":"Artist","listen_count":4},
+                    {"track_name":"Song","artist_name":"","listen_count":3}
+                ]}}""".trimIndent()
+            }
+            response(request, 200, body)
+        }.build()
+        val api = ListenBrainzApiClient(client) { true }
+        val page = api.listens("test-token", "first", 100, 100).getOrThrow()
+        val ranks = api.topRecordings("test-token", "first", 20).getOrThrow()
+
+        assertEquals("Valid", page.records.single().track.title)
+        assertEquals(3, page.rawCount)
+        assertEquals(97L, page.oldestAt)
+        assertEquals(listOf("Valid"), ranks?.map { it.track.title })
+    }
+
+    @Test
+    fun manualPagingAppendsMultiplePagesWithoutGrowingTheSavedSnapshot() = runBlocking {
+        credentials.saveVerified("test-token", "first", null)
+        val account = requireNotNull(credentials.getAccount())
+        val source = (230L downTo 1L).map { ListeningRecord(track, it) }
+        val cached = snapshot.copy(recent = ListeningSnapshotValue(source.take(100), 100))
+        store.write("first", cached)
+        val cursors = mutableListOf<Long>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val before = requireNotNull(request.url.queryParameter("max_ts")).toLong()
+            val count = requireNotNull(request.url.queryParameter("count")).toInt()
+            cursors += before
+            val page = source.filter { it.listenedAt < before }.take(count)
+            val listens = page.joinToString(",") {
+                """{"listened_at":${it.listenedAt},"track_metadata":{"track_name":"A song","artist_name":"An artist",
+                    "release_name":"An album"}}""".trimIndent()
+            }
+            response(request, 200, """{"payload":{"count":${page.size},"listens":[$listens]}}""")
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        repository.load(account, overview = true, range = null, force = false, refreshAllowed = false)
+        repository.loadOlder(account)
+
+        assertEquals(source.take(198), repository.dashboard.value.history)
+        assertEquals(listOf(132L), cursors)
+
+        repeat(2) { repository.loadOlder(account) }
+        assertEquals(listOf(132L, 33L), cursors)
+        assertEquals(source, repository.dashboard.value.history)
+        assertTrue(repository.dashboard.value.historyExhausted)
+        assertEquals(cached, store.read("first"))
+
+        repository.invalidate(account)
+        assertEquals(ListeningOlderHistory(), repository.dashboard.value.older)
+        assertTrue(repository.dashboard.value.history.isEmpty())
+    }
+
+    @Test
     fun rateLimitedRefreshKeepsSnapshotAndHonorsTheCooldown() = runBlocking {
         credentials.saveVerified("test-token", "first", null)
         val account = requireNotNull(credentials.getAccount())
@@ -198,6 +265,37 @@ class ListeningSyncSnapshotStoreTest {
         assertEquals(ListeningSnapshot(), repository.dashboard.value.snapshot)
         assertEquals(snapshot, store.read("second"))
         assertEquals(otherCredentials, lastFm.getCredentials())
+    }
+
+    @Test
+    fun clearingTheCacheCancelsAnInFlightOlderPage() = runBlocking {
+        credentials.saveVerified("test-token", "first", null)
+        val account = requireNotNull(credentials.getAccount())
+        store.write("first", snapshot)
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            started.complete(Unit)
+            check(release.await(10, TimeUnit.SECONDS))
+            response(chain.request(), 200, """{"payload":{"listens":[{"listened_at":69,"track_metadata":
+                {"track_name":"Older","artist_name":"Artist"}}],"count":1}}""".trimIndent())
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        repository.load(account, overview = true, range = null, force = false, refreshAllowed = false)
+        val load = launch { repository.loadOlder(account) }
+        try {
+            withTimeout(8_000) { started.await() }
+            assertTrue(repository.dashboard.value.older.loading)
+            repository.invalidate(account)
+        } finally {
+            release.countDown()
+        }
+        withTimeout(8_000) { load.join() }
+
+        assertTrue(load.isCancelled)
+        assertEquals(ListeningOlderHistory(), repository.dashboard.value.older)
+        assertTrue(repository.dashboard.value.history.isEmpty())
+        assertEquals(ListeningSnapshot(), store.read("first"))
     }
 
     private fun response(request: Request, code: Int, body: String): Response = Response.Builder()

@@ -24,26 +24,32 @@ package com.example.islandlyrics.feature.lastfm.material
 
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
@@ -54,7 +60,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -77,6 +82,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -89,6 +95,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -97,7 +105,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -112,9 +122,9 @@ import com.example.islandlyrics.feature.lastfm.ListeningSyncTab
 import com.example.islandlyrics.feature.lastfm.currentTrack
 import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningCount
-import com.example.islandlyrics.feature.lastfm.listeningHistoryRows
 import com.example.islandlyrics.feature.lastfm.relativeListeningTime
 import com.example.islandlyrics.feature.lastfm.rememberListeningClock
+import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryRows
 import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.todayIsCurrent
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
@@ -177,6 +187,9 @@ fun LastFmSettingsScreen(
             if (sync.initializing) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             } else {
+                val rows = if (sync.platform == ListeningSyncPlatform.LISTENBRAINZ && sync.visibleTab == ListeningSyncTab.OVERVIEW) {
+                    rememberListeningHistoryRows(dashboard, sync.collapseRepeats, sync.expandedGroups)
+                } else emptyList()
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().imePadding(),
                     contentPadding = padding.adaptiveContentPadding(
@@ -196,7 +209,7 @@ fun LastFmSettingsScreen(
                         )
                     }
                     if (!sync.connected) item {
-                        Card(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                        ListeningCard(Modifier.padding(bottom = 12.dp)) {
                             MaterialCredentials(sync, inSheet = false)
                         }
                     }
@@ -211,27 +224,26 @@ fun LastFmSettingsScreen(
                     } else if (sync.connected && sync.visibleTab == ListeningSyncTab.OVERVIEW) {
                         item { MaterialKpis(dashboard, now) }
                         item { MaterialHistoryHeader(sync, dashboard, now) }
-                        dashboard.issue?.let { issue -> item { MaterialMessage(stringResource(issue.label)) } }
+                        dashboard.issue?.let { issue -> item {
+                            MaterialMessage(stringResource(issue.label), Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
+                        } }
                         val snapshot = dashboard.snapshot
-                        val current = dashboard.currentTrack(now, sync.offline)
-                        val rows = listeningHistoryRows(
-                            snapshot.recent?.value.orEmpty(), sync.collapseRepeats, sync.expandedGroups,
-                        )
+                        val current = dashboard.currentTrack(now, sync.historyOffline)
                         val totals = snapshot.charts[ListeningChartRange.ALL_TIME]?.value.orEmpty()
                             .associate { it.track.identity to it.count }
                         if (current != null) item {
-                            MaterialTrackRow(sync, current, null, now, totals[current.identity],
-                                Modifier.clip(listeningRowShape(first = true, last = rows.isEmpty())))
+                            MaterialTrackRow(sync, current, null, now, totals[current.identity], divider = rows.isNotEmpty())
                         }
                         itemsIndexed(rows, key = { _, row -> row.record.key.toString() }) { index, row ->
                             MaterialTrackRow(sync, row.record.track, row, now, totals[row.record.track.identity],
-                                Modifier.clip(listeningRowShape(first = index == 0 && current == null, last = index == rows.lastIndex)))
+                                divider = index < rows.lastIndex)
                         }
                         if (rows.isEmpty() && current == null && !dashboard.refreshing) item {
                             MaterialMessage(stringResource(if (snapshot.recent == null) {
                                 R.string.listening_sync_no_cache
-                            } else R.string.listening_sync_no_recent))
+                            } else R.string.listening_sync_no_recent), Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
                         }
+                        item { MaterialOlderHistory(sync, dashboard) }
                     } else if (sync.connected) {
                         val chart = dashboard.snapshot.charts[sync.chartRange]
                         item { MaterialChartHeader(sync, dashboard, chart?.updatedAt, now) }
@@ -240,7 +252,8 @@ fun LastFmSettingsScreen(
                         val max = ranks.maxOfOrNull(ListeningRank::count) ?: 1L
                         items(ranks.size) { index ->
                             MaterialRankRow(ranks[index], index, max,
-                                Modifier.clip(listeningRowShape(first = index == 0, last = index == ranks.lastIndex)))
+                                Modifier.clip(listeningRowShape(first = index == 0, last = index == ranks.lastIndex)),
+                                divider = index < ranks.lastIndex)
                         }
                         if (ranks.isEmpty() && !dashboard.refreshing && dashboard.issue == null) item {
                             MaterialMessage(stringResource(if (chart == null) R.string.listening_sync_no_cache
@@ -289,12 +302,27 @@ private fun MaterialPlatformMenu(sync: ListeningSyncSettingsState) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MaterialSegments(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
+    val scheme = MaterialTheme.colorScheme
+    val colors = SegmentedButtonDefaults.colors(
+        activeContainerColor = scheme.surfaceContainerLow,
+        activeContentColor = scheme.onSurface,
+        inactiveContainerColor = Color.Transparent,
+        inactiveContentColor = scheme.onSurfaceVariant,
+    )
+    SingleChoiceSegmentedButtonRow(
+        modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+            .background(scheme.surfaceContainerHighest).padding(3.dp),
+        space = 0.dp,
+    ) {
         labels.forEachIndexed { index, label ->
             SegmentedButton(
                 selected = selected == index,
                 onClick = { onSelect(index) },
-                shape = SegmentedButtonDefaults.itemShape(index, labels.size),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.height(40.dp),
+                colors = colors,
+                border = BorderStroke(0.dp, Color.Transparent),
+                contentPadding = PaddingValues(horizontal = 4.dp),
                 icon = {},
                 label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
@@ -305,7 +333,7 @@ private fun MaterialSegments(labels: List<String>, selected: Int, onSelect: (Int
 @Composable
 private fun MaterialAccountCard(sync: ListeningSyncSettingsState) {
     val connected = stringResource(R.string.listening_sync_connected)
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    ListeningCard {
         ListItem(
             modifier = Modifier.clickable(role = Role.Button, onClick = sync::openAccount),
             headlineContent = {
@@ -323,15 +351,20 @@ private fun MaterialAccountCard(sync: ListeningSyncSettingsState) {
                     )), maxLines = 1, overflow = TextOverflow.Ellipsis)
             },
             trailingContent = {
-                Text(stringResource(R.string.listening_sync_account_settings),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Badge(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ) {
+                    Text(stringResource(R.string.listening_sync_account_settings), Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
             },
             colors = listeningRowColors(),
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         MaterialSwitchRow(
             stringResource(sync.platform.syncLabel), stringResource(sync.targetStatus()),
-            sync.isSelected(sync.platform), sync::setTarget,
+            sync.isSelected(sync.platform), sync::setTarget, enabled = sync.enabled,
         )
     }
 }
@@ -352,16 +385,19 @@ private fun MaterialSwitchRow(
 private fun MaterialKpis(dashboard: ListeningDashboard, now: Long) {
     val snapshot = dashboard.snapshot
     val totals = snapshot.totals
-    Card(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+    ListeningCard(Modifier.padding(bottom = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf(
                 (if (totals != null && !dashboard.todayIsCurrent(now)) R.string.listening_sync_previous_today
                     else R.string.listening_sync_today) to totals?.value?.today,
                 R.string.listening_sync_week to totals?.value?.week,
                 R.string.listening_sync_total to snapshot.allTime?.value,
-            ).forEach { (label, count) ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(listeningCount(count), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+            ).forEachIndexed { index, (label, count) ->
+                if (index != 0) VerticalDivider(Modifier.height(32.dp), thickness = 0.5.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(listeningCount(count), style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(stringResource(label), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -373,17 +409,22 @@ private fun MaterialKpis(dashboard: ListeningDashboard, now: Long) {
 
 @Composable
 private fun MaterialHistoryHeader(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard, now: Long) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.listening_sync_recent), style = MaterialTheme.typography.titleSmall)
-            dashboard.snapshot.recent?.let {
-                Text(stringResource(R.string.listening_sync_updated, relativeListeningTime(now, it.updatedAt)),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+    Row(
+        Modifier.fillMaxWidth().clip(listeningRowShape(first = true, last = false))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.listening_sync_recent), style = MaterialTheme.typography.titleSmall, maxLines = 1)
         TextButton(onClick = sync::toggleCollapse, contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text(stringResource(if (sync.collapseRepeats) R.string.listening_sync_show_all
-                else R.string.listening_sync_collapse))
+                else R.string.listening_sync_collapse), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            dashboard.snapshot.recent?.let {
+                Text(stringResource(R.string.listening_sync_updated, relativeListeningTime(now, it.updatedAt)),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         MaterialRefresh(sync, dashboard)
     }
@@ -410,9 +451,31 @@ private fun MaterialChartHeader(sync: ListeningSyncSettingsState, dashboard: Lis
 @Composable
 private fun MaterialRefresh(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard) {
     IconButton(onClick = sync::refreshHistory,
-        enabled = !sync.offline && !dashboard.refreshing && !sync.cleaningHistory) {
+        enabled = !sync.historyOffline && !dashboard.refreshing && !dashboard.older.loading && !sync.cleaningHistory) {
         if (dashboard.refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         else Icon(Icons.Default.Refresh, stringResource(R.string.listening_sync_refresh))
+    }
+}
+
+@Composable
+private fun MaterialOlderHistory(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard) {
+    Column(
+        Modifier.fillMaxWidth().clip(listeningRowShape(first = false, last = true))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        TextButton(onClick = sync::loadOlderHistory, enabled = sync.canLoadOlderHistory(dashboard)) {
+            if (dashboard.older.loading) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(stringResource(R.string.listening_sync_load_older))
+        }
+        sync.olderHistoryHint(dashboard)?.let {
+            Text(stringResource(it), Modifier.padding(bottom = 8.dp),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center)
+        }
     }
 }
 
@@ -423,49 +486,57 @@ private fun MaterialTrackRow(
     row: ListeningHistoryRow?,
     now: Long,
     count: Long?,
-    modifier: Modifier,
+    divider: Boolean,
 ) {
-    ListItem(
-        modifier = modifier,
-        headlineContent = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(track.title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (row != null && row.repeatCount > 1) {
-                    AssistChip(onClick = { sync.toggleGroup(row.record.key) }, label = {
-                        Text(stringResource(if (row.expanded) R.string.listening_sync_repeats_expanded
-                            else R.string.listening_sync_repeats, row.repeatCount))
-                    })
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        ListItem(
+            headlineContent = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(track.title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (row != null && row.repeatCount > 1) {
+                        Badge(
+                            modifier = Modifier.clickable(role = Role.Button) { sync.toggleGroup(row.record.key) },
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Text(stringResource(if (row.expanded) R.string.listening_sync_repeats_expanded
+                                else R.string.listening_sync_repeats, row.repeatCount), maxLines = 1)
+                        }
+                    }
                 }
-            }
-        },
-        supportingContent = {
-            val subtitle = if (count != null) stringResource(R.string.listening_sync_artist_count, track.artist,
-                listeningCount(count)) else track.artist
-            Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        leadingContent = {
-            ListeningSyncCover(track, !sync.offline && !sync.cleaningHistory,
-                Modifier.padding(start = if (row?.child == true) 16.dp else 0.dp)
-                    .size(if (row?.child == true) 34.dp else 44.dp).clip(MaterialTheme.shapes.small)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                Icon(Icons.Default.MusicNote, contentDescription = null, Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        trailingContent = {
-            if (row == null) Badge(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ) { Text(stringResource(R.string.listening_sync_playing_now)) }
-            else Text(relativeListeningTime(now, row.record.listenedAt),
-                style = MaterialTheme.typography.labelSmall, maxLines = 1)
-        },
-        colors = listeningRowColors(),
-    )
+            },
+            supportingContent = {
+                val subtitle = if (count != null) stringResource(R.string.listening_sync_artist_count, track.artist,
+                    listeningCount(count)) else track.artist
+                Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            leadingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (row?.child == true) VerticalDivider(Modifier.height(30.dp).padding(end = 10.dp), thickness = 0.5.dp)
+                    ListeningSyncCover(track, !sync.historyOffline && !sync.cleaningHistory,
+                        Modifier.size(if (row?.child == true) 34.dp else 44.dp).clip(MaterialTheme.shapes.small)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                        Icon(Icons.Default.MusicNote, contentDescription = null, Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            trailingContent = {
+                if (row == null) Badge(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) { Text(stringResource(R.string.listening_sync_playing_now)) }
+                else Text(relativeListeningTime(now, row.record.listenedAt),
+                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            },
+            colors = listeningRowColors(),
+        )
+        if (divider) HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp), thickness = 0.5.dp)
+    }
 }
 
 @Composable
-private fun MaterialRankRow(rank: ListeningRank, index: Int, max: Long, modifier: Modifier) {
+private fun MaterialRankRow(rank: ListeningRank, index: Int, max: Long, modifier: Modifier, divider: Boolean) {
     Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         ListItem(
             headlineContent = { Text(rank.track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -476,22 +547,27 @@ private fun MaterialRankRow(rank: ListeningRank, index: Int, max: Long, modifier
         )
         LinearProgressIndicator(
             progress = { (rank.count.toDouble() / max).toFloat() },
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp).height(2.dp),
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+            trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            strokeCap = StrokeCap.Round,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
         )
+        if (divider) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp)
     }
 }
 
 @Composable
-private fun MaterialMessage(message: String) {
-    Text(message, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+private fun MaterialMessage(message: String, modifier: Modifier = Modifier) {
+    Text(message, modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
 private fun MaterialLastFmInfo(sync: ListeningSyncSettingsState) {
     val context = LocalContext.current
-    Card(Modifier.fillMaxWidth()) {
+    ListeningCard {
         Column(Modifier.padding(16.dp)) {
             Text(stringResource(R.string.listening_sync_lastfm_reading), style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = { sync.openLink(context, ListeningSyncSettingsState.LAST_FM_HOME) },
@@ -504,7 +580,7 @@ private fun MaterialLastFmInfo(sync: ListeningSyncSettingsState) {
 private fun MaterialRules(sync: ListeningSyncSettingsState) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(Modifier.fillMaxWidth()) {
+        ListeningCard {
             MaterialSwitchRow(
                 stringResource(R.string.listening_sync_master_switch),
                 stringResource(if (sync.offline) R.string.listening_sync_offline_paused else R.string.listening_sync_conditions),
@@ -518,7 +594,7 @@ private fun MaterialRules(sync: ListeningSyncSettingsState) {
                 colors = listeningRowColors(),
             )
         }
-        Card(Modifier.fillMaxWidth()) {
+        ListeningCard {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.listening_sync_conditions_title), style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(R.string.listening_sync_playback_conditions), style = MaterialTheme.typography.bodySmall)
@@ -666,10 +742,26 @@ private fun MaterialCredentials(sync: ListeningSyncSettingsState, inSheet: Boole
 }
 
 @Composable
+private fun ListeningCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        content = content,
+    )
+}
+
+@Composable
 private fun listeningRowColors() = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
 
+@Composable
 private fun listeningRowShape(first: Boolean, last: Boolean): RoundedCornerShape {
-    val top = if (first) 12.dp else 0.dp
-    val bottom = if (last) 12.dp else 0.dp
-    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+    val shape = MaterialTheme.shapes.extraLarge
+    val square = CornerSize(0.dp)
+    return RoundedCornerShape(
+        topStart = if (first) shape.topStart else square,
+        topEnd = if (first) shape.topEnd else square,
+        bottomStart = if (last) shape.bottomStart else square,
+        bottomEnd = if (last) shape.bottomEnd else square,
+    )
 }

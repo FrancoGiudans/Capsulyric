@@ -3,6 +3,7 @@ package com.example.islandlyrics.integration.scrobble
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,6 +20,7 @@ class ListeningSyncReadRepositoryTest {
         assertEquals(601L, result.week.single().count)
         assertEquals(LISTENING_RECENT_LIMIT, result.recent.size)
         assertEquals(now - 99, result.recent.last().listenedAt)
+        assertFalse(result.historyExhausted)
     }
 
     @Test
@@ -46,6 +48,7 @@ class ListeningSyncReadRepositoryTest {
         )
 
         assertEquals(listOf(first, overlap), result.recent)
+        assertTrue(result.historyExhausted)
     }
 
     @Test
@@ -70,7 +73,7 @@ class ListeningSyncReadRepositoryTest {
         val result = runCatching {
             readListeningChart(now, 7) { before, count ->
                 calls++
-                if (calls == 1) pages(plays)(before, count) else listOf(record(before + 1))
+                if (calls == 1) pages(plays)(before, count) else page(listOf(record(before + 1)))
             }
         }
 
@@ -78,10 +81,44 @@ class ListeningSyncReadRepositoryTest {
         assertTrue(result.exceptionOrNull() is IOException)
     }
 
+    @Test
+    fun skippedRowsDoNotEndTheScanBeforeTheRawPageEnds() = runBlocking {
+        val boundary = now - 499
+        val valid = record(now)
+        val older = record(boundary - 1)
+        val calls = mutableListOf<Long>()
+
+        val chart = readListeningChart(now, 7) { before, _ ->
+            calls += before
+            if (calls.size == 1) ListeningPage(listOf(valid), 500, now, boundary) else page(listOf(older))
+        }
+
+        assertEquals(listOf(now + 1, boundary + 1), calls)
+        assertEquals(2L, chart.single().count)
+    }
+
+    @Test
+    fun manualPageKeepsTheBoundarySecondForTheNextRequest() = runBlocking {
+        val boundary = now - 99
+        val plays = (0L..99L).map { record(now - it) } +
+            listOf(record(boundary, "Same second"), record(boundary - 1))
+        val first = readOlderListeningPage(now + 1, pages(plays))
+        val second = readOlderListeningPage(requireNotNull(first.nextBefore), pages(plays))
+
+        assertEquals(plays.take(99), first.records)
+        assertEquals(boundary + 1, first.nextBefore)
+        assertEquals(plays.drop(99), second.records)
+        assertEquals(null, second.nextBefore)
+    }
+
     private fun record(at: Long, title: String = "Track") = ListeningRecord(ListeningTrack(title, "Artist"), at)
 
-    private fun pages(records: List<ListeningRecord>): suspend (Long, Int) -> List<ListeningRecord> {
+    private fun pages(records: List<ListeningRecord>): suspend (Long, Int) -> ListeningPage {
         val sorted = records.sortedByDescending(ListeningRecord::listenedAt)
-        return { before, count -> sorted.asSequence().filter { it.listenedAt < before }.take(count).toList() }
+        return { before, count -> page(sorted.asSequence().filter { it.listenedAt < before }.take(count).toList()) }
     }
+
+    private fun page(records: List<ListeningRecord>) = ListeningPage(
+        records, records.size, records.firstOrNull()?.listenedAt, records.lastOrNull()?.listenedAt,
+    )
 }

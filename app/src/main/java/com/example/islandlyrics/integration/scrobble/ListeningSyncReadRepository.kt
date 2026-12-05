@@ -41,6 +41,13 @@ internal data class ListeningRecord(
         get() = listenedAt to (recordingMsid ?: track.identity + '\u0000' + track.album.orEmpty())
 }
 
+internal data class ListeningPage(
+    val records: List<ListeningRecord>,
+    val rawCount: Int,
+    val newestAt: Long?,
+    val oldestAt: Long?,
+)
+
 internal data class ListeningRank(val track: ListeningTrack, val count: Long)
 internal data class ListeningTotals(val today: Long, val week: Long, val localDate: String)
 internal data class ListeningSnapshotValue<T>(val value: T, val updatedAt: Long)
@@ -73,13 +80,29 @@ internal fun groupListeningRecords(records: List<ListeningRecord>): List<Listeni
 
 internal enum class ListeningReadIssue { ERROR, RATE_LIMITED, NOT_READY }
 
+internal data class ListeningOlderHistory(
+    val records: List<ListeningRecord> = emptyList(),
+    val nextBefore: Long? = null,
+    val exhausted: Boolean = false,
+    val loading: Boolean = false,
+    val issue: ListeningReadIssue? = null,
+)
+
 internal data class ListeningDashboard(
     val account: ListenBrainzSecureStore.Account? = null,
     val snapshot: ListeningSnapshot = ListeningSnapshot(),
     val playingNow: ListeningSnapshotValue<ListeningTrack?>? = null,
     val refreshing: Boolean = false,
     val issue: ListeningReadIssue? = null,
-)
+    val recentExhausted: Boolean = false,
+    val older: ListeningOlderHistory = ListeningOlderHistory(),
+) {
+    val history: List<ListeningRecord>
+        get() = snapshot.recent?.value.orEmpty() + older.records
+
+    val historyExhausted: Boolean
+        get() = recentExhausted || older.exhausted || snapshot.recent?.value?.isEmpty() == true
+}
 
 internal class ListeningSyncReadRepository(
     context: Context,
@@ -92,6 +115,16 @@ internal class ListeningSyncReadRepository(
     private var inFlight: Job? = null
     private val mutableDashboard = MutableStateFlow(ListeningDashboard())
     val dashboard = mutableDashboard.asStateFlow()
+
+    suspend fun resetOlderHistory(account: ListenBrainzSecureStore.Account) = lock.withLock {
+        val current = mutableDashboard.value
+        if (current.account != account) return@withLock
+        if (current.older.loading) {
+            inFlight?.cancel()
+            inFlight = null
+        }
+        mutableDashboard.value = current.copy(older = ListeningOlderHistory())
+    }
 
     suspend fun load(
         account: ListenBrainzSecureStore.Account,
@@ -108,7 +141,8 @@ internal class ListeningSyncReadRepository(
             inFlight = job
             val cached = mutableDashboard.value.takeIf { it.account == account }
                 ?: ListeningDashboard(account, store.read(userName))
-            cached.copy(refreshing = false).also { mutableDashboard.value = it }
+            cached.copy(refreshing = false, older = cached.older.copy(loading = false))
+                .also { mutableDashboard.value = it }
         }
         val now = System.currentTimeMillis() / 1_000
         val zone = ZoneId.systemDefault()
@@ -135,7 +169,7 @@ internal class ListeningSyncReadRepository(
             mutableDashboard.value = update(next)
         }
 
-        val fetch: suspend (Long, Int) -> List<ListeningRecord> = { cursor, count ->
+        val fetch: suspend (Long, Int) -> ListeningPage = { cursor, count ->
             api.listens(account.token, userName, cursor, count).getOrThrow()
         }
         var issue: ListeningReadIssue? = null
@@ -163,7 +197,11 @@ internal class ListeningSyncReadRepository(
                     recent = ListeningSnapshotValue(next.recent, updatedAt),
                     totals = ListeningSnapshotValue(next.totals, updatedAt),
                     charts = current.charts + (ListeningChartRange.WEEK to ListeningSnapshotValue(next.week, updatedAt)),
-                ))
+                )) {
+                    val older = if (next.historyExhausted) ListeningOlderHistory()
+                        else retainOlderHistory(snapshot.recent?.value.orEmpty(), next.recent, it.older)
+                    it.copy(recentExhausted = next.historyExhausted, older = older)
+                }
             }
             if (countDue) refreshPart {
                 val count = api.listenCount(account.token, userName).getOrThrow()
@@ -191,13 +229,64 @@ internal class ListeningSyncReadRepository(
             }
             publish { it.copy(issue = issue) }
         } finally {
-            withContext(NonCancellable) {
-                lock.withLock {
-                    if (inFlight === job) {
-                        inFlight = null
-                        mutableDashboard.value = mutableDashboard.value.copy(refreshing = false)
-                    }
+            finish(job)
+        }
+    }
+
+    suspend fun loadOlder(account: ListenBrainzSecureStore.Account) = withContext(Dispatchers.IO) {
+        val userName = requireNotNull(account.userName)
+        val job = coroutineContext.job
+        val initial = lock.withLock {
+            val current = mutableDashboard.value
+            if (inFlight != null || current.account != account || accounts.getAccount() != account ||
+                current.historyExhausted
+            ) return@withContext
+            val before = current.older.nextBefore
+                ?: current.snapshot.recent?.value?.lastOrNull()?.listenedAt?.plus(1)
+                ?: return@withContext
+            inFlight = job
+            mutableDashboard.value = current.copy(older = current.older.copy(loading = true, issue = null))
+            current to before
+        }
+
+        try {
+            val (current, before) = initial
+            val older = try {
+                val page = readOlderListeningPage(before) { cursor, count ->
+                    api.listens(account.token, userName, cursor, count).getOrThrow()
                 }
+                val headKeys = current.snapshot.recent?.value.orEmpty().mapTo(HashSet(), ListeningRecord::key)
+                val appended = page.records.filterNot { it.key in headKeys }
+                current.older.copy(
+                    records = (current.older.records + appended).distinctBy(ListeningRecord::key),
+                    nextBefore = page.nextBefore,
+                    exhausted = page.nextBefore == null,
+                    issue = null,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: ListenBrainzApiClient.RateLimited) {
+                current.older.copy(issue = ListeningReadIssue.RATE_LIMITED)
+            } catch (_: Exception) {
+                current.older.copy(issue = ListeningReadIssue.ERROR)
+            }
+            lock.withLock {
+                job.ensureActive()
+                if (inFlight === job && accounts.getAccount() == account) {
+                    mutableDashboard.value = mutableDashboard.value.copy(older = older)
+                }
+            }
+        } finally {
+            finish(job)
+        }
+    }
+
+    private suspend fun finish(job: Job) = withContext(NonCancellable) {
+        lock.withLock {
+            if (inFlight === job) {
+                inFlight = null
+                val current = mutableDashboard.value
+                mutableDashboard.value = current.copy(refreshing = false, older = current.older.copy(loading = false))
             }
         }
     }
@@ -212,7 +301,10 @@ internal class ListeningSyncReadRepository(
             if (mutableDashboard.value.account == account) {
                 inFlight?.cancel()
                 inFlight = null
-                mutableDashboard.value = mutableDashboard.value.copy(refreshing = false, playingNow = null)
+                val current = mutableDashboard.value
+                mutableDashboard.value = current.copy(
+                    refreshing = false, playingNow = null, older = current.older.copy(loading = false),
+                )
             }
             changeAccount {
                 if (removeSnapshot) account.userName?.let(store::delete)
@@ -238,11 +330,13 @@ internal class ListeningSyncReadRepository(
 internal const val LISTENING_RECENT_LIMIT = 100
 internal const val LISTENING_CHART_LIMIT = 20
 private const val SECONDS_PER_DAY = 86_400L
+private const val MAX_PAGE_SIZE = 1_000
 
 internal data class ListeningOverview(
     val recent: List<ListeningRecord>,
     val totals: ListeningTotals,
     val week: List<ListeningRank>,
+    val historyExhausted: Boolean,
 )
 
 internal suspend fun readListeningOverview(
@@ -250,18 +344,19 @@ internal suspend fun readListeningOverview(
     todayStart: Long,
     localDate: String,
     previousRecent: List<ListeningRecord>,
-    fetch: suspend (Long, Int) -> List<ListeningRecord>,
+    fetch: suspend (Long, Int) -> ListeningPage,
 ): ListeningOverview {
     val weekStart = now - ListeningChartRange.WEEK.days * SECONDS_PER_DAY
     val previousKeys = previousRecent.mapTo(HashSet(), ListeningRecord::key)
     val recent = mutableListOf<ListeningRecord>()
     val rankings = ListeningRankings()
     var overlaps = false
+    var hasOlderRecords = false
     var todayCount = 0L
     var weekCount = 0L
     val reachedEnd = scanListeningPages(now + 1, fetch) { page ->
         for (record in page) {
-            if (recent.size < LISTENING_RECENT_LIMIT) recent.add(record)
+            if (recent.size < LISTENING_RECENT_LIMIT) recent.add(record) else hasOlderRecords = true
             if (!overlaps && record.key in previousKeys) overlaps = true
             if (record.listenedAt >= weekStart) {
                 weekCount++
@@ -275,13 +370,14 @@ internal suspend fun readListeningOverview(
         val oldest = recent.last().listenedAt
         recent.addAll(previousRecent.filter { it.listenedAt < oldest }.take(LISTENING_RECENT_LIMIT - recent.size))
     }
-    return ListeningOverview(recent, ListeningTotals(todayCount, weekCount, localDate), rankings.top())
+    return ListeningOverview(recent, ListeningTotals(todayCount, weekCount, localDate), rankings.top(),
+        historyExhausted = reachedEnd && !hasOlderRecords)
 }
 
 internal suspend fun readListeningChart(
     now: Long,
     days: Int,
-    fetch: suspend (Long, Int) -> List<ListeningRecord>,
+    fetch: suspend (Long, Int) -> ListeningPage,
 ): List<ListeningRank> {
     val start = now - days * SECONDS_PER_DAY
     val rankings = ListeningRankings()
@@ -294,35 +390,62 @@ internal suspend fun readListeningChart(
 
 internal suspend fun scanListeningPages(
     before: Long,
-    fetch: suspend (Long, Int) -> List<ListeningRecord>,
+    fetch: suspend (Long, Int) -> ListeningPage,
     consume: (List<ListeningRecord>) -> Boolean,
 ): Boolean {
     val pageSize = 500
-    val maxPageSize = 1_000
     var cursor = before
     var count = pageSize
     while (true) {
-        val page = fetch(cursor, count)
-        if (page.isEmpty()) return true
-        if (page.size > count || page.first().listenedAt >= cursor ||
-            page.zipWithNext().any { (first, next) -> first.listenedAt < next.listenedAt }
-        ) throw IOException("Invalid ListenBrainz page")
-
-        val lastPage = page.size < count
-        val oldest = page.last().listenedAt
-        // Revisit the whole oldest second. The timestamp cursor cannot address individual records.
-        val complete = if (lastPage) page else page.takeWhile { it.listenedAt > oldest }
-        if (complete.isNotEmpty() && !consume(complete.distinctBy(ListeningRecord::key))) return lastPage
-        if (lastPage) return true
-        val next = oldest + 1
+        val page = fetch(cursor, count).completeListeningPage(cursor, count)
+        val next = page.nextBefore
+        if (page.records.isNotEmpty() && !consume(page.records)) return next == null
+        if (next == null) return true
         if (next == cursor) {
-            if (count == maxPageSize) throw IOException("ListenBrainz pagination did not advance")
-            count = maxPageSize
+            if (count == MAX_PAGE_SIZE) throw IOException("ListenBrainz pagination did not advance")
+            count = MAX_PAGE_SIZE
         } else {
             cursor = next
             count = pageSize
         }
     }
+}
+
+internal data class ListeningHistoryPage(val records: List<ListeningRecord>, val nextBefore: Long?)
+
+internal suspend fun readOlderListeningPage(
+    before: Long,
+    fetch: suspend (Long, Int) -> ListeningPage,
+): ListeningHistoryPage {
+    val count = LISTENING_RECENT_LIMIT
+    val page = fetch(before, count).completeListeningPage(before, count)
+    if (page.nextBefore != before) return page
+    val densePage = fetch(before, MAX_PAGE_SIZE).completeListeningPage(before, MAX_PAGE_SIZE)
+    if (densePage.nextBefore == before) throw IOException("ListenBrainz pagination did not advance")
+    return densePage
+}
+
+private fun ListeningPage.completeListeningPage(before: Long, count: Int): ListeningHistoryPage {
+    if (rawCount > count || (newestAt != null && newestAt >= before)) throw IOException("Invalid ListenBrainz page")
+    if (rawCount < count) return ListeningHistoryPage(records.distinctBy(ListeningRecord::key), null)
+
+    // Use the unfiltered cursor and revisit the whole oldest second on the next page.
+    val oldest = requireNotNull(oldestAt)
+    val complete = records.takeWhile { it.listenedAt > oldest }.distinctBy(ListeningRecord::key)
+    return ListeningHistoryPage(complete, oldest + 1)
+}
+
+private fun retainOlderHistory(
+    previousHead: List<ListeningRecord>,
+    newHead: List<ListeningRecord>,
+    older: ListeningOlderHistory,
+): ListeningOlderHistory {
+    if (older.nextBefore == null && !older.exhausted) return older
+    val keys = newHead.mapTo(HashSet(), ListeningRecord::key)
+    if (previousHead.none { it.key in keys }) return ListeningOlderHistory()
+    val oldest = newHead.last().listenedAt
+    val records = (previousHead + older.records).filter { it.listenedAt <= oldest && it.key !in keys }
+    return older.copy(records = records, issue = null)
 }
 
 private class ListeningRankings {

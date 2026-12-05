@@ -435,6 +435,9 @@
     <string name="listening_sync_days">%1$d 日前</string>
     <string name="listening_sync_no_cache">端末内にデータがありません</string>
     <string name="listening_sync_no_recent">最近の再生履歴がありません</string>
+    <string name="listening_sync_load_older">以前の再生履歴を読み込む</string>
+    <string name="listening_sync_history_offline">オフラインでは以前の履歴を読み込めません</string>
+    <string name="listening_sync_history_end">最も古い再生履歴に到達しました</string>
     <string name="listening_sync_no_chart">この期間の再生履歴がありません</string>
     <string name="listening_sync_chart_pending">ListenBrainz でランキングを集計中です。</string>
     <string name="listening_sync_refresh_failed">更新できませんでした。保存済みデータは保持されます。</string>

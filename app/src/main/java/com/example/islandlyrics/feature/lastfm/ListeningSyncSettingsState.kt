@@ -4,7 +4,12 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -90,6 +95,19 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
     val state = remember(context, scope) { ListeningSyncSettingsState(context, scope = scope) }
     DisposableEffect(state) {
         val prefs = AppPreferences.of(context)
+        val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
+        val networkListener = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                state.historyNetworkAvailable = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+
+            override fun onLost(network: Network) {
+                state.historyNetworkAvailable = false
+            }
+        }
+        state.historyNetworkAvailable = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        connectivity.registerDefaultNetworkCallback(networkListener, Handler(Looper.getMainLooper()))
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || key == AppPreferences.Keys.LISTENING_SYNC_ENABLED ||
                 key == AppPreferences.Keys.LASTFM_ENABLED || key == AppPreferences.Keys.LISTENBRAINZ_ENABLED ||
@@ -97,12 +115,15 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
             ) state.refreshPreferences()
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        onDispose {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            connectivity.unregisterNetworkCallback(networkListener)
+        }
     }
     LaunchedEffect(state) { state.loadAccount() }
     LaunchedEffect(
         state.platform, state.listenBrainzAccount, state.visibleTab, state.chartRange,
-        state.offline, state.refreshRequest, state.initializing,
+        state.historyOffline, state.refreshRequest, state.initializing,
     ) {
         state.loadHistory()
     }
@@ -132,6 +153,8 @@ internal class ListeningSyncSettingsState(
         private set
     var offline by mutableStateOf(OfflineModeManager.isEnabled(context))
         private set
+    var historyNetworkAvailable by mutableStateOf(true)
+    val historyOffline: Boolean get() = offline || !historyNetworkAvailable
     private var lastFmSelected by mutableStateOf(AppPreferences.isLastFmEnabled(prefs))
     private var listenBrainzSelected by mutableStateOf(AppPreferences.isListenBrainzEnabled(prefs))
 
@@ -195,6 +218,7 @@ internal class ListeningSyncSettingsState(
         if (platform == ListeningSyncPlatform.LAST_FM) lastFmSelected else listenBrainzSelected
 
     fun setTarget(value: Boolean) {
+        if (!enabled) return
         AppPreferences.setListeningSyncTarget(prefs, platform.preference, value)
         refreshPreferences()
     }
@@ -226,6 +250,7 @@ internal class ListeningSyncSettingsState(
         val (lastFm, pending, listenBrainz) = withContext(Dispatchers.IO) {
             Triple(lastFmStore.getCredentials(), lastFmStore.getPendingAuthorization(), listenBrainzStore.getAccount())
         }
+        if (listenBrainz?.userName != null) repository.resetOlderHistory(listenBrainz)
         lastFmCredentials = lastFm
         lastFmPending = pending != null
         apiKey = lastFm.apiKey
@@ -278,8 +303,25 @@ internal class ListeningSyncSettingsState(
             overview = visibleTab == ListeningSyncTab.OVERVIEW,
             range = chartRange.takeIf { visibleTab == ListeningSyncTab.CHARTS },
             force = force,
-            refreshAllowed = !offline && clearedAccount != userName,
+            refreshAllowed = !historyOffline && clearedAccount != userName,
         )
+    }
+
+    fun loadOlderHistory() {
+        val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
+        if (platform != ListeningSyncPlatform.LISTENBRAINZ || !canLoadOlderHistory(dashboard.value)) return
+        scope.launch { repository.loadOlder(account) }
+    }
+
+    fun canLoadOlderHistory(dashboard: ListeningDashboard): Boolean =
+        !historyOffline && !cleaningHistory && !dashboard.refreshing && !dashboard.older.loading &&
+            !dashboard.historyExhausted && dashboard.snapshot.recent != null
+
+    @StringRes
+    fun olderHistoryHint(dashboard: ListeningDashboard): Int? = when {
+        historyOffline -> R.string.listening_sync_history_offline
+        dashboard.historyExhausted -> R.string.listening_sync_history_end
+        else -> dashboard.older.issue?.label
     }
 
     fun openAccount() {
@@ -592,7 +634,16 @@ internal data class ListeningHistoryRow(
     val child: Boolean = false,
 )
 
-internal fun listeningHistoryRows(
+@Composable
+internal fun rememberListeningHistoryRows(
+    dashboard: ListeningDashboard,
+    collapse: Boolean,
+    expandedGroups: Set<Pair<Long, String>>,
+): List<ListeningHistoryRow> = remember(dashboard.snapshot.recent, dashboard.older.records, collapse, expandedGroups) {
+    listeningHistoryRows(dashboard.history, collapse, expandedGroups)
+}
+
+private fun listeningHistoryRows(
     records: List<ListeningRecord>,
     collapse: Boolean,
     expandedGroups: Set<Pair<Long, String>>,

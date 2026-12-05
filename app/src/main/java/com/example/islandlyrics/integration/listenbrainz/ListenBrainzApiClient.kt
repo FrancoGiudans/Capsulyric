@@ -2,6 +2,7 @@ package com.example.islandlyrics.integration.listenbrainz
 
 import android.os.SystemClock
 import com.example.islandlyrics.BuildConfig
+import com.example.islandlyrics.integration.scrobble.ListeningPage
 import com.example.islandlyrics.integration.scrobble.ListeningRank
 import com.example.islandlyrics.integration.scrobble.ListeningRecord
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
@@ -39,23 +40,34 @@ internal class ListenBrainzApiClient(
         }
     }
 
-    suspend fun listens(token: String, user: String, before: Long, count: Int): Result<List<ListeningRecord>> {
+    suspend fun listens(token: String, user: String, before: Long, count: Int): Result<ListeningPage> {
         val url = userEndpoint(user, "listens")
             .addQueryParameter("max_ts", before.toString())
             .addQueryParameter("count", count.toString()).build()
         return request(token, url).mapCatching { response ->
-            requireNotNull(response).getJSONObject("payload").listenRows { row ->
-                ListeningRecord(row.readTrack(), row.getLong("listened_at").also { require(it >= 0) },
-                    row.optionalString("recording_msid"))
+            val rows = requireNotNull(response).getJSONObject("payload").listenRows()
+            var newest: Long? = null
+            var oldest: Long? = null
+            val records = buildList {
+                for (index in 0 until rows.length()) {
+                    val row = rows.getJSONObject(index)
+                    val timestamp = row.getLong("listened_at")
+                    require(timestamp >= 0 && timestamp <= (oldest ?: before - 1))
+                    if (newest == null) newest = timestamp
+                    oldest = timestamp
+                    val track = row.readTrack() ?: continue
+                    add(ListeningRecord(track, timestamp, row.optionalString("recording_msid")))
+                }
             }
+            ListeningPage(records, rows.length(), newest, oldest)
         }
     }
 
     suspend fun playingNow(token: String, user: String): Result<ListeningTrack?> =
         request(token, userEndpoint(user, "playing-now").build()).mapCatching {
-            val listens = requireNotNull(it).getJSONObject("payload").listenRows(JSONObject::readTrack)
-            require(listens.size <= 1)
-            listens.firstOrNull()
+            val rows = requireNotNull(it).getJSONObject("payload").listenRows()
+            require(rows.length() <= 1)
+            rows.optJSONObject(0)?.readTrack()
         }
 
     suspend fun listenCount(token: String, user: String): Result<Long> =
@@ -71,13 +83,15 @@ internal class ListenBrainzApiClient(
                 require(payload.getString("range") == "all_time")
                 val rows = payload.getJSONArray("recordings")
                 require(rows.length() <= count && payload.getInt("count") == rows.length())
-                List(rows.length()) { index ->
-                    val row = rows.getJSONObject(index)
-                    ListeningRank(
-                        ListeningTrack(row.getString("track_name"), row.getString("artist_name"),
-                            row.optionalString("release_name"), row.optionalString("recording_mbid")),
-                        row.getLong("listen_count").also { require(it > 0) },
-                    )
+                buildList {
+                    for (index in 0 until rows.length()) {
+                        val row = rows.optJSONObject(index) ?: continue
+                        val title = row.optionalString("track_name") ?: continue
+                        val artist = row.optionalString("artist_name") ?: continue
+                        val track = ListeningTrack(title, artist, row.optionalString("release_name"),
+                            row.optionalString("recording_mbid"))
+                        add(ListeningRank(track, row.getLong("listen_count").also { require(it > 0) }))
+                    }
                 }
             }
         }
@@ -190,22 +204,24 @@ internal class ListenBrainzApiClient(
 private fun JSONObject.optionalString(key: String): String? =
     optString(key).takeIf { !isNull(key) && it.isNotBlank() }
 
-private inline fun <T> JSONObject.listenRows(parse: (JSONObject) -> T): List<T> {
+private fun JSONObject.listenRows(): JSONArray {
     val rows = getJSONArray("listens")
     if (has("count")) require(getInt("count") == rows.length())
-    return List(rows.length()) { parse(rows.getJSONObject(it)) }
+    return rows
 }
 
-private fun JSONObject.readTrack(): ListeningTrack {
-    val track = getJSONObject("track_metadata")
+private fun JSONObject.readTrack(): ListeningTrack? {
+    val track = optJSONObject("track_metadata") ?: return null
+    val title = track.optionalString("track_name") ?: return null
+    val artist = track.optionalString("artist_name") ?: return null
     val info = track.optJSONObject("additional_info")
     val mapping = track.optJSONObject("mbid_mapping")
     val release = mapping?.optionalString("caa_release_mbid") ?: info?.optionalString("release_mbid")
     val cover = release?.let { runCatching { UUID.fromString(it).toString() }.getOrNull() }
         ?.let { "https://coverartarchive.org/release/$it/front-250" }
     return ListeningTrack(
-        title = track.getString("track_name").also { require(it.isNotBlank()) },
-        artist = track.getString("artist_name").also { require(it.isNotBlank()) },
+        title = title,
+        artist = artist,
         album = track.optionalString("release_name"),
         recordingMbid = mapping?.optionalString("recording_mbid") ?: info?.optionalString("recording_mbid"),
         coverUrl = cover,
