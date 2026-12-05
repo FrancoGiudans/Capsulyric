@@ -435,7 +435,11 @@
     <string name="listening_sync_days">%1$d 天前</string>
     <string name="listening_sync_no_cache">暂无本机缓存数据</string>
     <string name="listening_sync_no_recent">暂无听歌记录</string>
-    <string name="listening_sync_load_older">加载更早记录</string>
+    <string name="listening_sync_history_page">第 %1$s 页</string>
+    <string name="listening_sync_history_page_total">第 %1$s / %2$s 页</string>
+    <string name="listening_sync_history_previous">上一页</string>
+    <string name="listening_sync_history_next">下一页</string>
+    <string name="listening_sync_history_first">返回第 1 页</string>
     <string name="listening_sync_history_offline">离线时无法加载更早记录</string>
     <string name="listening_sync_history_end">已到最早的听歌记录</string>
     <string name="listening_sync_no_chart">此时段暂无记录</string>

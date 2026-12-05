@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,7 +44,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -55,6 +53,8 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MusicNote
@@ -62,11 +62,14 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,6 +107,7 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -113,6 +117,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.example.islandlyrics.R
+import com.example.islandlyrics.feature.lastfm.ListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryRow
 import com.example.islandlyrics.feature.lastfm.ListeningSyncCover
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
@@ -122,9 +127,11 @@ import com.example.islandlyrics.feature.lastfm.ListeningSyncTab
 import com.example.islandlyrics.feature.lastfm.currentTrack
 import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningCount
+import com.example.islandlyrics.feature.lastfm.listeningHistoryPageLabel
 import com.example.islandlyrics.feature.lastfm.relativeListeningTime
 import com.example.islandlyrics.feature.lastfm.rememberListeningClock
-import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryRows
+import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryListState
+import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.todayIsCurrent
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
@@ -187,10 +194,16 @@ fun LastFmSettingsScreen(
             if (sync.initializing) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             } else {
-                val rows = if (sync.platform == ListeningSyncPlatform.LISTENBRAINZ && sync.visibleTab == ListeningSyncTab.OVERVIEW) {
-                    rememberListeningHistoryRows(dashboard, sync.collapseRepeats, sync.expandedGroups)
-                } else emptyList()
+                val notice = sync.notice.takeIf { sync.overlay == null && sync.connected }
+                val pages = if (sync.connected && sync.platform == ListeningSyncPlatform.LISTENBRAINZ &&
+                    sync.visibleTab == ListeningSyncTab.OVERVIEW
+                ) rememberListeningHistoryPages(dashboard, sync.collapseRepeats) else null
+                val page = pages?.loadedPage(sync.historyPage) ?: 1
+                val expandedGroups = sync.expandedGroups
+                val rows = remember(pages, page, expandedGroups) { pages?.rows(page, expandedGroups).orEmpty() }
+                val listState = rememberListeningHistoryListState(page, pages != null, notice != null)
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize().imePadding(),
                     contentPadding = padding.adaptiveContentPadding(
                         layoutDirection = LocalLayoutDirection.current,
@@ -213,22 +226,20 @@ fun LastFmSettingsScreen(
                             MaterialCredentials(sync, inSheet = false)
                         }
                     }
-                    sync.notice?.let { message ->
-                        if (sync.overlay == null && sync.connected) item { MaterialMessage(stringResource(message)) }
-                    }
+                    notice?.let { message -> item { MaterialMessage(stringResource(message)) } }
 
                     if (sync.visibleTab == ListeningSyncTab.RULES) {
                         item { MaterialRules(sync) }
                     } else if (sync.platform == ListeningSyncPlatform.LAST_FM) {
                         item { MaterialLastFmInfo(sync) }
-                    } else if (sync.connected && sync.visibleTab == ListeningSyncTab.OVERVIEW) {
+                    } else if (pages != null) {
                         item { MaterialKpis(dashboard, now) }
                         item { MaterialHistoryHeader(sync, dashboard, now) }
                         dashboard.issue?.let { issue -> item {
                             MaterialMessage(stringResource(issue.label), Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
                         } }
                         val snapshot = dashboard.snapshot
-                        val current = dashboard.currentTrack(now, sync.historyOffline)
+                        val current = if (page == 1) dashboard.currentTrack(now, sync.historyOffline) else null
                         val totals = snapshot.charts[ListeningChartRange.ALL_TIME]?.value.orEmpty()
                             .associate { it.track.identity to it.count }
                         if (current != null) item {
@@ -243,7 +254,7 @@ fun LastFmSettingsScreen(
                                 R.string.listening_sync_no_cache
                             } else R.string.listening_sync_no_recent), Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
                         }
-                        item { MaterialOlderHistory(sync, dashboard) }
+                        item { MaterialHistoryPager(sync, dashboard, pages, page) }
                     } else if (sync.connected) {
                         val chart = dashboard.snapshot.charts[sync.chartRange]
                         item { MaterialChartHeader(sync, dashboard, chart?.updatedAt, now) }
@@ -451,27 +462,55 @@ private fun MaterialChartHeader(sync: ListeningSyncSettingsState, dashboard: Lis
 @Composable
 private fun MaterialRefresh(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard) {
     IconButton(onClick = sync::refreshHistory,
-        enabled = !sync.historyOffline && !dashboard.refreshing && !dashboard.older.loading && !sync.cleaningHistory) {
+        enabled = !sync.historyOffline && !dashboard.refreshing && !dashboard.older.loading &&
+            !sync.loadingHistoryPage && !sync.cleaningHistory) {
         if (dashboard.refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         else Icon(Icons.Default.Refresh, stringResource(R.string.listening_sync_refresh))
     }
 }
 
 @Composable
-private fun MaterialOlderHistory(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard) {
+private fun MaterialHistoryPager(
+    sync: ListeningSyncSettingsState,
+    dashboard: ListeningDashboard,
+    pages: ListeningHistoryPages,
+    page: Int,
+) {
+    val colors = MaterialTheme.colorScheme
+    val label = listeningHistoryPageLabel(page, pages.totalPages(dashboard.snapshot.allTime?.value, dashboard.historyExhausted))
+    val firstPage = stringResource(R.string.listening_sync_history_first)
+    val canGoForward = !sync.loadingHistoryPage && !sync.cleaningHistory &&
+        (pages.hasPage(page + 1) || sync.canLoadOlderHistory(dashboard))
     Column(
         Modifier.fillMaxWidth().clip(listeningRowShape(first = false, last = true))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 12.dp, vertical = 4.dp),
+            .background(colors.surfaceContainerLow).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TextButton(onClick = sync::loadOlderHistory, enabled = sync.canLoadOlderHistory(dashboard)) {
-            if (dashboard.older.loading) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilledTonalIconButton(onClick = { sync.showHistoryPage(page - 1) }, enabled = page > 1) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.listening_sync_history_previous))
             }
-            Text(stringResource(R.string.listening_sync_load_older))
+            FilledTonalButton(
+                onClick = { sync.showHistoryPage(1) },
+                enabled = page > 1,
+                modifier = Modifier.weight(1f, fill = false).semantics { if (page > 1) onClick(label = firstPage, action = null) },
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    disabledContainerColor = colors.secondaryContainer,
+                    disabledContentColor = colors.onSecondaryContainer,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+            ) {
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            FilledTonalIconButton(
+                onClick = { sync.nextHistoryPage(pages) },
+                enabled = canGoForward,
+            ) {
+                if (sync.loadingHistoryPage) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.listening_sync_history_next))
+            }
         }
-        sync.olderHistoryHint(dashboard)?.let {
+        sync.olderHistoryHint(dashboard, pages, page)?.let {
             Text(stringResource(it), Modifier.padding(bottom = 8.dp),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center)

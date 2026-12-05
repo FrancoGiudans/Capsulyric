@@ -435,7 +435,11 @@
     <string name="listening_sync_days">%1$d 天前</string>
     <string name="listening_sync_no_cache">尚無本機快取資料</string>
     <string name="listening_sync_no_recent">尚無聽歌紀錄</string>
-    <string name="listening_sync_load_older">載入更早紀錄</string>
+    <string name="listening_sync_history_page">第 %1$s 頁</string>
+    <string name="listening_sync_history_page_total">第 %1$s / %2$s 頁</string>
+    <string name="listening_sync_history_previous">上一頁</string>
+    <string name="listening_sync_history_next">下一頁</string>
+    <string name="listening_sync_history_first">返回第 1 頁</string>
     <string name="listening_sync_history_offline">離線時無法載入更早紀錄</string>
     <string name="listening_sync_history_end">已到最早的聽歌紀錄</string>
     <string name="listening_sync_no_chart">此時段尚無紀錄</string>

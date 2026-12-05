@@ -11,6 +11,8 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.StringRes
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -144,6 +146,7 @@ internal class ListeningSyncSettingsState(
     private val notices = mutableStateMapOf<ListeningSyncPlatform, Int>()
     private var clearedAccount: String? = null
     private var handledRefreshRequest = 0
+    private var historyPageLoad by mutableStateOf<Job?>(null)
 
     val dashboard = repository.dashboard
 
@@ -174,6 +177,9 @@ internal class ListeningSyncSettingsState(
         private set
     var expandedGroups by mutableStateOf<Set<Pair<Long, String>>>(emptySet())
         private set
+    var historyPage by mutableIntStateOf(1)
+        private set
+    val loadingHistoryPage: Boolean get() = historyPageLoad != null
     var refreshRequest by mutableIntStateOf(0)
         private set
 
@@ -269,7 +275,7 @@ internal class ListeningSyncSettingsState(
     fun selectPlatform(value: ListeningSyncPlatform) {
         if (value == platform) return
         closeOverlay()
-        expandedGroups = emptySet()
+        resetHistoryPage()
         platform = value
         prefs.edit { putString(LAST_PLATFORM, value.name) }
     }
@@ -280,7 +286,7 @@ internal class ListeningSyncSettingsState(
 
     fun toggleCollapse() {
         collapseRepeats = !collapseRepeats
-        expandedGroups = emptySet()
+        resetHistoryPage()
     }
 
     fun toggleGroup(key: Pair<Long, String>) {
@@ -307,21 +313,58 @@ internal class ListeningSyncSettingsState(
         )
     }
 
-    fun loadOlderHistory() {
+    fun showHistoryPage(page: Int) {
+        historyPageLoad?.cancel()
+        historyPageLoad = null
+        historyPage = page
+    }
+
+    private fun resetHistoryPage() {
+        showHistoryPage(1)
+        expandedGroups = emptySet()
+    }
+
+    fun nextHistoryPage(pages: ListeningHistoryPages) {
+        if (loadingHistoryPage || cleaningHistory) return
         val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
-        if (platform != ListeningSyncPlatform.LISTENBRAINZ || !canLoadOlderHistory(dashboard.value)) return
-        scope.launch { repository.loadOlder(account) }
+        val current = dashboard.value
+        if (platform != ListeningSyncPlatform.LISTENBRAINZ || current.account != account) return
+
+        val nextPage = pages.loadedPage(historyPage) + 1
+        val canLoad = canLoadOlderHistory(current)
+        // Fill an incomplete online page before opening it so a later batch does not hide rows on that page.
+        if (pages.hasPage(nextPage) && (!canLoad || pages.hasFullPage(nextPage))) {
+            showHistoryPage(nextPage)
+            return
+        }
+        if (!canLoad) return
+
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                repository.loadOlder(account)
+                currentCoroutineContext().ensureActive()
+                val updated = dashboard.value
+                if (updated.account == account && visibleTab == ListeningSyncTab.OVERVIEW &&
+                    ListeningHistoryPages(updated.history, collapseRepeats).hasPage(nextPage)
+                ) historyPage = nextPage
+            } finally {
+                if (historyPageLoad === currentCoroutineContext().job) historyPageLoad = null
+            }
+        }
+        historyPageLoad = job
+        job.start()
     }
 
     fun canLoadOlderHistory(dashboard: ListeningDashboard): Boolean =
-        !historyOffline && !cleaningHistory && !dashboard.refreshing && !dashboard.older.loading &&
+        !loadingHistoryPage && !historyOffline && !cleaningHistory && !dashboard.refreshing && !dashboard.older.loading &&
             !dashboard.historyExhausted && dashboard.snapshot.recent != null
 
     @StringRes
-    fun olderHistoryHint(dashboard: ListeningDashboard): Int? = when {
-        historyOffline -> R.string.listening_sync_history_offline
-        dashboard.historyExhausted -> R.string.listening_sync_history_end
-        else -> dashboard.older.issue?.label
+    fun olderHistoryHint(dashboard: ListeningDashboard, pages: ListeningHistoryPages, page: Int): Int? = when {
+        !pages.hasPage(page + 1) && historyOffline -> R.string.listening_sync_history_offline
+        !pages.hasPage(page + 1) && dashboard.historyExhausted -> R.string.listening_sync_history_end
+        !pages.hasFullPage(page + 1) && !historyOffline -> dashboard.older.issue?.label
+        else -> null
     }
 
     fun openAccount() {
@@ -451,7 +494,7 @@ internal class ListeningSyncSettingsState(
             clearedAccount = null
             listenBrainzAccount = verified
             token = ""
-            expandedGroups = emptySet()
+            resetHistoryPage()
             true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -465,9 +508,9 @@ internal class ListeningSyncSettingsState(
         accountAction(ListeningSyncPlatform.LISTENBRAINZ, R.string.listening_sync_clear_failed) {
             clearedAccount = account.userName
             cleaningHistory = true
+            resetHistoryPage()
             try {
                 withContext(NonCancellable) { repository.invalidate(account) }
-                expandedGroups = emptySet()
                 closeOverlay()
                 notices[ListeningSyncPlatform.LISTENBRAINZ] = R.string.listening_sync_cache_cleared
             } finally {
@@ -480,6 +523,7 @@ internal class ListeningSyncSettingsState(
         val selectedPlatform = platform
         val expectedLastFm = lastFmCredentials
         val expectedListenBrainz = listenBrainzAccount
+        resetHistoryPage()
         closeOverlay()
         accountAction(selectedPlatform, R.string.listening_sync_disconnect_failed, replace = true) {
             when (selectedPlatform) {
@@ -503,7 +547,6 @@ internal class ListeningSyncSettingsState(
                         }
                         listenBrainzAccount = null
                         clearedAccount = null
-                        expandedGroups = emptySet()
                         token = ""
                     } finally {
                         cleaningHistory = false
@@ -635,27 +678,69 @@ internal data class ListeningHistoryRow(
 )
 
 @Composable
-internal fun rememberListeningHistoryRows(
+internal fun rememberListeningHistoryPages(
     dashboard: ListeningDashboard,
     collapse: Boolean,
-    expandedGroups: Set<Pair<Long, String>>,
-): List<ListeningHistoryRow> = remember(dashboard.snapshot.recent, dashboard.older.records, collapse, expandedGroups) {
-    listeningHistoryRows(dashboard.history, collapse, expandedGroups)
+): ListeningHistoryPages = remember(dashboard.snapshot.recent, dashboard.older.records, collapse) {
+    ListeningHistoryPages(dashboard.history, collapse)
 }
 
-private fun listeningHistoryRows(
-    records: List<ListeningRecord>,
-    collapse: Boolean,
-    expandedGroups: Set<Pair<Long, String>>,
-): List<ListeningHistoryRow> = if (!collapse) {
-    records.map { ListeningHistoryRow(it) }
-} else {
-    buildList {
-        for (group in groupListeningRecords(records)) {
-            val head = group.records.first()
-            val expanded = head.key in expandedGroups
-            add(ListeningHistoryRow(head, group.records.size, expanded))
-            if (expanded) group.records.drop(1).forEach { add(ListeningHistoryRow(it, child = true)) }
+@Composable
+internal fun rememberListeningHistoryListState(page: Int, showHistory: Boolean, showNotice: Boolean): LazyListState {
+    val state = rememberLazyListState()
+    var previousPage by remember { mutableIntStateOf(page) }
+    LaunchedEffect(page) {
+        val changed = previousPage != page
+        previousPage = page
+        if (changed && showHistory) {
+            // The account, tabs and KPI precede the history header, plus the optional notice.
+            state.scrollToItem(if (showNotice) 4 else 3)
         }
+    }
+    return state
+}
+
+@Composable
+internal fun listeningHistoryPageLabel(page: Int, totalPages: Long?): String =
+    if (totalPages == null) stringResource(R.string.listening_sync_history_page, listeningCount(page.toLong()))
+    else stringResource(R.string.listening_sync_history_page_total, listeningCount(page.toLong()), listeningCount(totalPages))
+
+internal class ListeningHistoryPages(
+    private val records: List<ListeningRecord>,
+    private val collapse: Boolean,
+) {
+    private val groups = if (collapse) groupListeningRecords(records) else null
+    private val itemCount = groups?.size ?: records.size
+    private val pageCount = pageCount(itemCount.toLong()).toInt()
+
+    fun loadedPage(page: Int): Int = page.coerceIn(1, pageCount)
+
+    fun hasPage(page: Int): Boolean = page in 1..pageCount
+
+    fun hasFullPage(page: Int): Boolean = page.toLong() * PAGE_SIZE <= itemCount
+
+    fun totalPages(allTime: Long?, exhausted: Boolean): Long? {
+        if (collapse || allTime == null) return null
+        return if (exhausted) pageCount.toLong() else maxOf(pageCount.toLong(), pageCount(allTime))
+    }
+
+    fun rows(page: Int, expandedGroups: Set<Pair<Long, String>>): List<ListeningHistoryRow> {
+        val start = (loadedPage(page) - 1) * PAGE_SIZE
+        val end = start + minOf(PAGE_SIZE, itemCount - start)
+        if (groups == null) return records.subList(start, end).map { ListeningHistoryRow(it) }
+        return buildList {
+            for (group in groups.subList(start, end)) {
+                val head = group.records.first()
+                val expanded = head.key in expandedGroups
+                add(ListeningHistoryRow(head, group.records.size, expanded))
+                if (expanded) group.records.drop(1).forEach { add(ListeningHistoryRow(it, child = true)) }
+            }
+        }
+    }
+
+    private fun pageCount(count: Long): Long = (count.coerceAtLeast(1) - 1) / PAGE_SIZE + 1
+
+    private companion object {
+        const val PAGE_SIZE = 20
     }
 }

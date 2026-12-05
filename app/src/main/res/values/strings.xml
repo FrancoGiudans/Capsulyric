@@ -480,7 +480,11 @@
     <string name="listening_sync_days">%1$d d ago</string>
     <string name="listening_sync_no_cache">No local data yet</string>
     <string name="listening_sync_no_recent">No recent listens</string>
-    <string name="listening_sync_load_older">Load older listens</string>
+    <string name="listening_sync_history_page">Page %1$s</string>
+    <string name="listening_sync_history_page_total">Page %1$s / %2$s</string>
+    <string name="listening_sync_history_previous">Previous page</string>
+    <string name="listening_sync_history_next">Next page</string>
+    <string name="listening_sync_history_first">Return to page 1</string>
     <string name="listening_sync_history_offline">Older listens are unavailable offline</string>
     <string name="listening_sync_history_end">You’ve reached the earliest listen</string>
     <string name="listening_sync_no_chart">No listens in this period</string>

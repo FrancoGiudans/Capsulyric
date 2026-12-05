@@ -32,14 +32,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +57,8 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.feature.lastfm.ListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryRow
 import com.example.islandlyrics.feature.lastfm.ListeningSyncCover
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
@@ -78,9 +80,11 @@ import com.example.islandlyrics.feature.lastfm.ListeningSyncTab
 import com.example.islandlyrics.feature.lastfm.currentTrack
 import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningCount
+import com.example.islandlyrics.feature.lastfm.listeningHistoryPageLabel
 import com.example.islandlyrics.feature.lastfm.relativeListeningTime
 import com.example.islandlyrics.feature.lastfm.rememberListeningClock
-import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryRows
+import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryListState
+import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.todayIsCurrent
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
@@ -102,7 +106,6 @@ import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.miuix.search.LocalRelatedSettingsNavigator
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -123,6 +126,8 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -167,10 +172,16 @@ fun MiuixLastFmSettingsScreen(
             if (sync.initializing) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             } else {
-                val rows = if (sync.platform == ListeningSyncPlatform.LISTENBRAINZ && sync.visibleTab == ListeningSyncTab.OVERVIEW) {
-                    rememberListeningHistoryRows(dashboard, sync.collapseRepeats, sync.expandedGroups)
-                } else emptyList()
+                val notice = sync.notice.takeIf { sync.overlay == null && sync.connected }
+                val pages = if (sync.connected && sync.platform == ListeningSyncPlatform.LISTENBRAINZ &&
+                    sync.visibleTab == ListeningSyncTab.OVERVIEW
+                ) rememberListeningHistoryPages(dashboard, sync.collapseRepeats) else null
+                val page = pages?.loadedPage(sync.historyPage) ?: 1
+                val expandedGroups = sync.expandedGroups
+                val rows = remember(pages, page, expandedGroups) { pages?.rows(page, expandedGroups).orEmpty() }
+                val listState = rememberListeningHistoryListState(page, pages != null, notice != null)
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize().imePadding().miuixPageScroll(scrollBehavior),
                     contentPadding = padding.adaptiveContentPadding(
                         layoutDirection = LocalLayoutDirection.current,
@@ -191,22 +202,20 @@ fun MiuixLastFmSettingsScreen(
                             MiuixCredentials(sync, inSheet = false)
                         }
                     }
-                    sync.notice?.let { message ->
-                        if (sync.overlay == null && sync.connected) item { MiuixMessage(stringResource(message)) }
-                    }
+                    notice?.let { message -> item { MiuixMessage(stringResource(message)) } }
 
                     if (sync.visibleTab == ListeningSyncTab.RULES) {
                         item { MiuixRules(sync) }
                     } else if (sync.platform == ListeningSyncPlatform.LAST_FM) {
                         item { MiuixLastFmInfo(sync) }
-                    } else if (sync.connected && sync.visibleTab == ListeningSyncTab.OVERVIEW) {
+                    } else if (pages != null) {
                         item { MiuixKpis(dashboard, now) }
                         item { MiuixHistoryHeader(sync, dashboard, now) }
                         dashboard.issue?.let { issue -> item {
                             MiuixMessage(stringResource(issue.label), Modifier.background(MiuixTheme.colorScheme.surfaceContainer))
                         } }
                         val snapshot = dashboard.snapshot
-                        val current = dashboard.currentTrack(now, sync.historyOffline)
+                        val current = if (page == 1) dashboard.currentTrack(now, sync.historyOffline) else null
                         val totals = snapshot.charts[ListeningChartRange.ALL_TIME]?.value.orEmpty()
                             .associate { it.track.identity to it.count }
                         if (current != null) item {
@@ -221,7 +230,7 @@ fun MiuixLastFmSettingsScreen(
                                 R.string.listening_sync_no_cache
                             } else R.string.listening_sync_no_recent), Modifier.background(MiuixTheme.colorScheme.surfaceContainer))
                         }
-                        item { MiuixOlderHistory(sync, dashboard) }
+                        item { MiuixHistoryPager(sync, dashboard, pages, page) }
                     } else if (sync.connected) {
                         val chart = dashboard.snapshot.charts[sync.chartRange]
                         item { MiuixChartHeader(sync, dashboard, chart?.updatedAt, now) }
@@ -400,7 +409,8 @@ private fun MiuixChartHeader(sync: ListeningSyncSettingsState, dashboard: Listen
 
 @Composable
 private fun MiuixRefresh(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard) {
-    val canRefresh = !sync.historyOffline && !dashboard.refreshing && !dashboard.older.loading && !sync.cleaningHistory
+    val canRefresh = !sync.historyOffline && !dashboard.refreshing && !dashboard.older.loading &&
+        !sync.loadingHistoryPage && !sync.cleaningHistory
     IconButton(
         onClick = sync::refreshHistory,
         enabled = canRefresh,
@@ -418,26 +428,64 @@ private fun MiuixRefresh(sync: ListeningSyncSettingsState, dashboard: ListeningD
 }
 
 @Composable
-private fun MiuixOlderHistory(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard) {
+private fun MiuixHistoryPager(
+    sync: ListeningSyncSettingsState,
+    dashboard: ListeningDashboard,
+    pages: ListeningHistoryPages,
+    page: Int,
+) {
     val colors = MiuixTheme.colorScheme
+    val label = listeningHistoryPageLabel(page, pages.totalPages(dashboard.snapshot.allTime?.value, dashboard.historyExhausted))
+    val firstPage = stringResource(R.string.listening_sync_history_first)
+    val canGoBack = page > 1
+    val canGoForward = !sync.loadingHistoryPage && !sync.cleaningHistory &&
+        (pages.hasPage(page + 1) || sync.canLoadOlderHistory(dashboard))
     Column(
         Modifier.fillMaxWidth().clip(listeningRowShape(first = false, last = true))
             .background(colors.surfaceContainer).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Button(
-            onClick = sync::loadOlderHistory,
-            enabled = sync.canLoadOlderHistory(dashboard),
-            minHeight = 40.dp,
-            insideMargin = PaddingValues(horizontal = 12.dp),
-        ) {
-            if (dashboard.older.loading) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconButton(
+                onClick = { sync.showHistoryPage(page - 1) },
+                modifier = Modifier.semantics(mergeDescendants = true) { if (!canGoBack) disabled() },
+                enabled = canGoBack,
+                minHeight = 44.dp,
+                minWidth = 44.dp,
+            ) {
+                Icon(MiuixIcons.ChevronBackward, stringResource(R.string.listening_sync_history_previous), Modifier.size(20.dp),
+                    tint = if (canGoBack) colors.onSurface else colors.onSurfaceVariantSummary)
             }
-            Text(stringResource(R.string.listening_sync_load_older), style = MiuixTheme.textStyles.footnote1)
+            TextButton(
+                text = label,
+                onClick = { sync.showHistoryPage(1) },
+                enabled = canGoBack,
+                modifier = Modifier.weight(1f, fill = false).semantics { if (canGoBack) onClick(label = firstPage, action = null) },
+                cornerRadius = 22.dp,
+                minHeight = 44.dp,
+                minWidth = 0.dp,
+                insideMargin = PaddingValues(horizontal = 14.dp),
+                colors = ButtonDefaults.textButtonColors(
+                    color = colors.secondaryContainer,
+                    disabledColor = colors.secondaryContainer,
+                    textColor = colors.onSurface,
+                    disabledTextColor = colors.onSurface,
+                ),
+                textStyle = MiuixTheme.textStyles.footnote1,
+            )
+            IconButton(
+                onClick = { sync.nextHistoryPage(pages) },
+                modifier = Modifier.semantics(mergeDescendants = true) { if (!canGoForward) disabled() },
+                enabled = canGoForward,
+                minHeight = 44.dp,
+                minWidth = 44.dp,
+            ) {
+                if (sync.loadingHistoryPage) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Icon(MiuixIcons.ChevronForward, stringResource(R.string.listening_sync_history_next), Modifier.size(20.dp),
+                    tint = if (canGoForward) colors.onSurface else colors.onSurfaceVariantSummary)
+            }
         }
-        sync.olderHistoryHint(dashboard)?.let {
+        sync.olderHistoryHint(dashboard, pages, page)?.let {
             Text(stringResource(it), Modifier.padding(top = 4.dp, bottom = 8.dp),
                 style = MiuixTheme.textStyles.footnote2, color = colors.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center)
