@@ -1,6 +1,8 @@
 package com.example.islandlyrics.integration.scrobble
 
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,14 +14,17 @@ class ListeningSyncReadRepositoryTest {
 
     @Test
     fun overviewCountsTheFullWindowAndKeepsOnlyTheRecentListLimit() = runBlocking {
-        val plays = (0L..600L).map { record(now - it) } + record(now - 604_801)
-        val result = readListeningOverview(now, now - 100, "2026-12-05", emptyList(), pages(plays))
+        val local = Instant.ofEpochSecond(now).atZone(ZoneId.of("Asia/Kathmandu"))
+        val calendar = FootprintCalendar(local.toLocalDate(), local.zone)
+        val afterMidnight = calendar.startOfDay(calendar.today) + 100
+        val plays = (0L..600L).map { record(afterMidnight - it) } + record(afterMidnight - 604_801)
+        val result = readListeningOverview(afterMidnight, calendar, emptyList(), pages(plays))
 
         assertEquals(101L, result.totals.today)
         assertEquals(601L, result.totals.week)
         assertEquals(601L, result.window.ranks(ListeningChartRange.WEEK).single().count)
         assertEquals(LISTENING_RECENT_LIMIT, result.recent.size)
-        assertEquals(now - 99, result.recent.last().listenedAt)
+        assertEquals(afterMidnight - 99, result.recent.last().listenedAt)
         assertFalse(result.historyExhausted)
     }
 
@@ -44,11 +49,24 @@ class ListeningSyncReadRepositoryTest {
         val overlap = record(now - 1)
         val removed = record(now - 2, "Deleted")
         val result = readListeningOverview(
-            now, now - 100, "2026-12-05", listOf(overlap, removed), pages(listOf(first, overlap)),
+            now, footprintCalendar(now), listOf(overlap, removed), pages(listOf(first, overlap)),
         )
 
         assertEquals(listOf(first, overlap), result.recent)
         assertTrue(result.historyExhausted)
+    }
+
+    @Test
+    fun overviewUsesSevenLocalDatesAndKeepsTheRollingChartWindow() = runBlocking {
+        val local = Instant.parse("2026-12-06T12:00:00Z").atZone(ZoneId.of("Asia/Kolkata"))
+        val calendar = FootprintCalendar(local.toLocalDate(), local.zone)
+        val firstDay = calendar.startOfDay(calendar.today.minusDays(6))
+        val result = readListeningOverview(local.toEpochSecond(), calendar, emptyList(),
+            pages(listOf(record(local.toEpochSecond()), record(firstDay), record(firstDay - 1))))
+
+        assertEquals(2L, result.totals.week)
+        assertEquals("Asia/Kolkata", result.totals.localZone)
+        assertEquals(3L, result.window.ranks(ListeningChartRange.WEEK).single().count)
     }
 
     @Test

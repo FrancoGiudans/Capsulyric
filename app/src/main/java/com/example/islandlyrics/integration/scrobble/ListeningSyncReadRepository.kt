@@ -15,6 +15,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,7 +60,7 @@ internal data class ListeningRank(
 ) {
     val recordingKey: String? get() = artist?.let { recordingIdentity(name, it, recordingMbid) }
 }
-internal data class ListeningTotals(val today: Long, val week: Long, val localDate: String)
+internal data class ListeningTotals(val today: Long, val week: Long, val localDate: String, val localZone: String? = null)
 internal data class ListeningSnapshotValue<T>(val value: T, val updatedAt: Long)
 
 internal enum class ListeningChartRange(val days: Int) {
@@ -135,12 +136,15 @@ internal data class ListeningDashboard(
 }
 
 internal class ListeningSyncReadRepository(
-    context: Context,
+    private val context: Context,
     private val api: ListenBrainzApiClient =
         ListenBrainzApiClient { !OfflineModeManager.isEnabled(context) },
 ) {
     private val accounts = ListenBrainzSecureStore(context)
     private val store = ListeningSyncSnapshotStore(context)
+    val footprint = ListeningFootprintSync(ListeningFootprintStore(context), api, accounts)
+    private val mutableRestores = MutableStateFlow(0)
+    val restoredCredentials = mutableRestores.asStateFlow()
     private val lock = Mutex()
     private var inFlight: Job? = null
     private val mutableDashboard = MutableStateFlow(ListeningDashboard())
@@ -177,10 +181,12 @@ internal class ListeningSyncReadRepository(
         val now = System.currentTimeMillis() / 1_000
         val zone = ZoneId.systemDefault()
         val today = Instant.ofEpochSecond(now).atZone(zone).toLocalDate()
+        val calendar = FootprintCalendar(today, zone)
         val snapshot = initial.snapshot
+        val totals = snapshot.totals?.value
         val overviewDue = overview && (force || !snapshot.recent.isFresh(now, OVERVIEW_TTL) ||
             !snapshot.totals.isFresh(now, OVERVIEW_TTL) ||
-            snapshot.totals?.value?.localDate != today.toString())
+            totals?.localDate != today.toString() || totals.localZone != zone.id)
         val countDue = overview && (force || !snapshot.allTime.isFresh(now, OVERVIEW_TTL))
         val chartToRefresh = chart?.takeIf { requested ->
             force || if (requested.range == ListeningChartRange.ALL_TIME) {
@@ -227,8 +233,7 @@ internal class ListeningSyncReadRepository(
             if (!refreshAllowed || !(overviewDue || countDue || chartToRefresh != null || playingDue)) return@withContext
             publish { it.copy(refreshing = true, issue = null) }
             if (overviewDue) refreshPart {
-                val todayStart = today.atStartOfDay(zone).toEpochSecond()
-                val next = readListeningOverview(now, todayStart, today.toString(), snapshot.recent?.value.orEmpty(), fetch)
+                val next = readListeningOverview(now, calendar, snapshot.recent?.value.orEmpty(), fetch)
                 val updatedAt = System.currentTimeMillis() / 1_000
                 val current = mutableDashboard.value.snapshot
                 publish(current.copy(
@@ -336,27 +341,45 @@ internal class ListeningSyncReadRepository(
     }
 
     suspend fun invalidate(
-        account: ListenBrainzSecureStore.Account,
+        account: ListenBrainzSecureStore.Account?,
         removeSnapshot: Boolean = true,
         changeAccount: ((() -> Unit) -> Unit) = { remove -> remove() },
     ) = withContext(Dispatchers.IO) {
         lock.withLock {
             check(accounts.getAccount() == account)
-            if (mutableDashboard.value.account == account) {
-                inFlight?.cancel()
-                inFlight = null
-                val current = mutableDashboard.value
-                mutableDashboard.value = current.copy(
-                    refreshing = false, playingNow = null, older = current.older.copy(loading = false),
-                )
-            }
-            changeAccount {
-                if (removeSnapshot) account.userName?.let(store::delete)
-            }
-            if (mutableDashboard.value.account == account) {
-                mutableDashboard.value = if (removeSnapshot) ListeningDashboard(account) else ListeningDashboard()
+            withContext(NonCancellable) {
+                if (mutableDashboard.value.account == account) {
+                    inFlight?.cancel()
+                    inFlight = null
+                    val current = mutableDashboard.value
+                    mutableDashboard.value = current.copy(
+                        refreshing = false, playingNow = null, older = current.older.copy(loading = false),
+                    )
+                }
+                footprint.invalidate(account) { deleteFootprint ->
+                    changeAccount {
+                        if (removeSnapshot) {
+                            deleteFootprint()
+                            account?.userName?.let(store::delete)
+                        }
+                    }
+                }
+                if (mutableDashboard.value.account == account) {
+                    mutableDashboard.value = if (removeSnapshot) ListeningDashboard(account) else ListeningDashboard()
+                }
             }
         }
+    }
+
+    suspend fun restoreCredentials(token: String) {
+        val previous = withContext(Dispatchers.IO) { accounts.getAccount() }
+        invalidate(previous) { remove ->
+            ListeningSyncManager.of(context).changeAccount(ListeningDestination.LISTENBRAINZ) {
+                remove()
+                accounts.restoreFromBackup(token)
+            }
+        }
+        mutableRestores.update { it + 1 }
     }
 
     companion object {
@@ -386,13 +409,14 @@ internal data class ListeningOverview(
 
 internal suspend fun readListeningOverview(
     now: Long,
-    todayStart: Long,
-    localDate: String,
+    calendar: FootprintCalendar,
     previousRecent: List<ListeningRecord>,
     fetch: suspend (Long, Int) -> ListeningPage,
 ): ListeningOverview {
     val window = ListeningWindowRanks(now)
-    val weekStart = window.start(ListeningChartRange.WEEK)
+    val todayStart = calendar.startOfDay(calendar.today)
+    val weekStart = calendar.startOfDay(calendar.today.minusDays(6))
+    val scanStart = minOf(weekStart, window.start(ListeningChartRange.WEEK))
     val previousKeys = previousRecent.mapTo(HashSet(), ListeningRecord::key)
     val recent = mutableListOf<ListeningRecord>()
     var overlaps = false
@@ -407,14 +431,15 @@ internal suspend fun readListeningOverview(
             if (record.listenedAt >= weekStart) weekCount++
             if (record.listenedAt >= todayStart) todayCount++
         }
-        (page.nextBefore ?: 0) > weekStart || (recent.size < LISTENING_RECENT_LIMIT && !overlaps)
+        (page.nextBefore ?: 0) > scanStart || (recent.size < LISTENING_RECENT_LIMIT && !overlaps)
     }
     val reachedEnd = before == null
     if (!reachedEnd && overlaps && recent.size < LISTENING_RECENT_LIMIT) {
         val oldest = recent.last().listenedAt
         recent.addAll(previousRecent.filter { it.listenedAt < oldest }.take(LISTENING_RECENT_LIMIT - recent.size))
     }
-    return ListeningOverview(recent, ListeningTotals(todayCount, weekCount, localDate), window.withCursor(before),
+    return ListeningOverview(recent, ListeningTotals(todayCount, weekCount, calendar.today.toString(), calendar.zone.id),
+        window.withCursor(before),
         historyExhausted = reachedEnd && !hasOlderRecords)
 }
 

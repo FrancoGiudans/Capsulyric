@@ -9,14 +9,20 @@ import com.example.islandlyrics.integration.lastfm.LastFmApiClient
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -26,8 +32,13 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -370,6 +381,194 @@ class ListeningSyncSnapshotStoreTest {
         assertEquals(ListeningOlderHistory(), repository.dashboard.value.older)
         assertTrue(repository.dashboard.value.history.isEmpty())
         assertEquals(ListeningSnapshot(), store.read("first"))
+    }
+
+    @Test
+    fun fullIncrementalPageKeepsCheckpointUntilTheBacklogArchiveIsImported() = runBlocking {
+        credentials.saveVerified("test-token", "first", null)
+        val account = requireNotNull(credentials.getAccount())
+        val now = Instant.now().epochSecond
+        val oldCheckpoint = now - 1_800
+        val from = oldCheckpoint - FOOTPRINT_OVERLAP_SECONDS
+        val footprintStore = ListeningFootprintStore(context)
+        footprintStore.replace("first", null, oldCheckpoint, oldCheckpoint, footprintCalendar(now), {}) { consume ->
+            consume(FootprintListen(from - 1, "older"))
+        }
+        val rows = List(FOOTPRINT_PAGE_LIMIT) { index ->
+            JSONObject().put("listened_at", now - index - 1).put("recording_msid", "play-$index")
+        }
+        val missing = JSONObject().put("listened_at", now - 1_500).put("recording_msid", "gap")
+        val archive = historyZip("first", rows + missing + missing)
+        val requestStart = AtomicLong(-1)
+        val requestEnd = AtomicLong(-1)
+        val duringDownload = AtomicLong(-1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            when (request.url.encodedPath) {
+                "/1/user/first/listens" -> {
+                    check(request.url.queryParameter("min_ts") == (from - 1).toString())
+                    response(request, 200, JSONObject().put("payload", JSONObject().put("listens", JSONArray(rows))).toString())
+                }
+                "/1/export/list" -> response(request, 200, "[]")
+                "/1/export/" -> {
+                    val body = Buffer()
+                    requireNotNull(request.body).writeTo(body)
+                    val bounds = JSONObject(body.readUtf8())
+                    requestStart.set(bounds.getLong("start_time"))
+                    requestEnd.set(bounds.getLong("end_time"))
+                    response(request, 200, bounds.put("export_id", 7).put("status", "completed")
+                        .put("created", Instant.ofEpochSecond(now).toString())
+                        .put("available_until", Instant.ofEpochSecond(now + 3_600).toString()).toString())
+                }
+                "/1/export/7/download" -> {
+                    duringDownload.set(requireNotNull(footprintStore.history("first", footprintCalendar(now), {})).coveredThrough)
+                    response(request, 200, "").newBuilder().body(archive.toResponseBody("application/zip".toMediaType())).build()
+                }
+                else -> error("Unexpected request ${request.url.encodedPath}")
+            }
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        withTimeout(15_000) { repository.footprint.load(account, online = true, FootprintCommand.REFRESH) }
+
+        assertEquals(from, requestStart.get())
+        assertEquals(oldCheckpoint, duringDownload.get())
+        val history = requireNotNull(footprintStore.history("first", footprintCalendar(now), {}))
+        assertEquals(requestEnd.get(), history.coveredThrough)
+        assertEquals(1_002L, history.stats.total)
+        assertNull(footprintStore.pending("first"))
+    }
+
+    @Test
+    fun clearingFootprintInvalidatesALateExportAndOnlyDeletesTheSelectedAccount() = runBlocking {
+        credentials.saveVerified("test-token", "first", null)
+        val account = requireNotNull(credentials.getAccount())
+        val footprintStore = ListeningFootprintStore(context)
+        val now = Instant.now().epochSecond
+        footprintStore.savePending("first", FootprintExportRequest(null, null, now - 60, id = 8))
+        footprintStore.savePending("second", FootprintExportRequest(null, null, now - 60, id = 9))
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            started.complete(Unit)
+            check(release.await(10, TimeUnit.SECONDS))
+            response(chain.request(), 200, JSONObject().put("export_id", 8).put("status", "completed")
+                .put("created", Instant.ofEpochSecond(now).toString())
+                .put("available_until", Instant.ofEpochSecond(now + 3_600).toString()).toString())
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        val task = launch { repository.footprint.load(account, online = true, FootprintCommand.OPEN) }
+        try {
+            withTimeout(8_000) { started.await() }
+            repository.invalidate(account)
+        } finally {
+            release.countDown()
+        }
+        withTimeout(8_000) { task.join() }
+
+        assertTrue(task.isCancelled)
+        assertNull(footprintStore.history("first", footprintCalendar(now), {}))
+        assertNull(footprintStore.pending("first"))
+        assertEquals(9L, footprintStore.pending("second")?.id)
+    }
+
+    @Test
+    fun cancellingFootprintPausesLocallyAndContinuesWithTheSameExport() = runBlocking {
+        credentials.saveVerified("test-token", "first", null)
+        val account = requireNotNull(credentials.getAccount())
+        val now = Instant.now().epochSecond
+        val footprintStore = ListeningFootprintStore(context)
+        footprintStore.savePending("first", FootprintExportRequest(null, null, now - 60, id = 8, checkAfter = now + 60))
+        val rows = listOf(JSONObject().put("listened_at", now - 60).put("recording_msid", "one"))
+        val archive = historyZip("first", rows)
+        val statusRequests = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            when (request.url.encodedPath) {
+                "/1/export/8" -> {
+                    statusRequests.incrementAndGet()
+                    response(request, 200, JSONObject().put("export_id", 8).put("status", "completed")
+                        .put("created", Instant.ofEpochSecond(now).toString())
+                        .put("available_until", Instant.ofEpochSecond(now + 3_600).toString()).toString())
+                }
+                "/1/export/8/download" ->
+                    response(request, 200, "").newBuilder().body(archive.toResponseBody("application/zip".toMediaType())).build()
+                "/1/user/first/listens" ->
+                    response(request, 200, JSONObject().put("payload", JSONObject().put("listens", JSONArray(rows))).toString())
+                else -> error("Unexpected request ${request.url.encodedPath}")
+            }
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        val task = launch { repository.footprint.load(account, online = true, FootprintCommand.OPEN) }
+        withTimeout(8_000) { repository.footprint.state.first { it.phase == FootprintPhase.EXPORTING } }
+        repository.footprint.cancel(account)
+        assertTrue(task.isCancelled)
+        val paused = requireNotNull(footprintStore.pending("first"))
+        assertTrue(paused.paused)
+        repository.footprint.load(account, online = true, FootprintCommand.OPEN)
+        assertEquals(0, statusRequests.get())
+
+        footprintStore.savePending("first", paused.copy(checkAfter = 0))
+        withTimeout(12_000) { repository.footprint.load(account, online = true, FootprintCommand.START) }
+        assertEquals(1, statusRequests.get())
+        assertEquals(1L, repository.footprint.state.value.history?.stats?.total)
+        assertNull(footprintStore.pending("first"))
+    }
+
+    @Test
+    fun artistMapUsesTheOfficialRangeAndKeepsThePreviousSnapshotOn204() = runBlocking {
+        credentials.saveVerified("test-token", "first", null)
+        val account = requireNotNull(credentials.getAccount())
+        val now = Instant.now().epochSecond
+        val footprintStore = ListeningFootprintStore(context)
+        footprintStore.replace("first", null, now, now, footprintCalendar(now), {}) { consume ->
+            consume(FootprintListen(now - 100, "one"))
+        }
+        val map = FootprintArtistMap(20, 30, listOf(FootprintRegion("GBR", 3)))
+        footprintStore.saveArtistMap("first", FootprintRange.YEAR, StoredArtistMap(map, now))
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            check(request.url.encodedPath == "/1/stats/user/first/artist-map")
+            check(request.url.queryParameter("range") == "year")
+            check(request.header("User-Agent")?.startsWith("Capsulyric/") == true)
+            response(request, 204, "")
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        repository.footprint.load(account, online = false, FootprintCommand.OPEN)
+        repository.footprint.loadRegion(account, FootprintRange.YEAR, online = true, force = true)
+
+        val cached = requireNotNull(footprintStore.artistMap("first", FootprintRange.YEAR))
+        assertEquals(map, cached.value)
+        assertTrue(cached.notReady)
+    }
+
+    @Test
+    fun incompleteFootprintImportRollsBackHistoryAndCheckpoint() {
+        val now = Instant.now().epochSecond
+        val footprintStore = ListeningFootprintStore(context)
+        val calendar = footprintCalendar(now)
+        val previous = footprintStore.replace("first", null, now - 120, now - 120, calendar, {}) { consume ->
+            consume(FootprintListen(now - 200, "old"))
+        }
+        assertThrows(IllegalStateException::class.java) {
+            footprintStore.replace("first", null, now, now, calendar, {}) { consume ->
+                consume(FootprintListen(now - 100, "new"))
+                error("Truncated export")
+            }
+        }
+        assertEquals(previous, footprintStore.history("first", calendar, {}))
+    }
+
+    private fun historyZip(user: String, rows: List<JSONObject>): ByteArray {
+        val output = ByteArrayOutputStream()
+        ZipOutputStream(output).use { zip ->
+            zip.putNextEntry(ZipEntry("user.json"))
+            zip.write(JSONObject().put("username", user).toString().toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("listens/2026/12.jsonl"))
+            zip.write(rows.joinToString("\n").toByteArray())
+            zip.closeEntry()
+        }
+        return output.toByteArray()
     }
 
     private fun response(request: Request, code: Int, body: String): Response = Response.Builder()

@@ -2,6 +2,11 @@ package com.example.islandlyrics.integration.listenbrainz
 
 import android.os.SystemClock
 import com.example.islandlyrics.BuildConfig
+import com.example.islandlyrics.integration.scrobble.FOOTPRINT_PAGE_LIMIT
+import com.example.islandlyrics.integration.scrobble.FootprintArtistMap
+import com.example.islandlyrics.integration.scrobble.FootprintListen
+import com.example.islandlyrics.integration.scrobble.FootprintRange
+import com.example.islandlyrics.integration.scrobble.FootprintRegion
 import com.example.islandlyrics.integration.scrobble.ListeningArtist
 import com.example.islandlyrics.integration.scrobble.ListeningChartDimension
 import com.example.islandlyrics.integration.scrobble.ListeningChartKey
@@ -9,12 +14,23 @@ import com.example.islandlyrics.integration.scrobble.ListeningPage
 import com.example.islandlyrics.integration.scrobble.ListeningRank
 import com.example.islandlyrics.integration.scrobble.ListeningRecord
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
+import java.io.File
 import java.io.IOException
+import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,6 +42,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONArray
@@ -77,6 +94,77 @@ internal class ListenBrainzApiClient(
         request(token, userEndpoint(user, "listen-count").build()).mapCatching {
             requireNotNull(it).getJSONObject("payload").getLong("count").also { count -> require(count >= 0) }
         }
+
+    suspend fun footprintListens(token: String, user: String, after: Long? = null): List<FootprintListen> {
+        val url = userEndpoint(user, "listens")
+            .addQueryParameter("count", FOOTPRINT_PAGE_LIMIT.toString())
+            .apply { after?.let { addQueryParameter("min_ts", it.toString()) } }
+            .build()
+        val rows = requireNotNull(request(token, url).getOrThrow()).getJSONObject("payload").listenRows()
+        require(rows.length() <= FOOTPRINT_PAGE_LIMIT)
+        var previous = Long.MAX_VALUE
+        return List(rows.length()) { index ->
+            rows.getJSONObject(index).toFootprintListen().also {
+                require(it.at <= previous && (after == null || it.at > after))
+                previous = it.at
+            }
+        }
+    }
+
+    suspend fun artistMap(token: String, user: String, range: FootprintRange): FootprintArtistMap? {
+        val url = userEndpoint(user, "artist-map", stats = true)
+            .addQueryParameter("range", range.artistMapRange).build()
+        val result = request(token, url, allowNoContent = true).getOrThrow() ?: return null
+        val payload = result.getJSONObject("payload")
+        require(payload.getString("range") == range.artistMapRange)
+        val rows = payload.getJSONArray("artist_map")
+        val from = payload.getLong("from_ts")
+        val to = payload.getLong("to_ts")
+        require(from >= 0 && to >= from)
+        val counts = mutableMapOf<String?, Long>()
+        for (index in 0 until rows.length()) {
+            val row = rows.getJSONObject(index)
+            val code = row.optionalString("country")?.uppercase(Locale.ROOT)
+                ?.takeIf { it.matches(COUNTRY_CODE) && it !in UNKNOWN_COUNTRIES }
+            val count = row.getLong("artist_count")
+            require(count >= 0)
+            if (count > 0) counts[code] = (counts[code] ?: 0) + count
+        }
+        return FootprintArtistMap(from, to, counts.map { (code, count) -> FootprintRegion(code, count) }
+            .sortedWith(compareByDescending<FootprintRegion> { it.count }.thenBy { it.code }))
+    }
+
+    suspend fun exports(token: String): List<ListenBrainzExport> =
+        requireNotNull(call(token, exportEndpoint("list")) { response ->
+            val rows = JSONArray(response.body.string())
+            List(rows.length()) { index -> rows.getJSONObject(index).toListenBrainzExport() }
+        }.getOrThrow())
+
+    suspend fun createExport(token: String, from: Long?, to: Long?): ListenBrainzExport {
+        val body = if (from == null && to == null) "".toRequestBody()
+        else JSONObject().put("start_time", from).put("end_time", to).toString().toRequestBody(JSON)
+        return requireNotNull(call(token, exportEndpoint(trailingSlash = true), body = body) {
+            JSONObject(it.body.string()).toListenBrainzExport()
+        }.getOrThrow())
+    }
+
+    suspend fun exportStatus(token: String, id: Long): ListenBrainzExport? =
+        try {
+            requireNotNull(request(token, exportEndpoint(id.toString())).getOrThrow()).toListenBrainzExport()
+        } catch (failure: HttpFailure) {
+            if (failure.status == 404) null else throw failure
+        }
+
+    suspend fun downloadExport(token: String, id: Long, destination: File): Unit =
+        requireNotNull(call(token, exportEndpoint(id.toString(), "download")) { response ->
+            val type = response.body.contentType()
+            require(type?.type == "application" && type.subtype == "zip")
+            val bytes = destination.outputStream().use { output ->
+                response.body.byteStream().copyTo(output)
+            }
+            val expected = response.body.contentLength()
+            if (expected >= 0 && expected != bytes) throw IOException("Incomplete ListenBrainz archive")
+        }.getOrThrow())
 
     suspend fun topChart(token: String, user: String, chart: ListeningChartKey): Result<List<ListeningRank>?> {
         val (endpoint, collection, nameKey) = when (chart.dimension) {
@@ -134,40 +222,80 @@ internal class ListenBrainzApiClient(
         body: JSONObject? = null,
         canSend: () -> Boolean = { true },
         allowNoContent: Boolean = false,
-    ): Result<JSONObject?> = requestLock.withLock {
-        val now = SystemClock.elapsedRealtime()
-        if (now < rateLimitUntil) {
-            return@withLock Result.failure(RateLimited())
+    ): Result<JSONObject?> = call(token, url, body?.toString()?.toRequestBody(JSON), canSend, allowNoContent) {
+        JSONObject(it.body.string())
+    }
+
+    private suspend fun <T : Any> call(
+        token: String,
+        url: HttpUrl,
+        body: RequestBody? = null,
+        canSend: () -> Boolean = { true },
+        allowNoContent: Boolean = false,
+        read: (Response) -> T,
+    ): Result<T?> {
+        val result = requestLock.withLock {
+            val now = SystemClock.elapsedRealtime()
+            if (now < rateLimitUntil) {
+                return@withLock Result.failure(RateLimited((rateLimitUntil - now + 999) / 1_000))
+            }
+            delay((nextRequestAt - now).coerceAtLeast(0))
+            if (!networkAllowed() || !canSend()) {
+                return@withLock Result.failure(IOException("ListenBrainz request is no longer allowed"))
+            }
+            val request = runCatching {
+                Request.Builder().url(url)
+                    .header("Authorization", "Token $token")
+                    .header("User-Agent", USER_AGENT)
+                    .apply { if (body != null) post(body) }
+                    .build()
+            }.getOrElse { return@withLock Result.failure(it) }
+            nextRequestAt = SystemClock.elapsedRealtime() + 1_000
+            val opened = execute(request).getOrElse { return@withLock Result.failure(it) }
+            val response = opened.response
+            val limited = response.code == 429
+            if (limited || response.headers["X-RateLimit-Remaining"]?.toLongOrNull() == 0L) {
+                val seconds = rateLimitDelay(response.headers, limited)
+                rateLimitUntil = SystemClock.elapsedRealtime() + seconds * 1_000
+                if (limited) {
+                    response.close()
+                    return@withLock Result.failure(RateLimited(seconds))
+                }
+            }
+            Result.success(opened)
         }
-        delay((nextRequestAt - now).coerceAtLeast(0))
-        if (!networkAllowed() || !canSend()) {
-            return@withLock Result.failure(IOException("ListenBrainz request is no longer allowed"))
-        }
-        val request = runCatching {
-            Request.Builder()
-                .url(url)
-                .header("Authorization", "Token $token")
-                .header("User-Agent", USER_AGENT)
-                .apply { if (body != null) post(body.toString().toRequestBody(JSON)) }
-                .build()
-        }.getOrElse { return@withLock Result.failure(it) }
-        nextRequestAt = SystemClock.elapsedRealtime() + 1_000
-        val response = execute(request).getOrElse { return@withLock Result.failure(it) }
-        if (response.code == 429 || response.headers["X-RateLimit-Remaining"]?.toLongOrNull() == 0L) {
-            val seconds = rateLimitDelay(response.headers, response.code == 429)
-            rateLimitUntil = SystemClock.elapsedRealtime() + seconds * 1_000L
-        }
-        when {
-            response.code == 429 -> Result.failure(RateLimited())
-            response.code == 204 && allowNoContent -> Result.success(null)
-            response.code != 200 -> Result.failure(IOException("ListenBrainz HTTP ${response.code}"))
-            else -> response.body.mapCatching(::JSONObject)
+        val (call, response) = result.getOrElse { return Result.failure(it) }
+        return response.use { body ->
+            when {
+                body.code == 204 && allowNoContent -> Result.success(null)
+                body.code != 200 -> Result.failure(HttpFailure(body.code))
+                else -> coroutineScope {
+                    val finished = AtomicBoolean()
+                    val cancellation = launch(start = CoroutineStart.UNDISPATCHED) {
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            if (!finished.get()) call.cancel()
+                        }
+                    }
+                    try {
+                        Result.success(runInterruptible(Dispatchers.IO) { read(body) })
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Result.failure(failure)
+                    } finally {
+                        finished.set(true)
+                        cancellation.cancel()
+                    }
+                }
+            }
         }
     }
 
-    private data class ApiResponse(val code: Int, val headers: Headers, val body: Result<String>)
+    private data class OpenResponse(val call: Call, val response: Response)
 
-    private suspend fun execute(request: Request): Result<ApiResponse> =
+    private suspend fun execute(request: Request): Result<OpenResponse> =
         suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
@@ -177,18 +305,21 @@ internal class ListenBrainzApiClient(
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    val result = response.use {
-                        val body = if (it.code == 200) runCatching { it.body.string() } else Result.success("")
-                        ApiResponse(it.code, it.headers, body)
-                    }
-                    continuation.resume(Result.success(result))
+                    continuation.resume(Result.success(OpenResponse(call, response))) { _, _, _ -> response.close() }
                 }
             })
         }
 
-    internal class RateLimited : IOException("ListenBrainz is rate limited")
+    internal class RateLimited(val retryAfterSeconds: Long) : IOException("ListenBrainz is rate limited")
+    internal class HttpFailure(val status: Int) : IOException("ListenBrainz HTTP $status")
 
     private fun endpoint(path: String): HttpUrl = API.newBuilder().addPathSegment(path).build()
+
+    private fun exportEndpoint(vararg path: String, trailingSlash: Boolean = false): HttpUrl =
+        API.newBuilder().addPathSegment("export").apply {
+            path.forEach { addPathSegment(it) }
+            if (trailingSlash) addPathSegment("")
+        }.build()
 
     private fun userEndpoint(user: String, path: String, stats: Boolean = false): HttpUrl.Builder =
         API.newBuilder().apply {
@@ -203,10 +334,49 @@ internal class ListenBrainzApiClient(
             "Capsulyric/${BuildConfig.VERSION_NAME} (https://github.com/FrancoGiudans/Capsulyric)"
         private val JSON = "application/json".toMediaType()
         private val sharedClient = OkHttpClient.Builder().retryOnConnectionFailure(false).build()
+        private val COUNTRY_CODE = Regex("[A-Z]{2,3}")
+        private val UNKNOWN_COUNTRIES = setOf("XX", "XXX", "ZZ", "ZZZ", "XWW")
         private val requestLock = Mutex()
         private var nextRequestAt = 0L
         private var rateLimitUntil = 0L
     }
+}
+
+internal enum class ListenBrainzExportStatus { WAITING, IN_PROGRESS, COMPLETED, FAILED }
+
+internal data class ListenBrainzExport(
+    val id: Long,
+    val status: ListenBrainzExportStatus,
+    val createdAt: Long,
+    val availableUntil: Long?,
+    val from: Long?,
+    val to: Long?,
+) {
+    val pending get() = status == ListenBrainzExportStatus.WAITING || status == ListenBrainzExportStatus.IN_PROGRESS
+}
+
+private fun JSONObject.toListenBrainzExport() = ListenBrainzExport(
+    id = getLong("export_id").also { require(it > 0) },
+    status = ListenBrainzExportStatus.valueOf(getString("status").uppercase(Locale.ROOT)),
+    createdAt = Instant.parse(getString("created")).epochSecond,
+    availableUntil = optionalString("available_until")?.let { Instant.parse(it).epochSecond },
+    from = if (isNull("start_time")) null else getLong("start_time"),
+    to = if (isNull("end_time")) null else getLong("end_time"),
+)
+
+internal fun JSONObject.toFootprintListen(): FootprintListen {
+    val at = getLong("listened_at").also { require(it >= 0) }
+    val track = optJSONObject("track_metadata")
+    val msid = optionalString("recording_msid")
+        ?: track?.optJSONObject("additional_info")?.optionalString("recording_msid")
+    if (msid != null) return FootprintListen(at, "msid:" + msid.lowercase(Locale.ROOT))
+
+    val metadata = requireNotNull(track)
+    val title = requireNotNull(metadata.optionalString("track_name"))
+    val artist = requireNotNull(metadata.optionalString("artist_name"))
+    val release = metadata.optionalString("release_name").orEmpty()
+    val key = listOf(artist, title, release).joinToString("\u0000") { it.trim().lowercase(Locale.ROOT) }
+    return FootprintListen(at, "track:$key")
 }
 
 private fun JSONObject.optionalString(key: String): String? =

@@ -20,7 +20,7 @@ internal class ListeningSyncSnapshotStore(context: Context) {
                 }
             },
             totals = json.readValue("totals") { value ->
-                ListeningTotals(value.getLong("today"), value.getLong("week"), value.getString("date"))
+                ListeningTotals(value.getLong("today"), value.getLong("week"), value.getString("date"), value.string("zone"))
             },
             allTime = json.readValue("total") { it.getLong("count") },
             charts = json.optJSONObject("charts")?.readCharts().orEmpty(),
@@ -37,6 +37,7 @@ internal class ListeningSyncSnapshotStore(context: Context) {
         }
         json.putValue("totals", snapshot.totals) { totals ->
             JSONObject().put("today", totals.today).put("week", totals.week).put("date", totals.localDate)
+                .put("zone", totals.localZone)
         }
         json.putValue("total", snapshot.allTime) { JSONObject().put("count", it) }
         json.put("charts", JSONObject().apply {
@@ -72,11 +73,13 @@ internal class ListeningSyncSnapshotStore(context: Context) {
     }
 
     private fun file(userName: String): AtomicFile {
-        val key = MessageDigest.getInstance("SHA-256").digest(userName.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        return AtomicFile(File(directory, "$key.json"))
+        return AtomicFile(File(directory, "${listeningAccountKey(userName)}.json"))
     }
 }
+
+internal fun listeningAccountKey(userName: String): String =
+    MessageDigest.getInstance("SHA-256").digest(userName.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 
 private fun ListeningTrack.toJson(): JSONObject = JSONObject().put("title", title).put("artist", artist)
     .put("album", album).put("mbid", recordingMbid).put("cover", coverUrl)

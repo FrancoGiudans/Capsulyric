@@ -19,7 +19,7 @@ We do NOT read chat messages, verification codes, emails, or any non-media notif
 
 For Last.fm, Capsulyric uses API credentials supplied by the user. When enabled, it may send track title, artist, album, duration, and playback timestamp to Last.fm for now-playing updates and scrobbles. Last.fm API credentials and session keys are encrypted locally with Android Keystore-backed AES-GCM storage and excluded from Android backup/device-transfer rules. Normal Capsulyric setting exports omit them; users can explicitly include them only in a password-encrypted sensitive-data backup entry.
 
-For ListenBrainz, Capsulyric uses a verified user token to send playback updates and retrieve the connected account’s recent listens, listening totals, and charts. [ListenBrainz listen data is public](https://metabrainz.org/gdpr). The token is encrypted locally. A bounded snapshot is saved per account on the device, outside backups, and can be cleared in the account sheet. Disconnecting removes the local snapshot and credentials and leaves the service’s listening history on ListenBrainz.
+For ListenBrainz, Capsulyric uses a verified user token to send playback updates and retrieve the connected account’s recent listens, listening totals, and charts. Starting a footprint sync reads that account’s history and may request a ListenBrainz export. ListenBrainz may email you when the export is ready. [ListenBrainz listen data is public](https://metabrainz.org/gdpr). The token is encrypted locally. The app uses temporary archives for import and stores a compact time index and statistics per account on the device, outside backups. Clearing the account cache removes these local files. Disconnecting also removes the credentials. The service keeps your history on ListenBrainz.
 
 ### Online Lyrics Sources
 
@@ -45,7 +45,7 @@ When Online Lyrics is enabled, Capsulyric sends the current song title and artis
 
 Last.fm 使用由用户自行提供的 API 凭据。开启后，Capsulyric 可能会将歌名、歌手、专辑、时长和播放时间发送给 Last.fm，用于正在播放状态和 scrobble 记录。Last.fm API 凭据与 session key 会使用 Android Keystore 支持的 AES-GCM 存储在本机，并排除在 Android 备份/设备迁移规则之外。Capsulyric 常规配置导出不会包含这些数据；只有用户主动选择敏感数据并设置备份口令时，才会写入加密备份项。
 
-Capsulyric 使用已验证的用户令牌向 ListenBrainz 上报播放，并读取该账号的最近记录、统计和榜单。[ListenBrainz 的播放记录在该平台公开](https://metabrainz.org/gdpr)。令牌加密保存在本机，按账号保存的有限快照排除在备份之外。账号设置可清除本机快照，断开连接会同时清除本机快照和凭据，服务端播放记录继续保存在 ListenBrainz。
+Capsulyric 使用已验证的用户令牌向 ListenBrainz 上报播放，并读取该账号的最近记录、统计和榜单。开始同步足迹会读取该账号的历史，必要时向 ListenBrainz 请求导出。导出完成后，ListenBrainz 可能发邮件通知。[ListenBrainz 的播放记录在该平台公开](https://metabrainz.org/gdpr)。令牌加密保存在本机。归档仅用于临时导入，收听时间索引和统计按账号保存在本机，排除在备份之外。清除账号缓存会删除这些本地文件，断开连接还会清除凭据。服务端播放记录继续保存在 ListenBrainz。
 
 ### 在线歌词源
 

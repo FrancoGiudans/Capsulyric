@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -28,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.AppPreferences
@@ -37,6 +40,9 @@ import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.scrobble.FootprintCalendar
+import com.example.islandlyrics.integration.scrobble.FootprintCommand
+import com.example.islandlyrics.integration.scrobble.FootprintRange
 import com.example.islandlyrics.integration.scrobble.ListeningChartDimension
 import com.example.islandlyrics.integration.scrobble.ListeningChartKey
 import com.example.islandlyrics.integration.scrobble.ListeningChartRange
@@ -46,6 +52,7 @@ import com.example.islandlyrics.integration.scrobble.ListeningReadIssue
 import com.example.islandlyrics.integration.scrobble.ListeningRecord
 import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
 import com.example.islandlyrics.integration.scrobble.ListeningSyncReadRepository
+import com.example.islandlyrics.integration.scrobble.footprintCalendar
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.groupListeningRecords
 import java.text.NumberFormat
@@ -61,8 +68,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.ZoneId
 
 internal enum class ListeningSyncPlatform(
     val preference: String,
@@ -87,7 +92,7 @@ internal enum class ListeningSyncPlatform(
 internal enum class ListeningSyncTab(@StringRes val label: Int) {
     OVERVIEW(R.string.listening_sync_overview),
     CHARTS(R.string.listening_sync_charts),
-    RULES(R.string.listening_sync_rules),
+    FOOTPRINT(R.string.listening_footprint),
 }
 
 internal enum class ListeningSyncOverlay { ACCOUNT, CREDENTIALS, DISCONNECT }
@@ -97,6 +102,11 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val state = remember(context, scope) { ListeningSyncSettingsState(context, scope = scope) }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    val restoreCount by state.restoredCredentials.collectAsState()
+    val footprint by state.footprint.collectAsState()
+    val calendar = footprintCalendar(rememberListeningClock())
     DisposableEffect(state) {
         val prefs = AppPreferences.of(context)
         val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
@@ -124,12 +134,25 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
             connectivity.unregisterNetworkCallback(networkListener)
         }
     }
-    LaunchedEffect(state) { state.loadAccount() }
+    LaunchedEffect(state, restoreCount) { state.loadAccount() }
     LaunchedEffect(
         state.platform, state.listenBrainzAccount, state.visibleTab, state.chartLoadKey,
         state.historyOffline, state.refreshRequest, state.initializing,
     ) {
         state.loadHistory()
+    }
+    LaunchedEffect(state, state.platform, state.listenBrainzAccount, state.historyOffline, state.footprintRequest, state.initializing, started) {
+        if (started) state.loadFootprint()
+    }
+    LaunchedEffect(state, state.platform, state.listenBrainzAccount, calendar) {
+        state.updateFootprintCalendar(calendar)
+    }
+    val hasFootprint = footprint.account == state.listenBrainzAccount && (footprint.history?.stats?.total ?: 0) > 0L
+    LaunchedEffect(
+        state, state.visibleTab, state.listenBrainzAccount, state.footprintRange,
+        state.historyOffline, state.regionRefreshRequest, hasFootprint, started,
+    ) {
+        if (hasFootprint && started) state.loadFootprintRegion()
     }
     return state
 }
@@ -148,9 +171,14 @@ internal class ListeningSyncSettingsState(
     private val notices = mutableStateMapOf<ListeningSyncPlatform, Int>()
     private var clearedAccount: String? = null
     private var handledRefreshRequest = 0
+    private var handledFootprintRequest = 0
+    private var handledRegionRequest = 0
+    private var footprintCommand = FootprintCommand.OPEN
     private var historyPageLoad by mutableStateOf<Job?>(null)
 
     val dashboard = repository.dashboard
+    val footprint = repository.footprint.state
+    val restoredCredentials = repository.restoredCredentials
 
     var initializing by mutableStateOf(true)
         private set
@@ -166,13 +194,10 @@ internal class ListeningSyncSettingsState(
     var platform by mutableStateOf(ListeningSyncPlatform.LISTENBRAINZ)
         private set
     private var tab by mutableStateOf(ListeningSyncTab.OVERVIEW)
-    val visibleTab: ListeningSyncTab
-        get() = if (platform == ListeningSyncPlatform.LAST_FM && tab == ListeningSyncTab.CHARTS) {
-            ListeningSyncTab.OVERVIEW
-        } else tab
+    val hasTabs get() = platform == ListeningSyncPlatform.LISTENBRAINZ && connected
+    val visibleTab get() = if (hasTabs) tab else ListeningSyncTab.OVERVIEW
     val tabs: List<ListeningSyncTab>
-        get() = if (platform == ListeningSyncPlatform.LISTENBRAINZ) ListeningSyncTab.entries else
-            listOf(ListeningSyncTab.OVERVIEW, ListeningSyncTab.RULES)
+        get() = if (hasTabs) ListeningSyncTab.entries else emptyList()
 
     var chartRange by mutableStateOf(ListeningChartRange.WEEK)
     var chartDimension by mutableStateOf(ListeningChartDimension.SONG)
@@ -193,9 +218,15 @@ internal class ListeningSyncSettingsState(
     val loadingHistoryPage: Boolean get() = historyPageLoad != null
     var refreshRequest by mutableIntStateOf(0)
         private set
+    var footprintRequest by mutableIntStateOf(0)
+        private set
+    var regionRefreshRequest by mutableIntStateOf(0)
+        private set
+    var footprintRange by mutableStateOf(FootprintRange.MONTH)
 
     var overlay by mutableStateOf<ListeningSyncOverlay?>(null)
         private set
+    var helpExpanded by mutableStateOf(false)
     var cleaningHistory by mutableStateOf(false)
         private set
     var lastFmCredentials by mutableStateOf(LastFmCredentials("", ""))
@@ -212,6 +243,11 @@ internal class ListeningSyncSettingsState(
     val busy: Boolean get() = busyPlatforms[platform] == true
     val notice: Int? get() = notices[platform]
     val connected: Boolean get() = isConnected(platform)
+    val reporting get() = connected && enabled && isSelected(platform) && !historyOffline
+    val hasCredentials get() = when (platform) {
+        ListeningSyncPlatform.LISTENBRAINZ -> listenBrainzAccount != null
+        ListeningSyncPlatform.LAST_FM -> lastFmCredentials.hasApiCredentials
+    }
     val verifiedListenBrainz: Boolean get() = listenBrainzAccount?.userName != null
     val userName: String? get() = when (platform) {
         ListeningSyncPlatform.LISTENBRAINZ -> listenBrainzAccount?.userName
@@ -256,11 +292,15 @@ internal class ListeningSyncSettingsState(
     }
 
     @StringRes
-    fun targetStatus(): Int = when {
-        offline -> R.string.listening_sync_offline_paused
-        !enabled -> R.string.listening_sync_paused
-        isSelected(platform) -> R.string.listening_sync_platform_active
-        else -> R.string.listening_sync_platform_paused
+    fun platformSwitchHint(): Int? = R.string.listening_sync_platform_enable_master.takeUnless { enabled }
+
+    @StringRes
+    fun accountStatus(): Int = when {
+        initializing -> R.string.listening_sync_loading
+        !connected -> connectionLabel(platform)
+        historyOffline -> R.string.listening_sync_status_offline
+        reporting -> R.string.listening_sync_status_active
+        else -> R.string.listening_sync_status_paused
     }
 
     suspend fun loadAccount() {
@@ -274,12 +314,14 @@ internal class ListeningSyncSettingsState(
         apiSecret = lastFm.apiSecret
         listenBrainzAccount = listenBrainz
 
-        val remembered = ListeningSyncPlatform.entries.firstOrNull { it.name == prefs.getString(LAST_PLATFORM, null) }
-        platform = remembered?.takeIf(::isConnected)
-            ?: ListeningSyncPlatform.entries.firstOrNull(::isConnected)
-            ?: remembered
-            ?: ListeningSyncPlatform.entries.firstOrNull { connectionLabel(it) != R.string.lastfm_not_connected }
-            ?: ListeningSyncPlatform.LISTENBRAINZ
+        if (initializing) {
+            val remembered = ListeningSyncPlatform.entries.firstOrNull { it.name == prefs.getString(LAST_PLATFORM, null) }
+            platform = remembered?.takeIf(::isConnected)
+                ?: ListeningSyncPlatform.entries.firstOrNull(::isConnected)
+                ?: remembered
+                ?: ListeningSyncPlatform.entries.firstOrNull { connectionLabel(it) != R.string.lastfm_not_connected }
+                ?: ListeningSyncPlatform.LISTENBRAINZ
+        }
         initializing = false
     }
 
@@ -287,12 +329,13 @@ internal class ListeningSyncSettingsState(
         if (value == platform) return
         closeOverlay()
         resetHistoryPage()
+        tab = ListeningSyncTab.OVERVIEW
         platform = value
         prefs.edit { putString(LAST_PLATFORM, value.name) }
     }
 
     fun selectTab(value: ListeningSyncTab) {
-        tab = value
+        if (value in tabs) tab = value
     }
 
     fun toggleCollapse() {
@@ -306,7 +349,46 @@ internal class ListeningSyncSettingsState(
 
     fun refreshHistory() {
         clearedAccount = null
-        refreshRequest++
+        if (visibleTab == ListeningSyncTab.FOOTPRINT) regionRefreshRequest++ else refreshRequest++
+        requestFootprint(FootprintCommand.REFRESH)
+    }
+
+    fun startFootprint(rebuild: Boolean = false) {
+        if (!hasTabs || historyOffline || cleaningHistory) return
+        tab = ListeningSyncTab.FOOTPRINT
+        closeOverlay()
+        requestFootprint(if (rebuild) FootprintCommand.REBUILD else FootprintCommand.START)
+    }
+
+    fun cancelFootprint() {
+        val account = listenBrainzAccount ?: return
+        scope.launch { repository.footprint.cancel(account) }
+    }
+
+    private fun requestFootprint(command: FootprintCommand) {
+        footprintCommand = command
+        footprintRequest++
+    }
+
+    suspend fun loadFootprint() {
+        val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
+        if (platform != ListeningSyncPlatform.LISTENBRAINZ || initializing || cleaningHistory) return
+        val command = if (handledFootprintRequest != footprintRequest) footprintCommand else FootprintCommand.OPEN
+        handledFootprintRequest = footprintRequest
+        repository.footprint.load(account, online = !historyOffline, command = command)
+    }
+
+    suspend fun updateFootprintCalendar(calendar: FootprintCalendar) {
+        val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
+        if (platform == ListeningSyncPlatform.LISTENBRAINZ) repository.footprint.updateCalendar(account, calendar)
+    }
+
+    suspend fun loadFootprintRegion() {
+        val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
+        if (visibleTab != ListeningSyncTab.FOOTPRINT || cleaningHistory) return
+        val force = handledRegionRequest != regionRefreshRequest
+        handledRegionRequest = regionRefreshRequest
+        repository.footprint.loadRegion(account, footprintRange, online = !historyOffline, force = force)
     }
 
     suspend fun loadHistory() {
@@ -378,9 +460,15 @@ internal class ListeningSyncSettingsState(
         else -> null
     }
 
-    fun openAccount() {
+    fun openSettings() {
         notices.remove(platform)
+        helpExpanded = false
         overlay = ListeningSyncOverlay.ACCOUNT
+    }
+
+    fun login() {
+        helpExpanded = false
+        editCredentials()
     }
 
     fun editCredentials() {
@@ -406,6 +494,10 @@ internal class ListeningSyncSettingsState(
     fun confirmDisconnect() {
         closeOverlay()
         overlay = ListeningSyncOverlay.DISCONNECT
+    }
+
+    fun cancelDisconnect() {
+        overlay = ListeningSyncOverlay.ACCOUNT
     }
 
     fun openProfile(launchContext: Context) {
@@ -493,10 +585,10 @@ internal class ListeningSyncSettingsState(
         return try {
             val name = listenBrainzApi.validateToken(draft).getOrThrow()
             val verified = ListenBrainzSecureStore.Account(draft, name)
-            if (previous == null || previous == verified) {
+            if (previous == verified) {
                 withContext(Dispatchers.IO) { listenBrainzStore.saveVerified(draft, name, previous) }
             } else {
-                repository.invalidate(previous, removeSnapshot = previous.userName != name) { remove ->
+                repository.invalidate(previous, removeSnapshot = previous?.userName != name) { remove ->
                     ListeningSyncManager.of(context).changeAccount(ListeningDestination.LISTENBRAINZ) {
                         listenBrainzStore.saveVerified(draft, name, previous, remove)
                     }
@@ -504,6 +596,7 @@ internal class ListeningSyncSettingsState(
             }
             clearedAccount = null
             listenBrainzAccount = verified
+            if (previous?.userName != name) tab = ListeningSyncTab.OVERVIEW
             token = ""
             resetHistoryPage()
             true
@@ -522,7 +615,6 @@ internal class ListeningSyncSettingsState(
             resetHistoryPage()
             try {
                 withContext(NonCancellable) { repository.invalidate(account) }
-                closeOverlay()
                 notices[ListeningSyncPlatform.LISTENBRAINZ] = R.string.listening_sync_cache_cleared
             } finally {
                 cleaningHistory = false
@@ -557,6 +649,7 @@ internal class ListeningSyncSettingsState(
                             }
                         }
                         listenBrainzAccount = null
+                        tab = ListeningSyncTab.OVERVIEW
                         clearedAccount = null
                         token = ""
                     } finally {
@@ -672,9 +765,11 @@ internal fun rememberListeningClock(): Long {
 internal fun ListeningDashboard.currentTrack(now: Long, offline: Boolean): ListeningTrack? =
     playingNow?.takeIf { !offline && now - it.updatedAt in -30L until ListeningSyncReadRepository.NOW_PLAYING_TTL }?.value
 
-internal fun ListeningDashboard.todayIsCurrent(now: Long): Boolean =
-    snapshot.totals?.value?.localDate ==
-        Instant.ofEpochSecond(now).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+internal fun ListeningDashboard.todayIsCurrent(now: Long): Boolean {
+    val calendar = footprintCalendar(now)
+    val totals = snapshot.totals?.value
+    return totals?.localDate == calendar.today.toString() && totals.localZone == calendar.zone.id
+}
 
 @Composable
 internal fun relativeListeningTime(now: Long, at: Long): String {

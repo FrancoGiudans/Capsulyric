@@ -35,6 +35,16 @@ import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 
 class SettingsSearchEngineTest {
+    @Test
+    fun listeningFootprintAndRulesFindTheExistingPageInBothThemes() {
+        for (variant in SettingsUiVariant.entries) {
+            for (query in listOf("收听足迹", "聆聽足跡", "Sync rules", "足あと")) {
+                val match = SettingsSearchEngine.search(stringResolver = { "Other" }, query = query, variant = variant)
+                    .first { it.item.id == "page_lastfm" }.item
+                assertEquals(SettingsSearchAction.Navigate(SettingsNavigationTarget.LAST_FM), match.action)
+            }
+        }
+    }
 
     @Test
     fun testRegistryItemIntegrity_uniqueIdsAndValidResources() {

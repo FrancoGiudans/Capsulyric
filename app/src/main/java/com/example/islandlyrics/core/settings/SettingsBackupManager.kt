@@ -29,6 +29,7 @@ import com.example.islandlyrics.integration.applemusic.AppleMusicSecureStore
 import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.scrobble.ListeningSyncReadRepository
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
@@ -645,7 +646,7 @@ object SettingsBackupManager {
         return value
     }
 
-    private fun restoreSensitiveImport(context: Context, data: SensitiveImportData) {
+    private suspend fun restoreSensitiveImport(context: Context, data: SensitiveImportData) {
         data.lastFmCredentials?.let { credentials ->
             LastFmSecureStore(context).restoreFromBackup(credentials)
         }
@@ -653,7 +654,7 @@ object SettingsBackupManager {
             AppleMusicSecureStore(context).restoreFromBackup(token)
             com.example.islandlyrics.lyrics.online.provider.AppleMusicStateCache.setMediaUserToken(token)
         }
-        data.listenBrainzToken?.let { ListenBrainzSecureStore(context).restoreFromBackup(it) }
+        data.listenBrainzToken?.let { ListeningSyncReadRepository.of(context).restoreCredentials(it) }
     }
 
     private data class SensitiveImportData(
