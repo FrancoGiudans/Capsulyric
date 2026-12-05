@@ -173,7 +173,9 @@ internal fun selectHomePlaybackController(
 ): MediaController? {
     if (track == null) return null
     val candidates = controllers.filter { it.packageName == track.packageName }
-    if (primaryToken != null) return candidates.firstOrNull { it.sessionToken == primaryToken }
+    if (primaryToken != null) {
+        candidates.firstOrNull { it.sessionToken == primaryToken }?.let { return it }
+    }
     if (candidates.size == 1) return candidates.single()
     return MediaControllerSelection.selectProgressTarget(
         controllers = candidates.filter { it.metadata.belongsTo(track) },

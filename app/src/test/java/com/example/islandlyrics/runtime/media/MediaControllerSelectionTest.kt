@@ -1,5 +1,6 @@
 package com.example.islandlyrics.runtime.media
 
+import android.media.session.PlaybackState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +8,55 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaControllerSelectionTest {
+    @Test
+    fun primarySelectionScorePrefersControllableSessionOnSameStateTie() {
+        val auxScore = MediaControllerSelection.primarySelectionScore(
+            whitelisted = true,
+            state = PlaybackState.STATE_PLAYING,
+            actions = 0L,
+            flags = 0L,
+        )
+        val controllableScore = MediaControllerSelection.primarySelectionScore(
+            whitelisted = true,
+            state = PlaybackState.STATE_PLAYING,
+            actions = PlaybackState.ACTION_PLAY_PAUSE,
+            flags = 7L,
+        )
+        assertTrue(controllableScore > auxScore)
+
+        val bufferingScore = MediaControllerSelection.primarySelectionScore(
+            whitelisted = true,
+            state = PlaybackState.STATE_BUFFERING,
+            actions = PlaybackState.ACTION_PLAY_PAUSE,
+            flags = 7L,
+        )
+        assertTrue(auxScore > bufferingScore)
+    }
+
+    @Test
+    fun primarySelectionScorePrioritizesWhitelistedActiveSessionsFirst() {
+        val whitelistedPlaying = MediaControllerSelection.primarySelectionScore(
+            whitelisted = true,
+            state = PlaybackState.STATE_PLAYING,
+            actions = 0L,
+            flags = 0L,
+        )
+        val whitelistedPaused = MediaControllerSelection.primarySelectionScore(
+            whitelisted = true,
+            state = PlaybackState.STATE_PAUSED,
+            actions = PlaybackState.ACTION_PLAY,
+            flags = 7L,
+        )
+        val nonWhitelistedPlaying = MediaControllerSelection.primarySelectionScore(
+            whitelisted = false,
+            state = PlaybackState.STATE_PLAYING,
+            actions = PlaybackState.ACTION_PLAY_PAUSE,
+            flags = 7L,
+        )
+        assertTrue(whitelistedPlaying > whitelistedPaused)
+        assertTrue(whitelistedPaused > nonWhitelistedPlaying)
+    }
+
     @Test
     fun visibilityBridgeRejectsBlankAndSelfPackages() {
         assertFalse(MediaSessionVisibilityBridge.shouldProbePackage(null, "com.franco.capsulyric"))

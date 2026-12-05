@@ -449,12 +449,14 @@ private fun LyricsPlaybackContent(
             controlsVisible = false
         }
     }
-    val seekController = controller?.takeIf { duration > 0L && actions and PlaybackState.ACTION_SEEK_TO != 0L }
+    val seekController = controller?.takeIf {
+        hasMatchingSession && duration > 0L && (actions == 0L || actions and PlaybackState.ACTION_SEEK_TO != 0L)
+    }
     fun canSeekInCurrentTrack(controller: MediaController): Boolean {
-        val current = repo.liveMetadata.value
-        return current != null && current.albumArtKey == track?.albumArtKey &&
-            (current.mediaSessionToken == null || current.mediaSessionToken == controller.sessionToken) &&
-            controller.metadata.belongsTo(current)
+        val current = repo.liveMetadata.value ?: return false
+        if (current.albumArtKey != track?.albumArtKey) return false
+        return current.mediaSessionToken?.let { it == controller.sessionToken }
+            ?: controller.metadata.belongsTo(current)
     }
     val seek = if (seekController != null) { requested: Long ->
         if (canSeekInCurrentTrack(seekController)) {
