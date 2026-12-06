@@ -26,10 +26,21 @@ import android.content.Context
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
+import com.example.islandlyrics.lyrics.online.provider.AppleMusicMediaRef
+import com.example.islandlyrics.lyrics.importer.LyricifyDatabaseImporter
+import com.example.islandlyrics.lyrics.importer.LyricifyImportMode
+import com.example.islandlyrics.lyrics.importer.LyricifyImportProgress
+import com.example.islandlyrics.lyrics.importer.LyricifyImportSelection
+import com.example.islandlyrics.lyrics.importer.LyricifyImportStage
+import com.example.islandlyrics.lyrics.importer.LyricifyTrackIdentity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.UUID
 
 class OnlineLyricCacheStore(context: Context) {
 
@@ -61,13 +72,22 @@ class OnlineLyricCacheStore(context: Context) {
         val hasRomanization: Boolean,
         val cachedAt: Long,
         val updatedAt: Long,
-        val sizeBytes: Long
+        val sizeBytes: Long,
+        val hasCachedLyrics: Boolean = false,
+        val hasSyllable: Boolean = false,
+        val isInstrumental: Boolean = false
     )
 
     data class LyricCacheStats(
         val entryCount: Int = 0,
         val totalBytes: Long = 0L,
-        val lastUpdatedAt: Long? = null
+        val lastUpdatedAt: Long? = null,
+        val syllableCount: Int = 0,
+        val lineCount: Int = 0,
+        val instrumentalCount: Int = 0,
+        val matchOnlyCount: Int = 0,
+        val translationCount: Int = 0,
+        val romanizationCount: Int = 0
     )
 
     data class LyricCacheExportData(
@@ -140,7 +160,8 @@ class OnlineLyricCacheStore(context: Context) {
         val instrumentalUpdatedAt: Long?,
         val cachedAt: Long?,
         val updatedAt: Long,
-        val sizeBytes: Long
+        val sizeBytes: Long,
+        val lyricifyImported: Boolean = false
     )
 
     // ── Full cache entry: stored in individual lyrics/{id}.json files ──
@@ -171,11 +192,16 @@ class OnlineLyricCacheStore(context: Context) {
         val isrc: String? = null,
         val translationLyrics: String? = null,
         val romanLyrics: String? = null,
+        val translationReference: OnlineLyricFetcher.TranslationReference? = null,
+        val translationUsesOwnTimeline: Boolean = false,
         val hasTranslation: Boolean = false,
         val hasRomanization: Boolean = false,
         val parsedLines: List<OnlineLyricFetcher.LyricLine> = emptyList(),
         val cachedAt: Long? = null,
-        val updatedAt: Long = System.currentTimeMillis()
+        val updatedAt: Long = System.currentTimeMillis(),
+        val lyricifyImported: Boolean = false,
+        val lyricifyAliases: Map<String, String> = emptyMap(),
+        val lyricifyCandidates: List<CacheEntry> = emptyList()
     )
 
     private val appContext = context.applicationContext
@@ -185,11 +211,16 @@ class OnlineLyricCacheStore(context: Context) {
     private val entriesDir = File(storeDir, "lyrics")
     private val indexFile = File(storeDir, "index.json")
     private val albumMarksFile = File(storeDir, "album_instrumental.json")
+    private val importTransactionDir = File(storeDir, "lyricify-import-transaction")
 
     // ── v1 legacy file (for migration) ──
     private val legacyStoreFile = File(storeDir, "online_lyric_cache.json")
 
-    private val lock = Any()
+    private val lock = storeLock
+
+    private companion object {
+        val storeLock = Any()
+    }
 
     @Volatile
     private var migrated = false
@@ -222,10 +253,10 @@ class OnlineLyricCacheStore(context: Context) {
                 else null
             matchId?.let { readEntryFile(it) }
         }
-        val matchOverride = entry?.toMatchOverride()
-
         val rawFallbackTitle = mediaInfo.rawTitle.ifBlank { fallbackTitle }
         val rawFallbackArtist = mediaInfo.rawArtist.ifBlank { fallbackArtist }
+        val matchOverride = entry?.recoverAppliedMatchOverride(rawFallbackTitle, rawFallbackArtist)
+            ?: entry?.toMatchOverride()
 
         val effective = when {
             matchOverride != null && (!matchOverride.title.isNullOrBlank() || !matchOverride.artist.isNullOrBlank()) -> {
@@ -248,6 +279,7 @@ class OnlineLyricCacheStore(context: Context) {
         val cacheEntry = entry
         val canUseCachedLyric = cacheEntry != null &&
             !cacheEntry.instrumental &&
+            cacheEntry.matchesQuery(effective.first, effective.second) &&
             !cacheEntry.lyrics.isNullOrBlank() &&
             cacheEntry.parsedLines.isNotEmpty()
         val albumInstrumental = isAlbumInstrumental(mediaInfo)
@@ -274,14 +306,12 @@ class OnlineLyricCacheStore(context: Context) {
         val index = readIndex()
         val matchId = if (index.containsKey(id)) id
             else if (index.containsKey(legacyId)) legacyId
-            else return null
-        val entry = readEntryFile(matchId) ?: return null
-        if (entry.instrumental) return null
-        val queryTitleMatches = entry.queryTitle.isNullOrBlank() ||
-            entry.queryTitle.trim().equals(queryTitle.trim(), ignoreCase = true)
-        val queryArtistMatches = entry.queryArtist.isNullOrBlank() ||
-            entry.queryArtist.trim().equals(queryArtist.trim(), ignoreCase = true)
-        if (!queryTitleMatches || !queryArtistMatches) return null
+            else null
+        val current = matchId?.let { readEntryFile(it) }
+        if (current?.instrumental == true) return null
+        val entry = current?.takeIf { !it.lyrics.isNullOrBlank() && it.parsedLines.isNotEmpty() }
+            ?: findImportedEntry(mediaInfo, queryTitle, queryArtist, index) ?: return null
+        if (entry.instrumental || !entry.matchesQuery(queryTitle, queryArtist)) return null
         if (entry.lyrics.isNullOrBlank() || entry.parsedLines.isEmpty()) return null
 
         val now = System.currentTimeMillis()
@@ -289,21 +319,7 @@ class OnlineLyricCacheStore(context: Context) {
         writeEntryFile(updatedEntry)
 
         CachedLyricHit(
-            result = OnlineLyricFetcher.LyricResult(
-                api = entry.api ?: "Cache",
-                lyrics = entry.lyrics,
-                parsedLines = entry.parsedLines,
-                hasSyllable = entry.hasSyllable,
-                provider = OnlineLyricProvider.fromId(entry.providerId) ?: OnlineLyricProvider.LrcApi,
-                matchedTitle = entry.matchedTitle,
-                matchedArtist = entry.matchedArtist,
-                matchedAlbum = entry.matchedAlbum,
-                matchedDurationMs = entry.matchedDurationMs,
-                providerTrackId = entry.providerTrackId,
-                isrc = entry.isrc,
-                translationLyrics = entry.translationLyrics,
-                romanLyrics = entry.romanLyrics
-            ),
+            result = entry.toLyricResult(),
             cachedAt = entry.cachedAt ?: now,
             updatedAt = now,
             queryTitle = entry.queryTitle ?: queryTitle,
@@ -312,16 +328,379 @@ class OnlineLyricCacheStore(context: Context) {
         )
     }
 
+    private fun CacheEntry.matchesQuery(title: String, artist: String): Boolean {
+        fun matches(stored: String?, requested: String) =
+            stored == null || (stored.isBlank() && overrideUpdatedAt == null) ||
+                stored.trim().equals(requested.trim(), ignoreCase = true)
+        return lyricifyImported || (matches(queryTitle, title) && matches(queryArtist, artist))
+    }
+
+    fun getImportedCandidates(
+        mediaInfo: LyricRepository.MediaInfo, queryTitle: String, queryArtist: String
+    ): List<OnlineLyricFetcher.LyricResult> = synchronized(lock) {
+        ensureMigrated()
+        val entry = findImportedEntry(mediaInfo, queryTitle, queryArtist, readIndex()) ?: return emptyList()
+        (listOf(entry) + entry.lyricifyCandidates).filter { it.hasLyricContent() }
+            .map { it.toLyricResult() }.distinctBy(LyricifyDatabaseImporter::candidateKey)
+    }
+
+    /** Only imported entries participate in the shared lookup; existing player keys stay unchanged. */
+    private fun findImportedEntry(
+        mediaInfo: LyricRepository.MediaInfo, queryTitle: String, queryArtist: String,
+        index: Map<String, IndexEntry>
+    ): CacheEntry? {
+        val imported = index.filterValues { it.lyricifyImported }
+        if (imported.isEmpty()) return null
+        val current = readEntryFile(buildEntryId(mediaInfo))
+        val playerProvider = when (mediaInfo.packageName) {
+            "com.tencent.qqmusic" -> OnlineLyricProvider.QQMusic
+            "com.netease.cloudmusic" -> OnlineLyricProvider.Netease
+            "com.kugou.android" -> OnlineLyricProvider.Kugou
+            "com.luna.music" -> OnlineLyricProvider.SodaMusic
+            "com.apple.android.music" -> OnlineLyricProvider.AppleMusic
+            else -> null
+        }
+        val observedId = if (playerProvider == OnlineLyricProvider.AppleMusic) {
+            AppleMusicMediaRef.extractSongId(mediaInfo.mediaId) ?: AppleMusicMediaRef.extractSongId(mediaInfo.mediaUri)
+                ?: playerProvider.normalizeTrackId(mediaInfo.mediaId)
+        } else playerProvider?.normalizeTrackId(mediaInfo.mediaId)
+        val identity = LyricifyTrackIdentity(
+            queryTitle, queryArtist, mediaInfo.album, mediaInfo.duration,
+            current?.takeIf { it.hasLyricContent() }?.importIdentity()?.providerIds.orEmpty() +
+                if (playerProvider != null) LyricifyDatabaseImporter.identityIds(playerProvider, observedId) else emptyMap()
+        )
+        val byMetadata = imported.filterValues {
+            normalizeKey(it.title) == normalizeKey(queryTitle) && normalizeKey(it.artist) == normalizeKey(queryArtist)
+        }.keys
+        fun matching(ids: Collection<String>) = ids.mapNotNull { readEntryFile(it) }
+            .filter { it.hasLyricContent() && LyricifyDatabaseImporter.sameTrack(identity, it.importIdentity()) }
+        val matches = matching(byMetadata)
+        if (matches.isNotEmpty()) return matches.singleOrNull()
+        return if (identity.providerIds.isEmpty()) null else matching(imported.keys - byMetadata).singleOrNull()
+    }
+
+    fun hasImportedLyrics(): Boolean = synchronized(lock) {
+        ensureMigrated()
+        readIndex().values.any { it.lyricifyImported }
+    }
+
+    fun importLyricifyTracks(
+        tracks: List<Pair<LyricifyTrackIdentity, LyricifyImportSelection>>, mode: LyricifyImportMode
+    ): Pair<Int, Int> = importLyricifyTracks(tracks.asSequence(), mode, 0L, checkActive = {})
+
+    internal fun importLyricifyTracks(
+        tracks: Sequence<Pair<LyricifyTrackIdentity, LyricifyImportSelection>>, mode: LyricifyImportMode,
+        inputBytes: Long, checkActive: () -> Unit,
+        onProgress: (LyricifyImportProgress) -> Unit = {},
+        sourceName: String = "Lyricify"
+    ): Pair<Int, Int> {
+        check(storeDir.isDirectory || storeDir.mkdirs()) { "Cannot create the lyric cache directory" }
+        val preparedDir = Files.createTempDirectory(appContext.cacheDir.toPath(), "lyricify-prepared-").toFile()
+        var temporaryBytes = inputBytes
+        fun reserve(bytes: Long) {
+            // Leave room for a bounded atomic-copy buffer file during commit or recovery.
+            LyricifyDatabaseImporter.checkSize(temporaryBytes + bytes + LyricifyDatabaseImporter.MAX_ENTRY_BYTES,
+                LyricifyDatabaseImporter.MAX_TEMPORARY_BYTES, "Import temporary files")
+            check(storeDir.usableSpace >= bytes + LyricifyDatabaseImporter.MAX_ENTRY_BYTES) { "Not enough free space to import lyrics" }
+            temporaryBytes += bytes
+        }
+        fun stage(file: File, entry: CacheEntry) {
+            val bytes = entry.toJson().toString().toByteArray(Charsets.UTF_8)
+            LyricifyDatabaseImporter.checkSize(bytes.size.toLong(), LyricifyDatabaseImporter.MAX_ENTRY_BYTES, "Parsed song")
+            reserve(bytes.size.toLong())
+            file.writeBytes(bytes)
+        }
+        try {
+            var count = 0
+            for ((identity, selection) in tracks) {
+                checkActive()
+                require(++count <= LyricifyDatabaseImporter.MAX_TRACKS) { "Too many songs to import" }
+                val base = CacheEntry(id = "", packageName = sourceName, title = identity.title, artist = identity.artist,
+                    rawTitle = identity.title, rawArtist = identity.artist, duration = identity.durationMs,
+                    queryTitle = identity.title, queryArtist = identity.artist)
+                stage(File(preparedDir, "$count.json"), base.withImportedResult(selection.selected).copy(
+                    lyricifyAliases = identity.providerIds, matchedAlbum = identity.album.ifBlank { selection.selected.matchedAlbum },
+                    lyricifyCandidates = selection.candidates.map { base.withImportedResult(it) }
+                ))
+            }
+            onProgress(LyricifyImportProgress(LyricifyImportStage.READING_CACHE))
+            return synchronized(lock) {
+                checkActive()
+                ensureMigrated()
+                val index = readIndex(strict = true)
+                val identities = mutableMapOf<String, LyricifyTrackIdentity>()
+                val matchingKeys = mutableMapOf<String, MutableSet<String>>()
+                fun keys(identity: LyricifyTrackIdentity) = listOf("text:${normalizeKey(identity.title)}|${normalizeKey(identity.artist)}") +
+                    identity.providerIds.map { (platform, id) -> "id:$platform:${id.lowercase(java.util.Locale.ROOT)}" }
+                fun rememberIdentity(id: String, identity: LyricifyTrackIdentity) {
+                    identities[id]?.let { old -> keys(old).forEach { matchingKeys[it]?.remove(id) } }
+                    identities[id] = identity
+                    keys(identity).forEach { matchingKeys.getOrPut(it) { mutableSetOf() }.add(id) }
+                }
+                var read = 0
+                onProgress(LyricifyImportProgress(LyricifyImportStage.READING_CACHE, total = index.size))
+                for ((id, header) in index) {
+                    checkActive()
+                    if (!header.hasLyricContent() && !header.instrumental) {
+                        onProgress(LyricifyImportProgress(LyricifyImportStage.READING_CACHE, ++read, index.size))
+                        continue
+                    }
+                    require(id.matches(Regex("[0-9a-f]{64}"))) { "Invalid existing cache key" }
+                    val file = entryFile(id)
+                    // An empty cache has no usable selection. Preserve it, but let this import continue.
+                    if (file.isFile && file.length() == 0L) {
+                        onProgress(LyricifyImportProgress(LyricifyImportStage.READING_CACHE, ++read, index.size))
+                        continue
+                    }
+                    val json = readImportJson(file)
+                    require(json.getString("id") == id) { "Invalid existing cache identity" }
+                    json.remove("parsedLines")
+                    json.remove("lyricifyCandidates")
+                    json.remove("lyrics")
+                    json.remove("translationLyrics")
+                    json.remove("romanLyrics")
+                    json.remove("translationReference")
+                    rememberIdentity(id, json.toEntry().importIdentity())
+                    onProgress(LyricifyImportProgress(LyricifyImportStage.READING_CACHE, ++read, index.size))
+                }
+                check(importTransactionDir.mkdir()) { "Cannot create import transaction" }
+                val stagedDir = File(importTransactionDir, "new").also { check(it.mkdir()) }
+                val backupDir = File(importTransactionDir, "old").also { check(it.mkdir()) }
+                val changedIds = linkedSetOf<String>()
+                fun currentFile(id: String): File =
+                    File(stagedDir, "$id.json").takeIf { it.exists() } ?: entryFile(id)
+                fun currentEntry(id: String): CacheEntry = readImportJson(currentFile(id)).toEntry()
+                var imported = 0
+                var skipped = 0
+                try {
+                    onProgress(LyricifyImportProgress(LyricifyImportStage.MATCHING, total = count))
+                    for (position in 1..count) {
+                        checkActive()
+                        val incomingEntry = readImportJson(File(preparedDir, "$position.json")).toEntry()
+                        val identity = incomingEntry.importIdentity()
+                        val matchIds = keys(identity).flatMap { matchingKeys[it].orEmpty() }.distinct()
+                            .filter { LyricifyDatabaseImporter.sameTrack(identity, identities.getValue(it)) }
+                        if (mode == LyricifyImportMode.SKIP && matchIds.isNotEmpty()) {
+                            skipped++
+                            onProgress(LyricifyImportProgress(LyricifyImportStage.MATCHING, position, count))
+                            continue
+                        }
+                        LyricifyDatabaseImporter.checkSize(matchIds.sumOf { currentFile(it).length() },
+                            LyricifyDatabaseImporter.MAX_ENTRY_BYTES, "Existing song cache")
+                        val matches = matchIds.map(::currentEntry)
+                        val shared = matches.firstOrNull { it.lyricifyImported }
+                        val existingResults = matches.filter { it.hasLyricContent() }
+                            .flatMap { listOf(it.toLyricResult()) + it.lyricifyCandidates.map { candidate -> candidate.toLyricResult() } }
+                            .distinctBy(LyricifyDatabaseImporter::candidateKey)
+                        val previous = existingResults.takeIf { it.isNotEmpty() }?.let {
+                            LyricifyImportSelection(it, shared?.takeIf { it.hasLyricContent() }?.toLyricResult() ?: it.first())
+                        }
+                        val incoming = LyricifyImportSelection(incomingEntry.lyricifyCandidates.map { it.toLyricResult() }, incomingEntry.toLyricResult())
+                        val selection = LyricifyDatabaseImporter.resolveSelection(previous, incoming, mode) ?: continue
+                        var id = shared?.id ?: LyricifyDatabaseImporter.importedEntryId(identity)
+                        if (shared == null) {
+                            while (index.containsKey(id) || entryFile(id).exists()) id = sha256("$id|${UUID.randomUUID()}")
+                        }
+                        val oldAliases = matches.fold(emptyMap<String, String>()) { aliases, entry ->
+                            LyricifyDatabaseImporter.mergeAliases(aliases, entry.importIdentity().providerIds)
+                        }
+                        val aliases = LyricifyDatabaseImporter.mergeAliases(oldAliases, identity.providerIds)
+                        val base = incomingEntry.copy(id = id, duration = identity.durationMs, lyricifyCandidates = emptyList())
+                        val entry = base.withImportedResult(selection.selected).copy(
+                            lyricifyImported = true, lyricifyAliases = aliases,
+                            matchedAlbum = identity.album.ifBlank { selection.selected.matchedAlbum },
+                            lyricifyCandidates = selection.candidates.map { base.withImportedResult(it).copy(lyricifyAliases = emptyMap()) }
+                        )
+                        val changed = if (mode == LyricifyImportMode.OVERWRITE) {
+                            matches.filter { !it.lyricifyImported }.map { it.withImportedResult(selection.selected) }
+                        } else emptyList()
+                        for (updated in changed + entry) {
+                            val file = File(stagedDir, "${updated.id}.json")
+                            temporaryBytes -= file.length()
+                            stage(file, updated)
+                            changedIds.add(updated.id)
+                            index[updated.id] = updated.toIndexEntry()
+                            rememberIdentity(updated.id, updated.importIdentity())
+                        }
+                        imported++
+                        onProgress(LyricifyImportProgress(LyricifyImportStage.MATCHING, position, count))
+                    }
+                    checkActive()
+                    if (changedIds.isEmpty()) return@synchronized imported to skipped
+                    val stagedIndex = File(stagedDir, "index.json")
+                    writeIndex(index, stagedIndex) { bytes ->
+                        LyricifyDatabaseImporter.checkSize(bytes, LyricifyDatabaseImporter.MAX_ENTRY_BYTES, "Cache index")
+                        reserve(bytes)
+                    }
+                    val existed = changedIds.filter { entryFile(it).exists() }
+                    val backupCount = existed.size + if (indexFile.exists()) 1 else 0
+                    onProgress(LyricifyImportProgress(LyricifyImportStage.BACKING_UP, total = backupCount))
+                    for ((position, id) in existed.withIndex()) {
+                        checkActive()
+                        val file = entryFile(id)
+                        reserve(file.length())
+                        file.copyTo(File(backupDir, "$id.json"))
+                        onProgress(LyricifyImportProgress(LyricifyImportStage.BACKING_UP, position + 1, backupCount))
+                    }
+                    if (indexFile.exists()) {
+                        checkActive()
+                        reserve(indexFile.length())
+                        indexFile.copyTo(File(backupDir, "index.json"))
+                        onProgress(LyricifyImportProgress(LyricifyImportStage.BACKING_UP, backupCount, backupCount))
+                    }
+                    val manifest = JSONObject().put("ids", JSONArray(changedIds.toList()))
+                        .put("existingIds", JSONArray(existed)).put("hadIndex", indexFile.exists())
+                    val manifestBytes = manifest.toString().toByteArray(Charsets.UTF_8)
+                    reserve(manifestBytes.size.toLong())
+                    val preparedManifest = File(importTransactionDir, "manifest-prepared.json")
+                    FileOutputStream(preparedManifest).use { output ->
+                        output.write(manifestBytes); output.fd.sync()
+                    }
+                    Files.move(preparedManifest.toPath(), File(importTransactionDir, "manifest.json").toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    onProgress(LyricifyImportProgress(LyricifyImportStage.WRITING, total = changedIds.size))
+                    for ((position, id) in changedIds.withIndex()) {
+                        checkActive()
+                        atomicImportCopy(File(stagedDir, "$id.json"), entryFile(id), keepRecoverySpace = true)
+                        onProgress(LyricifyImportProgress(LyricifyImportStage.WRITING, position + 1, changedIds.size))
+                    }
+                    // Close the UI cancellation window, then honor any request already made.
+                    onProgress(LyricifyImportProgress(LyricifyImportStage.COMMITTING))
+                    checkActive()
+                    atomicImportCopy(stagedIndex, indexFile, keepRecoverySpace = true)
+                    checkActive()
+                    val commitMarker = File(importTransactionDir, "commit-prepared")
+                    FileOutputStream(commitMarker).use { it.fd.sync() }
+                    Files.move(commitMarker.toPath(), File(importTransactionDir, "committed").toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    imported to skipped
+                } catch (error: Throwable) {
+                    onProgress(LyricifyImportProgress(LyricifyImportStage.ROLLING_BACK))
+                    try { recoverLyricifyImport() } catch (recoveryError: Throwable) { error.addSuppressed(recoveryError) }
+                    throw error
+                } finally {
+                    onProgress(LyricifyImportProgress(LyricifyImportStage.CLEANING_UP))
+                    if (File(importTransactionDir, "committed").exists() || !File(importTransactionDir, "manifest.json").exists()) {
+                        importTransactionDir.deleteRecursively()
+                    }
+                }
+            }
+        } finally {
+            preparedDir.deleteRecursively()
+        }
+    }
+
+    private fun readImportJson(file: File): JSONObject {
+        require(file.isFile) { "Missing existing cache file: ${file.name}" }
+        LyricifyDatabaseImporter.checkSize(file.length(), LyricifyDatabaseImporter.MAX_ENTRY_BYTES, "Cache entry")
+        return JSONObject(file.readText(Charsets.UTF_8))
+    }
+
+    private fun atomicImportCopy(source: File, destination: File, keepRecoverySpace: Boolean = false) {
+        val parent = destination.parentFile!!
+        check(parent.isDirectory || parent.mkdirs()) { "Cannot create cache entry directory" }
+        val recoverySpace = if (keepRecoverySpace) LyricifyDatabaseImporter.MAX_ENTRY_BYTES else 0L
+        check(storeDir.usableSpace >= source.length() + recoverySpace) { "Not enough free space to commit lyrics" }
+        val temporary = File(parent, "${destination.name}.lyricify-tmp")
+        try {
+            FileOutputStream(temporary).use { output ->
+                source.inputStream().use { it.copyTo(output) }
+                output.fd.sync()
+            }
+            Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    /** Called under the existing store lock before any cache operation, including after a process restart. */
+    private fun recoverLyricifyImport() {
+        if (!importTransactionDir.exists()) return
+        val manifestFile = File(importTransactionDir, "manifest.json")
+        if (manifestFile.exists() && !File(importTransactionDir, "committed").exists()) {
+            val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
+            fun ids(key: String) = manifest.getJSONArray(key).let { array -> (0 until array.length()).map { array.getString(it) } }
+            val ids = ids("ids")
+            require(ids.all { it.matches(Regex("[0-9a-f]{64}")) }) { "Invalid import recovery record" }
+            val existing = ids("existingIds").toSet()
+            val backupDir = File(importTransactionDir, "old")
+            fun restore(source: File, destination: File) {
+                require(source.isFile) { "Missing import rollback backup" }
+                if (!destination.isFile || fileDigest(source) != fileDigest(destination)) atomicImportCopy(source, destination)
+            }
+            fun removeTemporary(destination: File) {
+                val temporary = File(destination.parentFile, "${destination.name}.lyricify-tmp")
+                check(!temporary.exists() || temporary.delete()) { "Cannot remove an interrupted import copy" }
+            }
+            for (id in ids) {
+                val file = entryFile(id)
+                if (id in existing) restore(File(backupDir, "$id.json"), file)
+                else check(!file.exists() || file.delete()) { "Cannot remove uncommitted lyric entry" }
+                removeTemporary(file)
+            }
+            if (manifest.getBoolean("hadIndex")) restore(File(backupDir, "index.json"), indexFile)
+            else check(!indexFile.exists() || indexFile.delete()) { "Cannot restore cache index" }
+            removeTemporary(indexFile)
+        }
+        check(importTransactionDir.deleteRecursively()) { "Cannot clean up import recovery files" }
+    }
+
+    private fun fileDigest(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8 * 1024)
+            while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun CacheEntry.importIdentity(): LyricifyTrackIdentity = LyricifyTrackIdentity(
+        queryTitle ?: rawTitle.ifBlank { title }, queryArtist ?: rawArtist.ifBlank { artist },
+        matchedAlbum.orEmpty(), duration.takeIf { it > 0 } ?: matchedDurationMs ?: 0L,
+        lyricifyAliases + OnlineLyricProvider.fromId(providerId)?.let {
+            LyricifyDatabaseImporter.identityIds(it, providerTrackId)
+        }.orEmpty()
+    )
+
+    private fun CacheEntry.withImportedResult(result: OnlineLyricFetcher.LyricResult): CacheEntry = copy(
+        instrumental = false, instrumentalUpdatedAt = null,
+        api = result.api, providerId = result.provider.id, lyrics = result.lyrics, hasSyllable = result.hasSyllable,
+        matchedTitle = result.matchedTitle, matchedArtist = result.matchedArtist, matchedAlbum = result.matchedAlbum,
+        matchedDurationMs = result.matchedDurationMs, providerTrackId = result.providerTrackId, isrc = result.isrc,
+        translationLyrics = result.translationLyrics, romanLyrics = result.romanLyrics,
+        translationReference = result.translationReference, translationUsesOwnTimeline = result.translationUsesOwnTimeline,
+        hasTranslation = !result.translationLyrics.isNullOrBlank(), hasRomanization = !result.romanLyrics.isNullOrBlank(),
+        parsedLines = result.parsedLines.orEmpty(), cachedAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()
+    )
+
+    private fun CacheEntry.toLyricResult(): OnlineLyricFetcher.LyricResult = OnlineLyricFetcher.LyricResult(
+        api = api ?: "Cache", lyrics = lyrics, parsedLines = parsedLines, hasSyllable = hasSyllable,
+        provider = OnlineLyricProvider.fromId(providerId) ?: OnlineLyricProvider.LrcApi,
+        matchedTitle = matchedTitle, matchedArtist = matchedArtist, matchedAlbum = matchedAlbum,
+        matchedDurationMs = matchedDurationMs, providerTrackId = providerTrackId, isrc = isrc,
+        translationLyrics = translationLyrics, romanLyrics = romanLyrics,
+        translationReference = translationReference, translationUsesOwnTimeline = translationUsesOwnTimeline,
+    )
+
     fun saveLyricResult(
         mediaInfo: LyricRepository.MediaInfo,
         queryTitle: String,
         queryArtist: String,
-        result: OnlineLyricFetcher.LyricResult
+        result: OnlineLyricFetcher.LyricResult,
+        matchOverride: Pair<String, String>? = null
     ) = synchronized(lock) {
         ensureMigrated()
         val id = buildEntryId(mediaInfo)
-        val existing = readEntryFile(id)
         val now = System.currentTimeMillis()
+        val existing = if (matchOverride == null) {
+            readEntryFile(id) ?: readEntryFile(buildLegacyEntryId(mediaInfo))
+        } else null
+        val savedOverride = if (matchOverride != null) {
+            MatchOverride(matchOverride.first.trim(), matchOverride.second.trim(), now)
+        } else {
+            existing?.recoverAppliedMatchOverride(
+                mediaInfo.rawTitle.ifBlank { mediaInfo.title },
+                mediaInfo.rawArtist.ifBlank { mediaInfo.artist }
+            )
+        }
         val merged = CacheEntry(
             id = id,
             packageName = mediaInfo.packageName,
@@ -330,9 +709,9 @@ class OnlineLyricCacheStore(context: Context) {
             rawTitle = mediaInfo.rawTitle,
             rawArtist = mediaInfo.rawArtist,
             duration = mediaInfo.duration,
-            overrideTitle = existing?.overrideTitle,
-            overrideArtist = existing?.overrideArtist,
-            overrideUpdatedAt = existing?.overrideUpdatedAt,
+            overrideTitle = savedOverride?.title ?: existing?.overrideTitle,
+            overrideArtist = savedOverride?.artist ?: existing?.overrideArtist,
+            overrideUpdatedAt = savedOverride?.updatedAt ?: existing?.overrideUpdatedAt,
             instrumental = false,
             instrumentalUpdatedAt = null,
             queryTitle = queryTitle,
@@ -349,37 +728,15 @@ class OnlineLyricCacheStore(context: Context) {
             isrc = result.isrc,
             translationLyrics = result.translationLyrics,
             romanLyrics = result.romanLyrics,
+            translationReference = result.translationReference,
+            translationUsesOwnTimeline = result.translationUsesOwnTimeline,
             hasTranslation = !result.translationLyrics.isNullOrBlank(),
             hasRomanization = !result.romanLyrics.isNullOrBlank(),
             parsedLines = result.parsedLines.orEmpty(),
             cachedAt = now,
             updatedAt = now
         )
-        writeEntryFile(merged)
-    }
-
-    fun saveMatchOverride(mediaInfo: LyricRepository.MediaInfo, title: String, artist: String) = synchronized(lock) {
-        ensureMigrated()
-        val sanitizedTitle = title.trim()
-        val sanitizedArtist = artist.trim()
-        val id = buildEntryId(mediaInfo)
-        val now = System.currentTimeMillis()
-        val merged = CacheEntry(
-            id = id,
-            packageName = mediaInfo.packageName,
-            title = mediaInfo.title,
-            artist = mediaInfo.artist,
-            rawTitle = mediaInfo.rawTitle,
-            rawArtist = mediaInfo.rawArtist,
-            duration = mediaInfo.duration,
-            overrideTitle = sanitizedTitle,
-            overrideArtist = sanitizedArtist,
-            overrideUpdatedAt = now,
-            instrumental = false,
-            instrumentalUpdatedAt = null,
-            updatedAt = now
-        )
-        writeEntryFile(merged)
+        writeSelectionEntry(merged)
     }
 
     fun markInstrumental(mediaInfo: LyricRepository.MediaInfo) = synchronized(lock) {
@@ -443,35 +800,6 @@ class OnlineLyricCacheStore(context: Context) {
         }
     }
 
-    fun clearMatchOverride(mediaInfo: LyricRepository.MediaInfo) {
-        synchronized(lock) {
-            ensureMigrated()
-            val id = buildEntryId(mediaInfo)
-            val existing = readEntryFile(id) ?: return
-            val cleared = existing.copy(
-                overrideTitle = null,
-                overrideArtist = null,
-                overrideUpdatedAt = null,
-                queryTitle = null,
-                queryArtist = null,
-                api = null,
-                providerId = null,
-                lyrics = null,
-                hasSyllable = false,
-                matchedTitle = null,
-                matchedArtist = null,
-                translationLyrics = null,
-                romanLyrics = null,
-                hasTranslation = false,
-                hasRomanization = false,
-                parsedLines = emptyList(),
-                cachedAt = null,
-                updatedAt = System.currentTimeMillis()
-            )
-            writeEntryFile(cleared)
-        }
-    }
-
     fun getLyricCacheSummaries(): List<LyricCacheEntrySummary> = synchronized(lock) {
         ensureMigrated()
         val index = readIndex()
@@ -484,6 +812,7 @@ class OnlineLyricCacheStore(context: Context) {
             }
             .sortedByDescending { (_, ie) -> ie.updatedAt }
             .map { (id, ie) ->
+                val hasCachedLyrics = !ie.instrumental && ie.cachedAt != null
                 LyricCacheEntrySummary(
                     id = id,
                     packageName = ie.packageName,
@@ -493,11 +822,14 @@ class OnlineLyricCacheStore(context: Context) {
                     queryArtist = ie.queryArtist.orEmpty(),
                     providerLabel = ie.api.orEmpty(),
                     hasCustomMatch = !ie.overrideTitle.isNullOrBlank() || !ie.overrideArtist.isNullOrBlank(),
-                    hasTranslation = ie.hasTranslation,
-                    hasRomanization = ie.hasRomanization,
+                    hasTranslation = hasCachedLyrics && ie.hasTranslation,
+                    hasRomanization = hasCachedLyrics && ie.hasRomanization,
                     cachedAt = ie.cachedAt ?: ie.updatedAt,
                     updatedAt = ie.updatedAt,
-                    sizeBytes = ie.sizeBytes
+                    sizeBytes = ie.sizeBytes,
+                    hasCachedLyrics = hasCachedLyrics,
+                    hasSyllable = hasCachedLyrics && ie.hasSyllable,
+                    isInstrumental = ie.instrumental
                 )
             }
     }
@@ -505,10 +837,32 @@ class OnlineLyricCacheStore(context: Context) {
     fun getLyricCacheStats(): LyricCacheStats = synchronized(lock) {
         ensureMigrated()
         val summaries = getLyricCacheSummaries()
+        var syllableCount = 0
+        var lineCount = 0
+        var instrumentalCount = 0
+        var matchOnlyCount = 0
+        var translationCount = 0
+        var romanizationCount = 0
+        for (summary in summaries) {
+            when {
+                summary.isInstrumental -> instrumentalCount++
+                summary.hasCachedLyrics && summary.hasSyllable -> syllableCount++
+                summary.hasCachedLyrics -> lineCount++
+                else -> matchOnlyCount++
+            }
+            if (summary.hasTranslation) translationCount++
+            if (summary.hasRomanization) romanizationCount++
+        }
         LyricCacheStats(
             entryCount = summaries.size,
             totalBytes = summaries.sumOf { it.sizeBytes },
-            lastUpdatedAt = summaries.maxOfOrNull { it.updatedAt }
+            lastUpdatedAt = summaries.maxOfOrNull { it.updatedAt },
+            syllableCount = syllableCount,
+            lineCount = lineCount,
+            instrumentalCount = instrumentalCount,
+            matchOnlyCount = matchOnlyCount,
+            translationCount = translationCount,
+            romanizationCount = romanizationCount
         )
     }
 
@@ -598,30 +952,61 @@ class OnlineLyricCacheStore(context: Context) {
                 // Fully delete: remove entry file
                 entryFile(id).delete()
                 idsToDelete.add(id)
-            } else {
-                // Retain override metadata, clear lyrics data
-                val existing = readEntryFile(id)
-                if (existing != null) {
-                    val cleared = existing.copy(
-                        queryTitle = null,
-                        queryArtist = null,
-                        api = null,
-                        providerId = null,
-                        lyrics = null,
-                        hasSyllable = false,
-                        matchedTitle = null,
-                        matchedArtist = null,
-                        translationLyrics = null,
-                        romanLyrics = null,
-                        hasTranslation = false,
-                        hasRomanization = false,
-                        parsedLines = emptyList(),
-                        cachedAt = null,
-                        updatedAt = System.currentTimeMillis()
-                    )
-                    writeEntryFile(cleared)
+                continue
+            }
+
+            val existing = readEntryFile(id)?.takeIf { it.id == id }
+            if (existing != null) {
+                val cleared = existing.copy(
+                    queryTitle = null,
+                    queryArtist = null,
+                    api = null,
+                    providerId = null,
+                    lyrics = null,
+                    hasSyllable = false,
+                    matchedTitle = null,
+                    matchedArtist = null,
+                    matchedAlbum = null,
+                    matchedDurationMs = null,
+                    providerTrackId = null,
+                    isrc = null,
+                    translationLyrics = null,
+                    romanLyrics = null,
+                    translationReference = null,
+                    translationUsesOwnTimeline = false,
+                    hasTranslation = false,
+                    hasRomanization = false,
+                    parsedLines = emptyList(),
+                    cachedAt = null,
+                    lyricifyImported = false,
+                    lyricifyAliases = emptyMap(),
+                    lyricifyCandidates = emptyList()
+                )
+                if (cleared != existing) {
+                    val retained = if (existing.hasLyricContent() || existing.lyricifyCandidates.isNotEmpty()) {
+                        cleared.copy(updatedAt = System.currentTimeMillis())
+                    } else {
+                        cleared
+                    }
+                    writeEntryFileInternal(retained)
+                    index[id] = retained.toIndexEntry()
+                    continue
                 }
             }
+
+            // Preserve the manual metadata and timestamp while repairing stale lyric flags.
+            index[id] = ie.copy(
+                queryTitle = null,
+                queryArtist = null,
+                api = null,
+                providerId = null,
+                hasSyllable = false,
+                hasTranslation = false,
+                hasRomanization = false,
+                cachedAt = null,
+                sizeBytes = entryFile(id).length(),
+                lyricifyImported = false
+            )
         }
         for (id in idsToDelete) {
             index.remove(id)
@@ -739,6 +1124,7 @@ class OnlineLyricCacheStore(context: Context) {
 
     /** Migrate from v1 (single JSON file) to v2 (split files + index) if needed. */
     private fun ensureMigrated() {
+        recoverLyricifyImport()
         if (migrated) return
         if (!legacyStoreFile.exists()) {
             migrated = true
@@ -828,11 +1214,12 @@ class OnlineLyricCacheStore(context: Context) {
         return sha256(payload)
     }
 
-    private fun readIndex(): MutableMap<String, IndexEntry> {
+    private fun readIndex(strict: Boolean = false): MutableMap<String, IndexEntry> {
         if (!indexFile.exists()) return mutableMapOf()
         return runCatching {
+            if (strict) LyricifyDatabaseImporter.checkSize(indexFile.length(), LyricifyDatabaseImporter.MAX_ENTRY_BYTES, "Cache index")
             val root = JSONObject(indexFile.readText(Charsets.UTF_8))
-            val entriesJson = root.optJSONObject("entries") ?: return mutableMapOf()
+            val entriesJson = root.optJSONObject("entries") ?: if (strict) error("Invalid cache index") else return mutableMapOf()
             val map = mutableMapOf<String, IndexEntry>()
             for (key in entriesJson.keys()) {
                 val obj = entriesJson.getJSONObject(key)
@@ -854,14 +1241,17 @@ class OnlineLyricCacheStore(context: Context) {
                     instrumentalUpdatedAt = obj.optNullableLong("instrumentalUpdatedAt"),
                     cachedAt = obj.optNullableLong("cachedAt"),
                     updatedAt = obj.optLong("updatedAt", System.currentTimeMillis()),
-                    sizeBytes = obj.optLong("sizeBytes", 0L)
+                    sizeBytes = obj.optLong("sizeBytes", 0L),
+                    lyricifyImported = obj.optBoolean("lyricifyImported", false)
                 )
             }
             map
-        }.getOrDefault(mutableMapOf())
+        }.getOrElse { if (strict) throw it else mutableMapOf() }
     }
 
-    private fun writeIndex(index: MutableMap<String, IndexEntry>) {
+    private fun writeIndex(
+        index: MutableMap<String, IndexEntry>, destination: File = indexFile, beforeWrite: (Long) -> Unit = {}
+    ) {
         storeDir.mkdirs()
         val entriesJson = JSONObject()
         for ((id, ie) in index) {
@@ -884,13 +1274,16 @@ class OnlineLyricCacheStore(context: Context) {
                 ie.cachedAt?.let { put("cachedAt", it) }
                 put("updatedAt", ie.updatedAt)
                 put("sizeBytes", ie.sizeBytes)
+                if (ie.lyricifyImported) put("lyricifyImported", true)
             })
         }
         val root = JSONObject().apply {
             put("version", 2)
             put("entries", entriesJson)
         }
-        indexFile.writeText(root.toString(), Charsets.UTF_8)
+        val bytes = root.toString().toByteArray(Charsets.UTF_8)
+        beforeWrite(bytes.size.toLong())
+        destination.writeBytes(bytes)
     }
 
     // ── Entry file I/O ───────────────────────────────────────────────
@@ -907,6 +1300,46 @@ class OnlineLyricCacheStore(context: Context) {
         return runCatching {
             JSONObject(file.readText(Charsets.UTF_8)).toEntry()
         }.getOrNull()
+    }
+
+    /** Reuse the existing rollback journal so a failed or interrupted selection can be retried. */
+    private fun writeSelectionEntry(entry: CacheEntry) {
+        val index = readIndex()
+        index[entry.id] = entry.toIndexEntry()
+        val destination = entryFile(entry.id)
+        destination.parentFile?.mkdirs()
+        check(importTransactionDir.mkdir()) { "Cannot stage lyric selection" }
+        try {
+            val old = File(importTransactionDir, "old").also { check(it.mkdir()) }
+            val existing = destination.exists()
+            if (existing) destination.copyTo(File(old, "${entry.id}.json"))
+            if (indexFile.exists()) indexFile.copyTo(File(old, "index.json"))
+            val stagedEntry = File(importTransactionDir, "entry.json")
+            stagedEntry.writeText(entry.toJson().toString(), Charsets.UTF_8)
+            val stagedIndex = File(importTransactionDir, "index.json")
+            writeIndex(index, stagedIndex)
+            val manifest = JSONObject().put("ids", JSONArray(listOf(entry.id)))
+                .put("existingIds", JSONArray(if (existing) listOf(entry.id) else emptyList<String>()))
+                .put("hadIndex", indexFile.exists())
+            val stagedManifest = File(importTransactionDir, "manifest-prepared.json")
+            stagedManifest.writeText(manifest.toString(), Charsets.UTF_8)
+            fun replace(source: File, target: File) {
+                Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            }
+            replace(stagedManifest, File(importTransactionDir, "manifest.json"))
+            replace(stagedEntry, destination)
+            replace(stagedIndex, indexFile)
+            check(File(importTransactionDir, "committed").createNewFile())
+        } catch (failure: Exception) {
+            try {
+                recoverLyricifyImport()
+            } catch (recovery: Exception) {
+                failure.addSuppressed(recovery)
+            }
+            throw failure
+        }
+        // The commit marker makes cleanup idempotent, including on the next access.
+        importTransactionDir.deleteRecursively()
     }
 
     /** Writes entry file AND updates index. */
@@ -978,7 +1411,8 @@ class OnlineLyricCacheStore(context: Context) {
             instrumentalUpdatedAt = instrumentalUpdatedAt,
             cachedAt = cachedAt,
             updatedAt = updatedAt,
-            sizeBytes = estimateEntrySize(this)
+            sizeBytes = estimateEntrySize(this),
+            lyricifyImported = lyricifyImported
         )
     }
 
@@ -991,6 +1425,20 @@ class OnlineLyricCacheStore(context: Context) {
             artist = artist,
             updatedAt = overrideUpdatedAt ?: updatedAt
         )
+    }
+
+    private fun CacheEntry.recoverAppliedMatchOverride(fallbackTitle: String, fallbackArtist: String): MatchOverride? {
+        val stored = toMatchOverride() ?: return null
+        val appliedAt = cachedAt ?: return null
+        val overrideAt = overrideUpdatedAt ?: return null
+        val appliedTitle = queryTitle ?: return null
+        val appliedArtist = queryArtist ?: return null
+        // Older rematches saved the new search terms ahead of their result.
+        if (lyricifyImported || instrumental || !hasLyricContent() || overrideAt <= appliedAt ||
+            (appliedTitle.isBlank() && appliedArtist.isBlank()) ||
+            matchesQuery(stored.title ?: fallbackTitle, stored.artist ?: fallbackArtist)
+        ) return null
+        return MatchOverride(appliedTitle, appliedArtist, appliedAt)
     }
 
     private fun CacheEntry.hasLyricContent(): Boolean {
@@ -1030,10 +1478,26 @@ class OnlineLyricCacheStore(context: Context) {
         put("isrc", isrc)
         put("translationLyrics", translationLyrics)
         put("romanLyrics", romanLyrics)
+        if (translationUsesOwnTimeline) put("translationUsesOwnTimeline", true)
+        translationReference?.let { reference ->
+            put("translationReference", JSONObject().apply {
+                put("providerId", reference.providerId)
+                put("lines", JSONArray(reference.lines.map { line ->
+                    JSONObject().apply {
+                        put("startTime", line.startTime)
+                        put("endTime", line.endTime)
+                        put("text", line.text)
+                    }
+                }))
+            })
+        }
         put("hasTranslation", hasTranslation)
         put("hasRomanization", hasRomanization)
         put("cachedAt", cachedAt)
         put("updatedAt", updatedAt)
+        if (lyricifyImported) put("lyricifyImported", true)
+        if (lyricifyAliases.isNotEmpty()) put("lyricifyAliases", JSONObject(lyricifyAliases))
+        if (lyricifyCandidates.isNotEmpty()) put("lyricifyCandidates", JSONArray(lyricifyCandidates.map { it.toJson() }))
         put(
             "parsedLines",
             JSONArray(parsedLines.map { line ->
@@ -1091,6 +1555,20 @@ class OnlineLyricCacheStore(context: Context) {
 
         val translationLyrics = optNullableString("translationLyrics")
         val romanLyrics = optNullableString("romanLyrics")
+        val translationReference = optJSONObject("translationReference")?.takeIf { !translationLyrics.isNullOrBlank() }?.let { reference ->
+            val providerId = reference.optString("providerId").takeIf(String::isNotBlank) ?: return@let null
+            val lines = reference.optJSONArray("lines") ?: return@let null
+            OnlineLyricFetcher.TranslationReference(providerId, buildList {
+                for (index in 0 until lines.length()) {
+                    val line = lines.optJSONObject(index) ?: continue
+                    val start = line.optNullableLong("startTime") ?: continue
+                    val end = line.optNullableLong("endTime") ?: continue
+                    add(OnlineLyricFetcher.TranslationReferenceLine(start, end, line.optString("text")))
+                }
+            })
+        }
+        val lyrics = optNullableString("lyrics")
+        val restoredLines = restoreCachedEnhancedLrcLines(lyrics, parsedLines)
 
         return CacheEntry(
             id = optString("id"),
@@ -1105,12 +1583,12 @@ class OnlineLyricCacheStore(context: Context) {
             overrideUpdatedAt = optNullableLong("overrideUpdatedAt"),
             instrumental = optBoolean("instrumental", false),
             instrumentalUpdatedAt = optNullableLong("instrumentalUpdatedAt"),
-            queryTitle = optNullableString("queryTitle"),
-            queryArtist = optNullableString("queryArtist"),
+            queryTitle = optNullableString("queryTitle", keepEmpty = true),
+            queryArtist = optNullableString("queryArtist", keepEmpty = true),
             api = optNullableString("api"),
             providerId = optNullableString("providerId"),
-            lyrics = optNullableString("lyrics"),
-            hasSyllable = optBoolean("hasSyllable", false),
+            lyrics = lyrics,
+            hasSyllable = restoredLines.any { !it.syllables.isNullOrEmpty() },
             matchedTitle = optNullableString("matchedTitle"),
             matchedArtist = optNullableString("matchedArtist"),
             matchedAlbum = optNullableString("matchedAlbum"),
@@ -1119,17 +1597,26 @@ class OnlineLyricCacheStore(context: Context) {
             isrc = optNullableString("isrc"),
             translationLyrics = translationLyrics,
             romanLyrics = romanLyrics,
+            translationReference = translationReference,
+            translationUsesOwnTimeline = optBoolean("translationUsesOwnTimeline", false),
             hasTranslation = optBoolean("hasTranslation", !translationLyrics.isNullOrBlank()),
             hasRomanization = optBoolean("hasRomanization", !romanLyrics.isNullOrBlank()),
-            parsedLines = parsedLines,
+            parsedLines = restoredLines,
             cachedAt = optNullableLong("cachedAt"),
-            updatedAt = optLong("updatedAt", System.currentTimeMillis())
+            updatedAt = optLong("updatedAt", System.currentTimeMillis()),
+            lyricifyImported = optBoolean("lyricifyImported", false),
+            lyricifyAliases = optJSONObject("lyricifyAliases")?.let { aliases ->
+                aliases.keys().asSequence().associateWith { aliases.getString(it) }
+            }.orEmpty(),
+            lyricifyCandidates = optJSONArray("lyricifyCandidates")?.let { candidates ->
+                (0 until candidates.length()).map { candidates.getJSONObject(it).toEntry() }
+            }.orEmpty()
         )
     }
 
-    private fun JSONObject.optNullableString(key: String): String? {
+    private fun JSONObject.optNullableString(key: String, keepEmpty: Boolean = false): String? {
         if (!has(key) || isNull(key)) return null
-        return optString(key).takeIf { it.isNotEmpty() }
+        return optString(key).takeIf { keepEmpty || it.isNotEmpty() }
     }
 
     private fun JSONObject.optNullableLong(key: String): Long? {
@@ -1174,6 +1661,64 @@ class OnlineLyricCacheStore(context: Context) {
     private fun sha256(value: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
         return digest.digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+}
+
+private val CACHED_ENHANCED_LRC_TIME_REGEX = Regex("""<\d{1,2}:[0-5]\d\.\d{2,3}>""")
+
+/** Restore legacy parsed data without replacing imported offsets or per-line sidecars. */
+internal fun restoreCachedEnhancedLrcLines(
+    lyrics: String?,
+    cachedLines: List<OnlineLyricFetcher.LyricLine>
+): List<OnlineLyricFetcher.LyricLine> {
+    if (lyrics.isNullOrBlank() || cachedLines.isEmpty() ||
+        !CACHED_ENHANCED_LRC_TIME_REGEX.containsMatchIn(lyrics)
+    ) return cachedLines
+
+    val restored = if (cachedLines.any { CACHED_ENHANCED_LRC_TIME_REGEX.containsMatchIn(it.text) }) {
+        val parsed = try {
+            LyricifyDatabaseImporter.parseDocument("Lrc", lyrics)
+        } catch (_: LyricifyDatabaseImporter.LimitExceeded) {
+            emptyList()
+        }
+        val sameRows = parsed.size == cachedLines.size && parsed.indices.all { index ->
+            parsed[index].text == cachedLines[index].text.replace(CACHED_ENHANCED_LRC_TIME_REGEX, "")
+        }
+        val offset = if (sameRows) {
+            val startIndex = cachedLines.indexOfFirst { it.startTime > 0 }
+            val endIndex = cachedLines.indexOfFirst { it.endTime > 0 }
+            when {
+                startIndex >= 0 -> cachedLines[startIndex].startTime - parsed[startIndex].startTime
+                // Negative import offsets may clamp every line start to zero.
+                endIndex >= 0 -> cachedLines[endIndex].endTime -
+                    (parsed.getOrNull(endIndex + 1)?.startTime ?: (parsed[endIndex].startTime + 5000))
+                else -> null
+            }
+        } else null
+        val matchesLegacyTiming = offset != null && parsed.indices.all { index ->
+            val legacyEnd = parsed.getOrNull(index + 1)?.startTime ?: (parsed[index].startTime + 5000)
+            cachedLines[index].startTime == (parsed[index].startTime + offset).coerceAtLeast(0L) &&
+                cachedLines[index].endTime == (legacyEnd + offset).coerceAtLeast(0L)
+        }
+        if (matchesLegacyTiming) {
+            LyricifyDatabaseImporter.shiftLines(parsed, offset).mapIndexed { index, line ->
+                line.copy(translation = cachedLines[index].translation, roma = cachedLines[index].roma)
+            }
+        } else {
+            // Keep edited or otherwise unalignable cache content and its existing clock.
+            cachedLines.map { line ->
+                if (CACHED_ENHANCED_LRC_TIME_REGEX.containsMatchIn(line.text)) {
+                    line.copy(text = line.text.replace(CACHED_ENHANCED_LRC_TIME_REGEX, ""), syllables = null)
+                } else line
+            }
+        }
+    } else cachedLines
+
+    return restored.mapIndexed { index, line ->
+        val nextStart = restored.getOrNull(index + 1)?.startTime
+        if (nextStart != null && line.endTime > nextStart) {
+            line.copy(endTime = nextStart, syllables = null)
+        } else line
     }
 }
 

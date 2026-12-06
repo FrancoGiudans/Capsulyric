@@ -30,6 +30,7 @@ import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.rules.ParserRuleHelper
+import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -437,6 +438,13 @@ object SettingsBackupManager {
         val all = prefs.all.toMutableMap()
         all[AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE] =
             AppPreferences.miuixNavigationBarStyle(prefs).preferenceValue
+        if (BackupCategories.FLOATING_LYRICS_LEAF_ID in selectedLeafIds) {
+            // Include both values even when the user is still using their defaults.
+            all[LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED] =
+                LabFeatureManager.isFloatingLyricsEnabled(prefs)
+            all[LabFeatureManager.KEY_FLOATING_WORD_HIGH_FPS_ENABLED] =
+                LabFeatureManager.isFloatingWordHighFpsEnabled(prefs)
+        }
         val selectedKeys = BackupCategories.collectKeysForLeafIds(all.keys, selectedLeafIds)
 
         val categoriesJson = JSONObject()
@@ -650,7 +658,8 @@ object SettingsBackupManager {
         parserImportMode: ParserImportMode = ParserImportMode.Merge
     ): ImportResult {
         val root = JSONObject(text)
-        val editor = AppPreferences.of(context).edit()
+        val prefs = AppPreferences.of(context)
+        val editor = prefs.edit()
         val schemaVersion = root.optInt("schema_version", 1)
 
         var count = 0
@@ -690,7 +699,18 @@ object SettingsBackupManager {
                     while (keyIter.hasNext()) {
                         val key = keyIter.next()
                         if (key in BackupCategories.EXCLUDED_KEYS) continue
-                        if (!allowedPatterns.any { BackupCategories.matchesPattern(key, it) }) continue
+                        val selected = if (key in BackupCategories.FLOATING_LYRICS_LAB_KEYS) {
+                            when (catId) {
+                                BackupCategories.NOTIFICATIONS.id ->
+                                    BackupCategories.FLOATING_LYRICS_LEAF_ID in selectedLeafIds
+                                BackupCategories.ADVANCED.id ->
+                                    BackupCategories.LAB_LEAF_ID in selectedLeafIds
+                                else -> false
+                            }
+                        } else {
+                            allowedPatterns.any { BackupCategories.matchesPattern(key, it) }
+                        }
+                        if (!selected) continue
                         if (key == PREF_PARSER_RULES && hasStructuredParsers) continue
                         if (key == PREF_PARSER_RULE_TEMPLATE &&
                             parserRulesSelected &&
@@ -735,6 +755,8 @@ object SettingsBackupManager {
         }
 
         editor.apply()
+
+        SuperIslandPreferenceMigration.restoreLegacyScrollingPreference(prefs)
 
         val validatedParserJson = validatedParserRulesJson(importedParserJson)
         if (validatedParserJson != null) {
@@ -992,6 +1014,20 @@ object SettingsBackupManager {
         key: String,
         rawValue: Any?
     ): Boolean {
+        if (key in BackupCategories.FLOATING_LYRICS_LAB_KEYS) {
+            val value = if (rawValue is JSONObject && rawValue.optString("type") == "boolean") {
+                rawValue.opt("value")
+            } else {
+                rawValue
+            }
+            val enabled = when (value) {
+                is Boolean -> value
+                is String -> value.lowercase().toBooleanStrictOrNull() ?: return false
+                else -> return false
+            }
+            editor.putBoolean(key, enabled)
+            return true
+        }
         if (key == AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE) {
             editor.putString(key, unwrapStringValue(rawValue) ?: return false)
             editor.remove(AppPreferences.Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED)
@@ -1096,7 +1132,7 @@ object SettingsBackupManager {
         }
     }
 
-    private fun parserRulesJsonToBackupArray(json: String): JSONArray {
+    internal fun parserRulesJsonToBackupArray(json: String): JSONArray {
         val source = runCatching { JSONArray(json) }.getOrNull() ?: return JSONArray()
         val result = JSONArray()
         for (i in 0 until source.length()) {
@@ -1124,6 +1160,8 @@ object SettingsBackupManager {
                     .put("lyric_getter", rule.optBoolean("useLyricGetterApi", false))
                     .put("lyricon", rule.optBoolean("useLyriconApi", false)))
                 .put("translations", JSONObject()
+                    .put("super_lyric_translation", rule.optBoolean("receiveSuperLyricTranslation", false))
+                    .put("super_lyric_romanization", rule.optBoolean("receiveSuperLyricRomanization", false))
                     .put("online_translation", rule.optBoolean("receiveOnlineTranslation", false))
                     .put("online_romanization", rule.optBoolean("receiveOnlineRomanization", false))
                     .put("lyricon_translation", rule.optBoolean("receiveLyriconTranslation", false))
@@ -1133,7 +1171,7 @@ object SettingsBackupManager {
         return result
     }
 
-    private fun backupTemplateFromInternalJson(json: String): JSONObject? {
+    internal fun backupTemplateFromInternalJson(json: String): JSONObject? {
         val rule = runCatching { JSONObject(json) }.getOrNull() ?: return null
         return JSONObject()
             .put("car_protocol", rule.optBoolean("usesCarProtocol", true))
@@ -1152,13 +1190,15 @@ object SettingsBackupManager {
                 .put("lyric_getter", rule.optBoolean("useLyricGetterApi", false))
                 .put("lyricon", rule.optBoolean("useLyriconApi", false)))
             .put("translations", JSONObject()
+                .put("super_lyric_translation", rule.optBoolean("receiveSuperLyricTranslation", false))
+                .put("super_lyric_romanization", rule.optBoolean("receiveSuperLyricRomanization", false))
                 .put("online_translation", rule.optBoolean("receiveOnlineTranslation", false))
                 .put("online_romanization", rule.optBoolean("receiveOnlineRomanization", false))
                 .put("lyricon_translation", rule.optBoolean("receiveLyriconTranslation", false))
                 .put("lyricon_romanization", rule.optBoolean("receiveLyriconRomanization", false)))
     }
 
-    private fun backupTemplateToInternalJson(template: JSONObject): String {
+    internal fun backupTemplateToInternalJson(template: JSONObject): String {
         val sources = template.optJSONObject("sources") ?: JSONObject()
         val apis = template.optJSONObject("apis") ?: JSONObject()
         val translations = template.optJSONObject("translations") ?: JSONObject()
@@ -1188,6 +1228,8 @@ object SettingsBackupManager {
             .put("useLyricGetterApi", apis.optBoolean("lyric_getter", template.optBoolean("useLyricGetterApi", false)))
             .put("useLyriconApi", apis.optBoolean("lyricon", template.optBoolean("useLyriconApi", false)))
             .put("receiveLyriconTranslation", translations.optBoolean("lyricon_translation", template.optBoolean("receiveLyriconTranslation", false)))
+            .put("receiveSuperLyricTranslation", translations.optBoolean("super_lyric_translation", template.optBoolean("receiveSuperLyricTranslation", false)))
+            .put("receiveSuperLyricRomanization", translations.optBoolean("super_lyric_romanization", template.optBoolean("receiveSuperLyricRomanization", false)))
             .put("receiveLyriconRomanization", translations.optBoolean("lyricon_romanization", template.optBoolean("receiveLyriconRomanization", false)))
             .put("useLocalLyrics", sources.optBoolean("local_lyrics", template.optBoolean("useLocalLyrics", false)))
             .toString()
@@ -1208,7 +1250,7 @@ object SettingsBackupManager {
         }
     }
 
-    private fun backupParserArrayToParserRulesJson(array: JSONArray): String {
+    internal fun backupParserArrayToParserRulesJson(array: JSONArray): String {
         val result = JSONArray()
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
@@ -1244,6 +1286,8 @@ object SettingsBackupManager {
                 .put("useLyricGetterApi", apis.optBoolean("lyric_getter", obj.optBoolean("useLyricGetterApi", false)))
                 .put("useLyriconApi", apis.optBoolean("lyricon", obj.optBoolean("useLyriconApi", false)))
                 .put("receiveLyriconTranslation", translations.optBoolean("lyricon_translation", obj.optBoolean("receiveLyriconTranslation", false)))
+                .put("receiveSuperLyricTranslation", translations.optBoolean("super_lyric_translation", obj.optBoolean("receiveSuperLyricTranslation", false)))
+                .put("receiveSuperLyricRomanization", translations.optBoolean("super_lyric_romanization", obj.optBoolean("receiveSuperLyricRomanization", false)))
                 .put("receiveLyriconRomanization", translations.optBoolean("lyricon_romanization", obj.optBoolean("receiveLyriconRomanization", false)))
                 .put("useLocalLyrics", sources.optBoolean("local_lyrics", obj.optBoolean("useLocalLyrics", false))))
         }

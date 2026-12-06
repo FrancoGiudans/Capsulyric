@@ -21,7 +21,12 @@
  */
 
 package com.example.islandlyrics.ui.overlay.superisland.config
-object SuperIslandLyricLayout {
+
+import com.example.islandlyrics.ui.overlay.display.LyricTextWindowCalculator
+import com.example.islandlyrics.ui.overlay.superisland.calibration.RightTextWidthPolicy
+import com.example.islandlyrics.ui.overlay.superisland.calibration.Glyphs
+
+internal object SuperIslandLyricLayout {
     private const val FULL_LYRIC_LEFT_WITH_COVER_WEIGHT = 13
     private const val FULL_LYRIC_LEFT_NO_COVER_WEIGHT = 16
     private const val FULL_LYRIC_RIGHT_WEIGHT = 14
@@ -38,12 +43,14 @@ object SuperIslandLyricLayout {
         text: String,
         showLeftCover: Boolean,
         leftMaxWeight: Int = if (showLeftCover) FULL_LYRIC_LEFT_WITH_COVER_WEIGHT else FULL_LYRIC_LEFT_NO_COVER_WEIGHT,
-        rightMaxWeight: Int = FULL_LYRIC_RIGHT_WEIGHT
+        rightMaxWeight: Int = FULL_LYRIC_RIGHT_WEIGHT,
+        rightPolicy: RightTextWidthPolicy? = null
     ): Split {
         return splitBalancedByWeight(
             text = text,
             leftMaxWeight = leftMaxWeight,
             rightMaxWeight = rightMaxWeight,
+            rightPolicy = rightPolicy,
             leftVisualNumerator = if (showLeftCover) {
                 FULL_LYRIC_LEFT_WITH_COVER_VISUAL_NUMERATOR
             } else {
@@ -58,15 +65,16 @@ object SuperIslandLyricLayout {
     }
 
     fun takeByWeight(text: String, maxWeight: Int): String {
-        return extractTextByWeight(text.trim(), 0, maxWeight)
+        return LyricTextWindowCalculator.extractByWeight(text.trim(), 0, maxWeight)
     }
 
-    fun calculateWeight(text: String): Int = text.sumOf { charWeight(it) }
+    fun calculateWeight(text: String): Int = LyricTextWindowCalculator.weight(text)
 
     private fun splitBalancedByWeight(
         text: String,
         leftMaxWeight: Int,
         rightMaxWeight: Int,
+        rightPolicy: RightTextWidthPolicy?,
         leftVisualNumerator: Int,
         leftVisualDenominator: Int
     ): Split {
@@ -74,19 +82,24 @@ object SuperIslandLyricLayout {
         if (normalized.isEmpty()) return Split("", "")
 
         val chars = normalized.toList()
+        val boundaries = Glyphs.boundaries(normalized).toHashSet()
         val fullFit = findBestSplit(
             chars = chars,
+            boundaries = boundaries,
             endIndices = chars.size..chars.size,
             leftMaxWeight = leftMaxWeight,
             rightMaxWeight = rightMaxWeight,
+            rightPolicy = rightPolicy,
             leftVisualNumerator = leftVisualNumerator,
             leftVisualDenominator = leftVisualDenominator
         )
         val best = fullFit ?: findBestSplit(
             chars = chars,
+            boundaries = boundaries,
             endIndices = 2..chars.size,
             leftMaxWeight = leftMaxWeight,
             rightMaxWeight = rightMaxWeight,
+            rightPolicy = rightPolicy,
             leftVisualNumerator = leftVisualNumerator,
             leftVisualDenominator = leftVisualDenominator
         )
@@ -101,16 +114,21 @@ object SuperIslandLyricLayout {
                         (leftVisualNumerator + leftVisualDenominator)
                 )
             )
-            val left = extractTextByWeight(normalized, 0, leftTarget)
-            val right = extractTextByWeight(normalized.drop(left.length).trimStart(), 0, rightMaxWeight)
-            return balanceWithRightPadding(left, right, leftVisualNumerator, leftVisualDenominator)
+            val end = boundaries.filter { calculateWeight(normalized.substring(0, it)) <= leftTarget }.maxOrNull() ?: 0
+            val left = normalized.substring(0, end).let { if (rightPolicy == null) it.trim() else it }
+            val remainder = normalized.substring(end)
+            val right = rightPolicy?.prefix(remainder) ?: takeByWeight(remainder, rightMaxWeight)
+            return balanceWithRightPadding(left, right, leftVisualNumerator, leftVisualDenominator, rightPolicy)
         }
 
         return balanceWithRightPadding(
             left = chars.subList(0, best.splitIndex).joinToString("").trim(),
-            right = chars.subList(best.splitIndex, best.endIndex).joinToString("").trim(),
+            right = chars.subList(best.splitIndex, best.endIndex).joinToString("").let {
+                if (rightPolicy == null) it.trim() else it
+            },
             leftVisualNumerator = leftVisualNumerator,
-            leftVisualDenominator = leftVisualDenominator
+            leftVisualDenominator = leftVisualDenominator,
+            rightPolicy = rightPolicy
         )
     }
 
@@ -118,22 +136,32 @@ object SuperIslandLyricLayout {
 
     private fun findBestSplit(
         chars: List<Char>,
+        boundaries: Set<Int>,
         endIndices: IntRange,
         leftMaxWeight: Int,
         rightMaxWeight: Int,
+        rightPolicy: RightTextWidthPolicy?,
         leftVisualNumerator: Int,
         leftVisualDenominator: Int
     ): Candidate? {
         var best: Candidate? = null
-
         for (endIndex in endIndices) {
-            for (splitIndex in 1 until endIndex) {
+            if (endIndex !in boundaries) continue
+            for (splitIndex in 0..endIndex) {
+                if (splitIndex !in boundaries) continue
+                // Keep original separating spaces on the right instead of
+                // trimming them off the end of the left column.
+                if (rightPolicy != null && splitIndex > 0 && chars[splitIndex - 1].isWhitespace()) continue
                 val left = chars.subList(0, splitIndex).joinToString("").trim()
-                val right = chars.subList(splitIndex, endIndex).joinToString("").trim()
+                val rawRight = chars.subList(splitIndex, endIndex).joinToString("")
+                val right = if (rightPolicy != null) rawRight else rawRight.trim()
                 val leftWeight = calculateWeight(left)
                 val rightWeight = calculateWeight(right)
 
-                if (leftWeight > leftMaxWeight || rightWeight > rightMaxWeight) continue
+                if (leftWeight > leftMaxWeight) continue
+                if (rightPolicy != null) {
+                    if (!rightPolicy.fits(right)) continue
+                } else if (rightWeight > rightMaxWeight) continue
 
                 val leftVisualWeight = scaleVisualWeight(leftWeight, leftVisualNumerator, leftVisualDenominator)
 
@@ -165,7 +193,8 @@ object SuperIslandLyricLayout {
         left: String,
         right: String,
         leftVisualNumerator: Int,
-        leftVisualDenominator: Int
+        leftVisualDenominator: Int,
+        rightPolicy: RightTextWidthPolicy? = null
     ): Split {
         if (left.isEmpty() || right.isEmpty()) return Split(left, right)
 
@@ -176,49 +205,11 @@ object SuperIslandLyricLayout {
         )
         val rightWeight = calculateWeight(right)
         val paddingSpaces = rightPaddingSpaces(leftVisualWeight, rightWeight)
-        return Split(left, right + " ".repeat(paddingSpaces))
+        return Split(left, rightPolicy?.padded(right, paddingSpaces) ?: (right + " ".repeat(paddingSpaces)))
     }
 
     private fun rightPaddingSpaces(leftVisualWeight: Int, rightWeight: Int): Int {
         return (leftVisualWeight - rightWeight).coerceIn(0, MAX_RIGHT_PADDING_SPACES)
     }
 
-    private fun charWeight(c: Char): Int {
-        if (c.isWhitespace()) return 0
-        return when (Character.UnicodeBlock.of(c)) {
-            Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS,
-            Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A,
-            Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_B,
-            Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS,
-            Character.UnicodeBlock.HIRAGANA,
-            Character.UnicodeBlock.KATAKANA,
-            Character.UnicodeBlock.HANGUL_SYLLABLES -> 2
-            null -> 1
-            else -> 1
-        }
-    }
-
-    private fun extractTextByWeight(text: String, startWeight: Int, maxWeight: Int): String {
-        var currentWeight = 0
-        var startIndex = 0
-        var endIndex = 0
-        for (i in text.indices) {
-            if (currentWeight >= startWeight) {
-                startIndex = i
-                break
-            }
-            currentWeight += charWeight(text[i])
-        }
-        while (startIndex < text.length && text[startIndex].isWhitespace()) {
-            startIndex++
-        }
-        currentWeight = 0
-        for (i in startIndex until text.length) {
-            currentWeight += charWeight(text[i])
-            if (currentWeight > maxWeight) break
-            endIndex = i + 1
-        }
-        if (endIndex <= startIndex) return ""
-        return text.substring(startIndex, endIndex).trim()
-    }
 }

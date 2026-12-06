@@ -1,7 +1,7 @@
 /*
  * This file is part of Capsulyric (IslandLyrics).
  * Portions of this file are derived from or based on compose-miuix-ui/miuix
- * (https://github.com/compose-miuix-ui/miuix), version 0.9.3.
+ * (https://github.com/compose-miuix-ui/miuix), version 0.9.4.
  *
  * Original: Copyright 2025, compose-miuix-ui contributors
  * Original license: Apache License 2.0 (full text: LICENSES/Apache-2.0.txt)
@@ -74,6 +74,8 @@ internal object MiuixBlurStyleDefaults {
     const val BottomSheetBlurRadius = 72f
     const val BottomSheetNoiseCoefficient = 0.0045f
     const val BottomSheetBorderAlpha = 0.06f
+    const val BottomSheetLightEdgeAlpha = 0.45f
+    const val BottomSheetDarkEdgeAlpha = 0.18f
 
     const val SnackbarBlurRadius = 72f
     const val SnackbarNoiseCoefficient = 0.0045f
@@ -163,6 +165,7 @@ internal fun Modifier.miuixSurfaceBlur(
         surfaceColor = fallbackColor,
         surfaceVariantColor = surfaceVariantColor
     ),
+    showEdgeHighlight: Boolean = true,
 ): Modifier {
     return if (enabled && backdrop != null && isRenderEffectSupported()) {
         textureBlur(
@@ -171,7 +174,7 @@ internal fun Modifier.miuixSurfaceBlur(
             blurRadius = blurRadius,
             noiseCoefficient = noiseCoefficient,
             colors = colors,
-            highlight = miuixBlurHighlight(fallbackColor)
+            highlight = if (showEdgeHighlight) miuixBlurHighlight(fallbackColor) else null
         )
     } else {
         background(fallbackColor, shape)

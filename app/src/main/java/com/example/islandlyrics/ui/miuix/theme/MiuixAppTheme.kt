@@ -1,7 +1,7 @@
 /*
  * This file is part of Capsulyric (IslandLyrics).
  * Portions of this file are derived from or based on compose-miuix-ui/miuix
- * (https://github.com/compose-miuix-ui/miuix), version 0.9.3.
+ * (https://github.com/compose-miuix-ui/miuix), version 0.9.4.
  *
  * Original: Copyright 2025, compose-miuix-ui contributors
  * Original license: Apache License 2.0 (full text: LICENSES/Apache-2.0.txt)
@@ -38,6 +38,7 @@ package com.example.islandlyrics.ui.miuix.theme
 
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEdgeHighlightEnabled
+import com.example.islandlyrics.ui.adaptive.ProvideAppWindowLayout
 
 import android.app.Activity
 import android.content.Context
@@ -156,7 +157,7 @@ fun MiuixAppTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         LaunchedEffect(isDark) {
-            val window = (view.context as Activity).window
+            val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDark
         }
     }
@@ -189,14 +190,16 @@ fun MiuixAppTheme(
         LocalMiuixBlurEdgeHighlightEnabled provides blurEdgeHighlightEnabled
     ) {
         MiuixTheme(controller = controller) {
-            if (backDispatcherOwner != null) {
-                androidx.compose.runtime.CompositionLocalProvider(
-                    androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides backDispatcherOwner
-                ) {
+            ProvideAppWindowLayout {
+                if (backDispatcherOwner != null) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides backDispatcherOwner
+                    ) {
+                        content()
+                    }
+                } else {
                     content()
                 }
-            } else {
-                content()
             }
         }
     }

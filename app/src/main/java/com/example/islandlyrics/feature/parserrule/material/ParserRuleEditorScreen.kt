@@ -23,6 +23,7 @@
 package com.example.islandlyrics.feature.parserrule.material
 
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -90,12 +91,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.islandlyrics.R
+import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.rules.FieldOrder
@@ -124,9 +128,12 @@ fun ParserRuleEditorScreen(
     onBack: () -> Unit,
     onDelete: (ParserRule) -> Unit,
     onSaved: (ParserRule) -> Unit,
-    onOpenFaq: (() -> Unit)? = null
+    onOpenFaq: (() -> Unit)? = null,
+    showBackButton: Boolean = true,
 ) {
     val context = LocalContext.current
+    val layoutInfo = LocalAppWindowLayout.current
+    val layoutDirection = LocalLayoutDirection.current
     val enterPkgMessage = stringResource(R.string.dialog_enter_pkg)
     var state by remember(initialRule) { mutableStateOf(initialRule.toEditorState()) }
     var showOnlineSuggestionDialog by remember { mutableStateOf(false) }
@@ -168,6 +175,8 @@ fun ParserRuleEditorScreen(
                     appleMusicStorefrontOverride = next.appleMusicStorefrontOverride,
                     appleMusicLanguageOverride = next.appleMusicLanguageOverride,
                     useSuperLyricApi = next.useSuperLyricApi,
+                    receiveSuperLyricTranslation = next.receiveSuperLyricTranslation,
+                    receiveSuperLyricRomanization = next.receiveSuperLyricRomanization,
                     useLyricGetterApi = next.useLyricGetterApi,
                     useLyriconApi = next.useLyriconApi,
                     receiveLyriconTranslation = next.receiveLyriconTranslation,
@@ -208,12 +217,16 @@ fun ParserRuleEditorScreen(
                         }
                     )
                 },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        onBack()
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                navigationIcon = if (showBackButton) {
+                    {
+                        IconButton(onClick = {
+                            onBack()
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
                     }
+                } else {
+                    null
                 },
                 actions = {
                     IconButton(onClick = {
@@ -246,11 +259,20 @@ fun ParserRuleEditorScreen(
         },
         containerColor = materialPageContainerColor()
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter
+        ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = layoutInfo.maxReadableWidth)
+                .padding(
+                    start = padding.calculateStartPadding(layoutDirection) + 16.dp,
+                    end = padding.calculateEndPadding(layoutDirection) + 16.dp
+                )
         ) {
             Spacer(modifier = Modifier.height(padding.calculateTopPadding()))
             Spacer(modifier = Modifier.height(8.dp))
@@ -310,6 +332,7 @@ fun ParserRuleEditorScreen(
             }
             Spacer(modifier = Modifier.height(24.dp))
             Spacer(modifier = Modifier.height(padding.calculateBottomPadding()))
+        }
         }
     }
 
@@ -437,11 +460,12 @@ private fun MaterialSourceRows(
         },
         onArrowClick = { onNavigate(ParserRuleSourceConfigType.ONLINE) }
     )
-    SwitchRow(
+    SwitchArrowRow(
         title = stringResource(R.string.parser_super_lyric),
         subtitle = stringResource(R.string.parser_super_lyric_desc_short),
         checked = state.useSuperLyricApi,
-        onCheckedChange = { onStateChange(state.copy(useSuperLyricApi = it)) }
+        onCheckedChange = { onStateChange(state.copy(useSuperLyricApi = it)) },
+        onArrowClick = { onNavigate(ParserRuleSourceConfigType.SUPER_LYRIC) }
     )
     SwitchRow(
         title = stringResource(R.string.parser_lgetter_lyric),
@@ -480,6 +504,7 @@ fun ParserRuleSourceConfigScreen(
                         when (configType) {
                             ParserRuleSourceConfigType.NOTIFICATION -> stringResource(R.string.parser_car_protocol)
                             ParserRuleSourceConfigType.ONLINE -> stringResource(R.string.settings_use_online_lyrics)
+                            ParserRuleSourceConfigType.SUPER_LYRIC -> stringResource(R.string.parser_super_lyric)
                             ParserRuleSourceConfigType.LYRICON -> stringResource(R.string.parser_lyricon_lyric)
                         }
                     )
@@ -501,6 +526,7 @@ fun ParserRuleSourceConfigScreen(
         when (configType) {
             ParserRuleSourceConfigType.NOTIFICATION -> MaterialNotificationSourceConfigPage(state, ::updateState, modifier)
             ParserRuleSourceConfigType.ONLINE -> MaterialOnlineSourceConfigPage(state, ::updateState, modifier)
+            ParserRuleSourceConfigType.SUPER_LYRIC -> MaterialSuperLyricSourceConfigPage(state, ::updateState, modifier)
             ParserRuleSourceConfigType.LYRICON -> MaterialLyriconSourceConfigPage(state, ::updateState, modifier)
         }
     }
@@ -597,11 +623,38 @@ fun MaterialOnlineSourceConfigPage(
 }
 
 @Composable
+fun MaterialSuperLyricSourceConfigPage(
+    state: ParserRuleEditorState,
+    onStateChange: (ParserRuleEditorState) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Spacer(modifier = Modifier.height(8.dp))
+        SourceCard {
+            SwitchRow(
+                title = stringResource(R.string.parser_receive_translation),
+                subtitle = stringResource(R.string.parser_superlyric_translation_desc),
+                checked = state.receiveSuperLyricTranslation,
+                onCheckedChange = { onStateChange(state.copy(receiveSuperLyricTranslation = it)) }
+            )
+            SwitchRow(
+                title = stringResource(R.string.parser_receive_romanization),
+                subtitle = stringResource(R.string.parser_superlyric_romanization_desc),
+                checked = state.receiveSuperLyricRomanization,
+                onCheckedChange = { onStateChange(state.copy(receiveSuperLyricRomanization = it)) }
+            )
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
 fun MaterialLyriconSourceConfigPage(
     state: ParserRuleEditorState,
     onStateChange: (ParserRuleEditorState) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     Column(modifier = modifier) {
         Spacer(modifier = Modifier.height(8.dp))
         SourceCard {
@@ -617,6 +670,34 @@ fun MaterialLyriconSourceConfigPage(
                 checked = state.receiveLyriconRomanization,
                 onCheckedChange = { onStateChange(state.copy(receiveLyriconRomanization = it)) }
             )
+        }
+        SourceCard {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        try {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/tomakino/lyricon/releases/tag/core")
+                                )
+                            )
+                        } catch (_: Exception) {
+                        }
+                    }
+            ) {
+                Text(
+                    text = stringResource(R.string.parser_lyricon_core_service_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.parser_lyricon_core_service_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         Spacer(modifier = Modifier.height(24.dp))
     }

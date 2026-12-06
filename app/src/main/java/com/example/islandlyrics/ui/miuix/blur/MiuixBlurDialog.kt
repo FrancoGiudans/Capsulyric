@@ -1,7 +1,7 @@
 /*
  * This file is part of Capsulyric (IslandLyrics).
  * Portions of this file are derived from or based on compose-miuix-ui/miuix
- * (https://github.com/compose-miuix-ui/miuix), version 0.9.3.
+ * (https://github.com/compose-miuix-ui/miuix), version 0.9.4.
  *
  * Original: Copyright 2025, compose-miuix-ui contributors
  * Original license: Apache License 2.0 (full text: LICENSES/Apache-2.0.txt)
@@ -37,47 +37,58 @@
 package com.example.islandlyrics.ui.miuix.blur
 
 import android.os.Build
-import android.view.View
-import androidx.compose.foundation.border
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.captionBarPadding
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.OnBackInvokedDefaultInput
@@ -85,10 +96,12 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.theme.Colors
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import top.yukonga.miuix.kmp.theme.TextStyles
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.DialogLayout
 
 private val BlurDialogShape = RoundedCornerShape(28.dp)
 
@@ -104,19 +117,31 @@ fun MiuixBlurDialog(
     outsideMargin: DpSize = DpSize(24.dp, 24.dp),
     insideMargin: DpSize = DpSize.Zero,
     defaultWindowInsetsPadding: Boolean = true,
-    @Suppress("UNUSED_PARAMETER")
     renderInRootScaffold: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    if (!show) {
+    val backdrop = if (renderInRootScaffold) {
+        LocalMiuixRootBackdrop.current ?: LocalMiuixBlurBackdrop.current
+    } else {
+        LocalMiuixBlurBackdrop.current
+    }
+    val blurEnabled = LocalMiuixBlurEnabled.current
+    val edgeHighlightEnabled = LocalMiuixBlurEdgeHighlightEnabled.current
+    val popupHostAvailable = LocalMiuixPopupHostAvailable.current
+    val hasOpened = remember { mutableStateOf(show) }
+    if (show) {
+        hasOpened.value = true
+    }
+    if (!show && (!popupHostAvailable || !hasOpened.value)) {
         return
     }
 
-    val backdrop = LocalMiuixBlurBackdrop.current
-    val blurEnabled = LocalMiuixBlurEnabled.current
     val shouldUseBlur = blurEnabled && backdrop != null
     val colorScheme = MiuixTheme.colorScheme
-    val panelColor = MiuixTheme.colorScheme.surface
+    val textStyles = MiuixTheme.textStyles
+    val callerContentColor = LocalContentColor.current
+    val windowDimmingColor = colorScheme.windowDimming
+    val panelColor = colorScheme.surface
     val isLightPanel = panelColor.luminance() > 0.5f
     val dialogContentColors = if (isLightPanel) {
         val secondaryVariant = lerp(panelColor, Color.Black, 0.08f)
@@ -128,138 +153,268 @@ fun MiuixBlurDialog(
         colorScheme
     }
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    val currentOnDismissFinished by rememberUpdatedState(onDismissFinished)
     val windowInfo = LocalWindowInfo.current
-    val isLargeScreen = remember(windowInfo.containerDpSize) {
-        windowInfo.containerDpSize.height >= 480.dp && windowInfo.containerDpSize.width >= 840.dp
+    val isCenteredDialog = remember(windowInfo.containerDpSize) {
+        windowInfo.containerDpSize.width >= 600.dp ||
+            windowInfo.containerDpSize.width > windowInfo.containerDpSize.height
+    }
+    val maxDialogWidth = remember(windowInfo.containerDpSize) {
+        if (windowInfo.containerDpSize.width > windowInfo.containerDpSize.height &&
+            windowInfo.containerDpSize.width >= 600.dp
+        ) {
+            500.dp
+        } else {
+            420.dp
+        }
     }
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val captionBarPadding = WindowInsets.captionBar.asPaddingValues().calculateTopPadding()
     val displayCutoutPadding = WindowInsets.displayCutout.asPaddingValues().calculateTopPadding()
+    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val topInset = remember(statusBarPadding, captionBarPadding, displayCutoutPadding) {
         maxOf(statusBarPadding, captionBarPadding, displayCutoutPadding)
+    }
+    val maxDialogHeight = remember(
+        windowInfo.containerDpSize.height,
+        topInset,
+        navBarBottomPadding,
+        outsideMargin.height
+    ) {
+        (windowInfo.containerDpSize.height - topInset - navBarBottomPadding - outsideMargin.height - 16.dp)
+            .coerceAtLeast(220.dp)
     }
     val borderColor = if (isLightPanel) {
         Color.White
     } else {
-        MiuixTheme.colorScheme.onSurface
+        colorScheme.onSurface
     }.copy(alpha = MiuixBlurStyleDefaults.DialogBorderAlpha)
 
-    Dialog(
-        onDismissRequest = { currentOnDismissRequest?.invoke() },
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        val dialogView = LocalView.current
-        val dialogDispatcher = remember { NavigationEventDispatcher() }
-        val dialogDispatcherOwner = remember(dialogDispatcher) {
-            object : androidx.navigationevent.NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dialogDispatcher
-            }
+    if (popupHostAvailable) {
+        val visibleState = remember { mutableStateOf(false) }
+        visibleState.value = show
+        DialogLayout(
+            visible = visibleState,
+            enableWindowDim = false,
+            enterTransition = EnterTransition.None,
+            exitTransition = ExitTransition.None,
+            enableAutoLargeScreen = false,
+            onDismissFinished = {
+                hasOpened.value = false
+                currentOnDismissFinished?.invoke()
+            },
+            renderInRootScaffold = renderInRootScaffold,
+        ) {
+            BlurDialogHostContent(
+                title = title,
+                summary = summary,
+                modifier = modifier,
+                enableWindowDim = enableWindowDim,
+                isBackEnabled = show,
+                onDismissRequest = currentOnDismissRequest,
+                outsideMargin = outsideMargin,
+                insideMargin = insideMargin,
+                defaultWindowInsetsPadding = defaultWindowInsetsPadding,
+                isCenteredDialog = isCenteredDialog,
+                maxDialogWidth = maxDialogWidth,
+                maxDialogHeight = maxDialogHeight,
+                topInset = topInset,
+                shouldUseBlur = shouldUseBlur,
+                backdrop = backdrop,
+                blurEnabled = blurEnabled,
+                edgeHighlightEnabled = edgeHighlightEnabled,
+                panelColor = panelColor,
+                windowDimmingColor = windowDimmingColor,
+                borderColor = borderColor,
+                dialogContentColors = dialogContentColors,
+                textStyles = textStyles,
+                callerContentColor = callerContentColor,
+                includeFallbackPopupHost = false,
+                content = content,
+            )
         }
-        DisposableEffect(dialogView) {
-            if (Build.VERSION.SDK_INT >= 33) {
-                val backDispatcher = dialogView.findOnBackInvokedDispatcher()
-                if (backDispatcher != null) {
-                    val input = OnBackInvokedDefaultInput(backDispatcher)
-                    dialogDispatcher.addInput(input)
-                    onDispose { dialogDispatcher.removeInput(input) }
+    } else {
+        Dialog(
+            onDismissRequest = { currentOnDismissRequest?.invoke() },
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = true,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            val dialogView = LocalView.current
+            val dialogDispatcher = remember { NavigationEventDispatcher() }
+            val dialogDispatcherOwner = remember(dialogDispatcher) {
+                object : NavigationEventDispatcherOwner {
+                    override val navigationEventDispatcher = dialogDispatcher
+                }
+            }
+            DisposableEffect(dialogView) {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    val backDispatcher = dialogView.findOnBackInvokedDispatcher()
+                    if (backDispatcher != null) {
+                        val input = OnBackInvokedDefaultInput(backDispatcher)
+                        dialogDispatcher.addInput(input)
+                        onDispose { dialogDispatcher.removeInput(input) }
+                    } else {
+                        onDispose { }
+                    }
                 } else {
                     onDispose { }
                 }
-            } else {
-                onDispose { }
             }
-        }
 
-        val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
-        val currentDismiss by rememberUpdatedState(currentOnDismissRequest)
-
-        CompositionLocalProvider(
-            LocalNavigationEventDispatcherOwner provides dialogDispatcherOwner
-        ) {
-            NavigationBackHandler(
-                state = navEventState,
-                isBackEnabled = true,
-                onBackCompleted = { currentDismiss?.invoke() }
-            )
-        }
-
-        val transitionState = navEventState.transitionState
-        val progressInProgress = transitionState as? NavigationEventTransitionState.InProgress
-        val gestureProgress = progressInProgress?.latestEvent?.progress ?: 0f
-        val isGestureActive = progressInProgress != null
-        val translationYPx = with(LocalDensity.current) { 200.dp.toPx() } * gestureProgress
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (enableWindowDim) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MiuixTheme.colorScheme.windowDimming)
+            CompositionLocalProvider(
+                LocalNavigationEventDispatcherOwner provides dialogDispatcherOwner
+            ) {
+                BlurDialogHostContent(
+                    title = title,
+                    summary = summary,
+                    modifier = modifier,
+                    enableWindowDim = enableWindowDim,
+                    isBackEnabled = true,
+                    onDismissRequest = currentOnDismissRequest,
+                    outsideMargin = outsideMargin,
+                    insideMargin = insideMargin,
+                    defaultWindowInsetsPadding = defaultWindowInsetsPadding,
+                    isCenteredDialog = isCenteredDialog,
+                    maxDialogWidth = maxDialogWidth,
+                    maxDialogHeight = maxDialogHeight,
+                    topInset = topInset,
+                    shouldUseBlur = shouldUseBlur,
+                    backdrop = backdrop,
+                    blurEnabled = blurEnabled,
+                    edgeHighlightEnabled = edgeHighlightEnabled,
+                    panelColor = panelColor,
+                    windowDimmingColor = windowDimmingColor,
+                    borderColor = borderColor,
+                    dialogContentColors = dialogContentColors,
+                    textStyles = textStyles,
+                    callerContentColor = callerContentColor,
+                    includeFallbackPopupHost = true,
+                    content = content,
                 )
             }
+        }
+    }
+}
 
-            Box(
-                modifier = Modifier
-                    .then(
-                        if (defaultWindowInsetsPadding) {
-                            Modifier
-                                .imePadding()
-                                .navigationBarsPadding()
-                                .captionBarPadding()
-                        } else {
-                            Modifier
-                        }
+@Suppress("ktlint:compose:modifier-not-used-at-root")
+@Composable
+private fun BlurDialogHostContent(
+    title: String?,
+    summary: String?,
+    modifier: Modifier,
+    enableWindowDim: Boolean,
+    isBackEnabled: Boolean,
+    onDismissRequest: (() -> Unit)?,
+    outsideMargin: DpSize,
+    insideMargin: DpSize,
+    defaultWindowInsetsPadding: Boolean,
+    isCenteredDialog: Boolean,
+    maxDialogWidth: Dp,
+    maxDialogHeight: Dp,
+    topInset: Dp,
+    shouldUseBlur: Boolean,
+    backdrop: Backdrop?,
+    blurEnabled: Boolean,
+    edgeHighlightEnabled: Boolean,
+    panelColor: Color,
+    windowDimmingColor: Color,
+    borderColor: Color,
+    dialogContentColors: Colors,
+    textStyles: TextStyles,
+    callerContentColor: Color,
+    includeFallbackPopupHost: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
+    val currentDismiss by rememberUpdatedState(onDismissRequest)
+
+    NavigationBackHandler(
+        state = navEventState,
+        isBackEnabled = isBackEnabled,
+        onBackCompleted = { currentDismiss?.invoke() }
+    )
+
+    val transitionState = navEventState.transitionState
+    val progressInProgress = transitionState as? NavigationEventTransitionState.InProgress
+    val gestureProgress = progressInProgress?.latestEvent?.progress ?: 0f
+    val isGestureActive = progressInProgress != null
+    val translationYPx = with(LocalDensity.current) { 200.dp.toPx() } * gestureProgress
+
+    CompositionLocalProvider(
+        LocalMiuixBlurBackdrop provides backdrop,
+        LocalMiuixBlurEnabled provides blurEnabled,
+        LocalMiuixBlurEdgeHighlightEnabled provides edgeHighlightEnabled,
+        LocalContentColor provides callerContentColor,
+    ) {
+        MiuixTheme(colors = dialogContentColors, textStyles = textStyles) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (enableWindowDim) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(windowDimmingColor)
                     )
-                    .fillMaxSize()
-                    .pointerInput(currentOnDismissRequest) {
-                        detectTapGestures(
-                            onTap = { currentOnDismissRequest?.invoke() }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .then(
+                            if (defaultWindowInsetsPadding) {
+                                Modifier
+                                    .imePadding()
+                                    .navigationBarsPadding()
+                                    .captionBarPadding()
+                                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                            } else {
+                                Modifier
+                            }
                         )
-                    }
-                    .padding(horizontal = outsideMargin.width)
-                    .padding(top = topInset, bottom = outsideMargin.height)
-            ) {
-                val panelModifier = Modifier
-                    .align(if (isLargeScreen) Alignment.Center else Alignment.BottomCenter)
-                    .widthIn(max = 420.dp)
-                    .fillMaxWidth()
-                    .then(modifier)
-                    .graphicsLayer {
-                        if (isGestureActive) {
-                            this.translationY = translationYPx
-                            this.alpha = 1f - gestureProgress * 0.3f
+                        .fillMaxSize()
+                        .pointerInput(currentDismiss) {
+                            detectTapGestures(
+                                onTap = { currentDismiss?.invoke() }
+                            )
                         }
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures { }
-                    }
-                    .graphicsLayer {
-                        shape = BlurDialogShape
-                        clip = true
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                    .miuixSurfaceBlur(
-                        enabled = shouldUseBlur,
-                        backdrop = backdrop,
-                        shape = BlurDialogShape,
-                        fallbackColor = panelColor,
-                        blurRadius = MiuixBlurStyleDefaults.DialogBlurRadius,
-                        noiseCoefficient = MiuixBlurStyleDefaults.DialogNoiseCoefficient,
-                        colors = miuixDialogBlurColors(surfaceColor = panelColor)
-                    )
-                    .border(1.dp, borderColor, BlurDialogShape)
-                    .padding(
-                        horizontal = 24.dp + insideMargin.width,
-                        vertical = 22.dp + insideMargin.height
-                    )
+                        .padding(horizontal = outsideMargin.width)
+                        .padding(top = topInset, bottom = outsideMargin.height)
+                ) {
+                    val panelModifier = Modifier
+                        .align(if (isCenteredDialog) Alignment.Center else Alignment.BottomCenter)
+                        .widthIn(max = maxDialogWidth)
+                        .heightIn(max = maxDialogHeight)
+                        .fillMaxWidth()
+                        .then(modifier)
+                        .graphicsLayer {
+                            if (isGestureActive) {
+                                this.translationY = translationYPx
+                                this.alpha = 1f - gestureProgress * 0.3f
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectTapGestures { }
+                        }
+                        .clip(BlurDialogShape)
+                        .miuixSurfaceBlur(
+                            enabled = shouldUseBlur,
+                            backdrop = backdrop,
+                            shape = BlurDialogShape,
+                            fallbackColor = panelColor,
+                            blurRadius = MiuixBlurStyleDefaults.DialogBlurRadius,
+                            noiseCoefficient = MiuixBlurStyleDefaults.DialogNoiseCoefficient,
+                            colors = miuixDialogBlurColors(surfaceColor = panelColor)
+                        )
+                        .border(1.dp, borderColor, BlurDialogShape)
+                        .padding(
+                            horizontal = 24.dp + insideMargin.width,
+                            vertical = 22.dp + insideMargin.height
+                        )
 
-                CompositionLocalProvider(LocalMiuixBlurSurfaceActive provides true) {
-                    Box(modifier = panelModifier) {
-                        MiuixTheme(colors = dialogContentColors) {
+                    CompositionLocalProvider(LocalMiuixBlurSurfaceActive provides true) {
+                        Box(modifier = panelModifier) {
                             Column {
                                 if (!title.isNullOrBlank()) {
                                     Text(
@@ -286,9 +441,10 @@ fun MiuixBlurDialog(
                         }
                     }
                 }
+                if (includeFallbackPopupHost) {
+                    MiuixBlurPopupHost()
+                }
             }
-            MiuixBlurPopupHost()
         }
     }
-
 }

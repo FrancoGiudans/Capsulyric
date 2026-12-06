@@ -34,24 +34,30 @@ internal data class OverlayDisplayConfig(
     val disableScrolling: Boolean,
     val lyricTextDisplayMode: String,
     val capsuleRenderMode: CapsuleRenderMode,
-    val superIslandNotificationStyle: String,
     val superIslandLyricMode: String,
     val superIslandRightTextWeight: Int,
-    val superIslandFullLyricTextWeight: Int,
+    val superIslandFullLyricShowLeftCover: Boolean,
+    val superIslandLeftWithCoverTextWeight: Int,
+    val superIslandLeftNoCoverTextWeight: Int,
     val liveUpdateTextLimitsEnabled: Boolean,
-    val liveUpdateTextWeight: Int
+    val liveUpdateTextWeight: Int,
+    val lyricVisualCenterEnabled: Boolean
 ) {
-    val standardFullLyricScrollingEnabled: Boolean
-        get() = RomUtils.isHyperOs() &&
-            capsuleRenderMode == CapsuleRenderMode.XIAOMI_SUPER_ISLAND &&
-            superIslandNotificationStyle == LabFeatureManager.SUPER_ISLAND_STYLE_STANDARD &&
-            superIslandLyricMode == "full"
+    val isSuperIslandFullLyricMode: Boolean
+        get() = capsuleRenderMode == CapsuleRenderMode.XIAOMI_SUPER_ISLAND && superIslandLyricMode == "full"
 
-    fun maxDisplayWeight(baseMaxDisplayWeight: Int): Int {
+    fun fullLyricLeftTextWeight(hasAlbumArt: Boolean): Int =
+        if (superIslandFullLyricShowLeftCover && hasAlbumArt) {
+            superIslandLeftWithCoverTextWeight
+        } else {
+            superIslandLeftNoCoverTextWeight
+        }
+
+    fun maxDisplayWeight(baseMaxDisplayWeight: Int, hasAlbumArt: Boolean): Int {
         return when {
             capsuleRenderMode == CapsuleRenderMode.LIVE_UPDATE ->
                 if (liveUpdateTextLimitsEnabled) liveUpdateTextWeight else LiveUpdateTextLimitConfig.defaultWeight()
-            standardFullLyricScrollingEnabled -> superIslandFullLyricTextWeight
+            isSuperIslandFullLyricMode -> fullLyricLeftTextWeight(hasAlbumArt) + superIslandRightTextWeight
             RomUtils.isHyperOs() &&
                 capsuleRenderMode == CapsuleRenderMode.XIAOMI_SUPER_ISLAND &&
                 superIslandLyricMode == "standard" -> superIslandRightTextWeight
@@ -71,26 +77,24 @@ internal data class OverlayDisplayConfig(
                     relaxed = relaxedLimitsEnabled
                 )
             )
-            val superIslandFullLyricLeftTextWeight = SuperIslandTextLimitConfig.weightForChars(
-                SuperIslandTextLimitConfig.leftChars(
-                    prefs = prefs,
-                    showLeftCover = AppPreferences.isSuperIslandFullLyricLeftCoverEnabled(prefs),
-                    relaxed = relaxedLimitsEnabled
-                )
-            )
             return OverlayDisplayConfig(
                 disableScrolling = AppPreferences.isLyricScrollingDisabled(prefs),
                 lyricTextDisplayMode = LyricTextDisplayMode.read(prefs),
                 capsuleRenderMode = CapsuleRenderMode.effective(prefs),
-                superIslandNotificationStyle = AppPreferences.superIslandNotificationStyle(prefs),
                 superIslandLyricMode = AppPreferences.superIslandLyricMode(prefs),
                 superIslandRightTextWeight = superIslandRightTextWeight,
-                superIslandFullLyricTextWeight =
-                    superIslandFullLyricLeftTextWeight + superIslandRightTextWeight,
+                superIslandFullLyricShowLeftCover = AppPreferences.isSuperIslandFullLyricLeftCoverEnabled(prefs),
+                superIslandLeftWithCoverTextWeight = SuperIslandTextLimitConfig.weightForChars(
+                    SuperIslandTextLimitConfig.leftChars(prefs, showLeftCover = true, relaxed = relaxedLimitsEnabled)
+                ),
+                superIslandLeftNoCoverTextWeight = SuperIslandTextLimitConfig.weightForChars(
+                    SuperIslandTextLimitConfig.leftChars(prefs, showLeftCover = false, relaxed = relaxedLimitsEnabled)
+                ),
                 liveUpdateTextLimitsEnabled = LabFeatureManager.isLiveUpdateTextLimitsEnabled(prefs),
                 liveUpdateTextWeight = LiveUpdateTextLimitConfig.weightForChars(
                     LiveUpdateTextLimitConfig.chars(prefs)
-                )
+                ),
+                lyricVisualCenterEnabled = LabFeatureManager.isLyricVisualCenterEnabled(prefs)
             )
         }
     }

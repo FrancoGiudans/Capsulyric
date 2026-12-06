@@ -56,5 +56,3 @@ class LabActivity : BaseActivity() {
         }
     }
 }
-
-

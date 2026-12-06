@@ -55,7 +55,11 @@ object AppPreferences {
         const val SUPER_ISLAND_NOTIFICATION_STYLE = "super_island_notification_style"
         const val SUPER_ISLAND_DUAL_LINE_MODE = "super_island_dual_line_mode"
         const val SUPER_ISLAND_SHOW_PROGRESS_BAR = "super_island_show_progress_bar"
+        const val SUPER_ISLAND_SMALL_ISLAND_SHOW_PROGRESS_BAR = "super_island_small_island_show_progress_bar"
+        const val SUPER_ISLAND_COLLAPSED_RIGHT_PROGRESS_RING = "super_island_collapsed_right_progress_ring"
         const val SUPER_ISLAND_SECONDARY_TEXT_MODES = "super_island_secondary_text_modes"
+        const val SUPER_ISLAND_TEMPLATE18_TEXT_MODES = "super_island_template18_text_modes"
+        const val SUPER_ISLAND_TEMPLATE18_BUTTON_ACTION = "super_island_template18_button_action"
         const val SUPER_ISLAND_TEMPLATE2_PIC_SOURCE = "super_island_template2_pic_source"
         const val SUPER_ISLAND_TEMPLATE2_CUSTOM_PIC_URI = "super_island_template2_custom_pic_uri"
         const val SUPER_ISLAND_LYRIC_MODE = "super_island_lyric_mode"
@@ -82,6 +86,20 @@ object AppPreferences {
         const val PREDICTIVE_BACK_ANIMATION_STYLE = "predictive_back_animation_style"
         const val HOME_LYRIC_PREVIEW_DISPLAY_MODES = "home_lyric_preview_display_modes"
         const val HOME_LYRIC_PREVIEW_SECONDARY_MODES = "home_lyric_preview_secondary_modes"
+        const val FULLSCREEN_PLAYBACK_ALBUM_PROGRESS = "fullscreen_playback_album_progress"
+        const val FULLSCREEN_PLAYBACK_LYRIC_BLUR = "fullscreen_playback_lyric_blur"
+        const val FULLSCREEN_PLAYBACK_ALBUM_TEXT = "fullscreen_playback_album_text"
+        const val FULLSCREEN_PLAYBACK_KEEP_SCREEN_ON = "fullscreen_playback_keep_screen_on"
+        const val FULLSCREEN_PLAYBACK_HIDE_SYSTEM_BARS = "fullscreen_playback_hide_system_bars"
+        const val FULLSCREEN_PLAYBACK_AUTO_HIDE_CONTROLS = "fullscreen_playback_auto_hide_controls"
+        const val FULLSCREEN_PLAYBACK_AUTO_FOLLOW = "fullscreen_playback_auto_follow"
+        const val FULLSCREEN_PLAYBACK_SHOW_WRITERS = "fullscreen_playback_show_writers"
+        const val FULLSCREEN_PLAYBACK_DUET_ALIGNMENT = "fullscreen_playback_duet_alignment"
+        const val FULLSCREEN_PLAYBACK_TRANSLATION = "fullscreen_playback_translation"
+        const val FULLSCREEN_PLAYBACK_ROMANIZATION = "fullscreen_playback_romanization"
+        const val FULLSCREEN_PLAYBACK_TEXT_SIZE = "fullscreen_playback_text_size"
+        const val FULLSCREEN_PLAYBACK_TEXT_WEIGHT = "fullscreen_playback_text_weight"
+        const val FILTER_ONLINE_LYRIC_INFO_LINES = "filter_online_lyric_info_lines"
         const val THEME_FOLLOW_SYSTEM = "theme_follow_system"
         const val THEME_DARK_MODE = "theme_dark_mode"
         const val THEME_PURE_BLACK = "theme_pure_black"
@@ -99,6 +117,7 @@ object AppPreferences {
         const val MATERIAL_BLUR_RADIUS_DP = "material_blur_radius_dp"
         const val FLOATING_LYRICS_ENABLED = "floating_lyrics_enabled"
         const val FLOATING_TEXT_SIZE_SP = "floating_text_size_sp"
+        const val FLOATING_TEXT_WEIGHT = "floating_text_weight"
         const val FLOATING_TEXT_COLOR = "floating_text_color"
         const val FLOATING_FOLLOW_ALBUM_COLOR = "floating_follow_album_color"
         const val FLOATING_SHOW_ALBUM_ART = "floating_show_album_art"
@@ -224,6 +243,26 @@ object AppPreferences {
     fun isSuperIslandShowProgressBar(prefs: SharedPreferences): Boolean =
         prefs.getBoolean(Keys.SUPER_ISLAND_SHOW_PROGRESS_BAR, Defaults.SUPER_ISLAND_SHOW_PROGRESS_BAR)
 
+    /**
+     * Standard styles followed the expanded progress preference; advanced styles always
+     * showed the small-island ring. Preserve that appearance once, then keep settings independent.
+     */
+    fun isSuperIslandSmallIslandProgressBarEnabled(prefs: SharedPreferences): Boolean {
+        if (prefs.contains(Keys.SUPER_ISLAND_SMALL_ISLAND_SHOW_PROGRESS_BAR)) {
+            return prefs.getBoolean(Keys.SUPER_ISLAND_SMALL_ISLAND_SHOW_PROGRESS_BAR, true)
+        }
+        val legacyValue = when (superIslandNotificationStyle(prefs)) {
+            LabFeatureManager.SUPER_ISLAND_STYLE_ADVANCED,
+            LabFeatureManager.SUPER_ISLAND_STYLE_ADVANCED_LYRICS_DUAL -> true
+            else -> isSuperIslandShowProgressBar(prefs)
+        }
+        prefs.edit { putBoolean(Keys.SUPER_ISLAND_SMALL_ISLAND_SHOW_PROGRESS_BAR, legacyValue) }
+        return legacyValue
+    }
+
+    fun isSuperIslandCollapsedRightProgressRingEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.SUPER_ISLAND_COLLAPSED_RIGHT_PROGRESS_RING, false)
+
     fun superIslandSecondaryTextModes(prefs: SharedPreferences): String =
         prefs.getString(Keys.SUPER_ISLAND_SECONDARY_TEXT_MODES, Defaults.SUPER_ISLAND_SECONDARY_TEXT_MODES)
             ?: Defaults.SUPER_ISLAND_SECONDARY_TEXT_MODES
@@ -266,5 +305,14 @@ object AppPreferences {
     fun materialBlurRadiusDp(prefs: SharedPreferences): Float =
         prefs.getFloat(Keys.MATERIAL_BLUR_RADIUS_DP, Defaults.MATERIAL_BLUR_RADIUS_DP)
             .coerceIn(0f, 64f)
+
+    fun isOnlineLyricInfoFilterEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.FILTER_ONLINE_LYRIC_INFO_LINES, true)
+
+    fun isFullscreenPlaybackShowWritersEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.FULLSCREEN_PLAYBACK_SHOW_WRITERS, true)
+
+    fun isFullscreenPlaybackDuetAlignmentEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.FULLSCREEN_PLAYBACK_DUET_ALIGNMENT, true)
 }
 

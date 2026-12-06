@@ -21,15 +21,19 @@
  */
 
 package com.example.islandlyrics.runtime.service
+import com.example.islandlyrics.R
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.NotificationManager
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.Build
+import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -37,9 +41,9 @@ import androidx.lifecycle.Observer
 import com.example.islandlyrics.BuildConfig
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.core.logging.AppLogger
-import com.example.islandlyrics.core.logging.LogManager
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.integration.lastfm.LastFmScrobbleManager
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRuleHelper
@@ -60,13 +64,21 @@ import com.example.islandlyrics.runtime.render.RenderModeCoordinator
 import com.example.islandlyrics.ui.overlay.capsule.LyricCapsuleHandler
 import com.example.islandlyrics.ui.overlay.display.LyricDisplayManager
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRenderer
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsPlayback
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
 import com.example.islandlyrics.ui.overlay.superisland.SuperIslandHandler
+import com.example.islandlyrics.ui.overlay.superisland.calibration.RightWizardController
+import com.example.islandlyrics.ui.overlay.model.UIState
 import com.example.islandlyrics.ui.overlay.config.CapsuleRenderMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class LyricService : Service() {
 
-    private var lastUpdateTime = 0L
     private var lastObservedTrackKey: String? = null
+    private var lastObservedMetadata: LyricRepository.MediaInfo? = null
 
     // ── Lyric sources (each handles one acquisition path) ────────────────────
     private lateinit var localLyricSource: LocalLyricSource
@@ -86,6 +98,7 @@ class LyricService : Service() {
     private var delayedStopController: DelayedStopController? = null
 
     private val lyricObserver = Observer<LyricRepository.LyricInfo?> { info ->
+        floatingLyricsRenderer?.onLyricChanged()
         if (info != null && info.lyric.isNotBlank()) {
             val lyric = info.lyric
             val metadata = LyricRepository.getInstance().liveMetadata.value
@@ -157,6 +170,9 @@ class LyricService : Service() {
     }
 
     private val metadataObserver = Observer<LyricRepository.MediaInfo?> { info ->
+        val current = info?.withoutRawMetadata()
+        if (lastObservedMetadata == current) return@Observer
+        lastObservedMetadata = current
         if (info != null) {
             progressSyncController.setDurationIfValid(info.duration)
             val trackKey = "${info.packageName}|${info.title}|${info.artist}"
@@ -170,7 +186,10 @@ class LyricService : Service() {
                 )
             }
 
-            if (trackChanged) {
+            // A bind can recreate this service for a still-paused track with lyrics in the repository.
+            val restoringPausedTrack = previousTrackKey == null &&
+                FloatingLyricsVisibility.session.value.playback == FloatingLyricsPlayback.PAUSED
+            if (trackChanged && !restoringPausedTrack) {
                 resetForTrackChange(info)
             }
             lastFmScrobbleManager.onMetadataChanged(info)
@@ -205,6 +224,8 @@ class LyricService : Service() {
             progressSyncController.start()
             updateActiveHandler()
         }
+        if (::superLyricSource.isInitialized) superLyricSource.onTrackChanged()
+        if (::lyriconSource.isInitialized) lyriconSource.onTrackChanged()
     }
 
     // ── SuperLyric API stub is now in SuperLyricSource ────────────────────────
@@ -220,7 +241,12 @@ class LyricService : Service() {
     private lateinit var superIslandHandler: SuperIslandHandler
     private lateinit var displayManager: LyricDisplayManager
     private var floatingLyricsRenderer: FloatingLyricsRenderer? = null
+    private val floatingLyricsScope = CoroutineScope(Dispatchers.Main.immediate)
+    private val pausedWindowBinder = Binder()
     private var capsuleRenderMode = CapsuleRenderMode.XIAOMI_SUPER_ISLAND
+    private var calibrationController: RightWizardController? = null
+    private var calibrationStartedService = false
+    private var lastRenderState: UIState? = null
 
     private val refreshReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -238,6 +264,7 @@ class LyricService : Service() {
                 action == Intent.ACTION_SCREEN_ON ||
                 action == Intent.ACTION_USER_PRESENT
             ) {
+                calibrationController?.finish()
                 AppLogger.getInstance().log(TAG, "Lock screen state changed: $action")
                 refreshLockScreenVisibility()
             }
@@ -252,9 +279,10 @@ class LyricService : Service() {
             AppLogger.getInstance().log(TAG, "Mode Switched via Settings -> capsuleRenderMode: $capsuleRenderMode")
             renderModeCoordinator?.setMode(capsuleRenderMode)
             updateActiveHandler()
-        } else if (key == FloatingLyricsRenderer.PREF_KEY) {
-            val enabled = p.getBoolean(FloatingLyricsRenderer.PREF_KEY, false)
-            AppLogger.getInstance().log(TAG, "Floating lyrics toggled -> enabled: $enabled")
+        } else if (
+            key == LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED || key == FloatingLyricsVisibility.KEEP_ON_PAUSE ||
+            key == "service_enabled"
+        ) {
             syncFloatingLyricsState(p)
         } else if (key == OfflineModeManager.KEY_FULLY_OFFLINE_MODE && p.getBoolean(key, false)) {
             AppLogger.getInstance().log(TAG, "Offline mode enabled -> cancelling online lyric requests")
@@ -263,6 +291,17 @@ class LyricService : Service() {
             syncPushLyricSources()
         } else if (key == AppPreferences.Keys.NOTIFICATION_LOCK_SCREEN_HIDDEN) {
             refreshLockScreenVisibility()
+        } else if (
+            key == AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES ||
+            key == AppPreferences.Keys.FULLSCREEN_PLAYBACK_DUET_ALIGNMENT
+        ) {
+            AppLogger.getInstance().log(TAG, "Online lyric presentation preference changed ($key) -> reapplying")
+            if (::progressSyncController.isInitialized) {
+                progressSyncController.resetLineIndex()
+            }
+            if (::onlineLyricSource.isInitialized) {
+                onlineLyricSource.reapplyForCurrentTrack()
+            }
         }
     }
 
@@ -279,11 +318,16 @@ class LyricService : Service() {
             capsuleHandler = LyricCapsuleHandler(this, this)
         }
         superIslandHandler = SuperIslandHandler(this, this)
-        floatingLyricsRenderer = FloatingLyricsRenderer(this)
+        floatingLyricsRenderer = FloatingLyricsRenderer(this) { action ->
+            mediaCommandRouter.handleServiceAction(action)
+        }
         displayManager = LyricDisplayManager(this).apply {
             onStateUpdated = { state ->
-                renderModeCoordinator?.render(state)
-                floatingLyricsRenderer?.render(state)
+                lastRenderState = state
+                if (calibrationController?.active != true) {
+                    renderModeCoordinator?.render(state)
+                    floatingLyricsRenderer?.render(state)
+                }
             }
         }
         renderModeCoordinator = RenderModeCoordinator(
@@ -296,10 +340,20 @@ class LyricService : Service() {
             handler = handler,
             prefsProvider = { AppPreferences.of(this@LyricService) },
             onStop = {
-                progressSyncController.stop()
-                renderModeCoordinator!!.stopForCurrentMode()
-                AppLogger.getInstance().log(TAG, "🛑 Renderer stopped: Playback stopped (Delayed)")
+                if (calibrationController?.active != true) {
+                    progressSyncController.stop()
+                    renderModeCoordinator!!.stopForCurrentMode()
+                    AppLogger.getInstance().log(TAG, "🛑 Renderer stopped: Playback stopped (Delayed)")
+                }
             }
+        )
+        calibrationController = RightWizardController(this,
+            prepareRenderer = {
+                delayedStopController?.cancel()
+                floatingLyricsRenderer?.stop()
+                superIslandHandler.prepareCalibration(lastRenderState)
+            },
+            restoreRenderer = { restoreAfterCalibration() }
         )
 
         // Cache system services once here rather than in every IPC call
@@ -359,21 +413,43 @@ class LyricService : Service() {
         repo.liveLyric.observeForever(lyricObserver)
         repo.isPlaying.observeForever(playbackObserver)  // Controls capsule lifecycle + progress tracking
         repo.liveMetadata.observeForever(metadataObserver)
+        repo.liveParsedLyrics.observeForever(parsedLyricsObserver)
         repo.liveProgress.observeForever(progressObserver)
+        floatingLyricsScope.launch {
+            FloatingLyricsVisibility.session.collect { session ->
+                displayManager.updatePlaybackSession(session)
+                syncFloatingLyricsState(AppPreferences.of(this@LyricService))
+            }
+        }
     }
 
     private val progressObserver = Observer<LyricRepository.PlaybackProgress?> { progress ->
         lastFmScrobbleManager.onProgressChanged(progress)
+        floatingLyricsRenderer?.onPlaybackPositionChanged()
+    }
+
+    private val parsedLyricsObserver = Observer<LyricRepository.ParsedLyricsInfo?> { parsed ->
+        floatingLyricsRenderer?.onParsedLyricsChanged(parsed)
     }
 
     private fun syncFloatingLyricsState(prefs: android.content.SharedPreferences) {
-        val enabled = prefs.getBoolean(FloatingLyricsRenderer.PREF_KEY, false)
-        val shouldRun = enabled && LyricRepository.getInstance().isPlaying.value == true
-        if (shouldRun && floatingLyricsRenderer?.isRunning != true) {
+        val calibrating = calibrationController?.active == true
+        val shouldRun = FloatingLyricsVisibility.shouldShow(this, prefs, calibrating)
+        floatingLyricsRenderer?.updatePlayback(FloatingLyricsVisibility.session.value)
+        if (shouldRun) {
             floatingLyricsRenderer?.start()
-        } else if (!shouldRun && floatingLyricsRenderer?.isRunning == true) {
+        } else {
             floatingLyricsRenderer?.stop()
         }
+    }
+
+    private fun finishPlaybackService() {
+        delayedStopController?.cancel()
+        progressSyncController.stop()
+        renderModeCoordinator?.stopForCurrentMode()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        foregroundController.clearForegroundSlotPrimed("mediaIdle")
+        stopSelf()
     }
 
     private fun syncPushLyricSources() {
@@ -388,6 +464,24 @@ class LyricService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action ?: "null"
+        if (action == RightWizardController.ACTION_START) {
+            if (calibrationController?.active == true) return START_NOT_STICKY
+            calibrationStartedService = intent?.getBooleanExtra(RightWizardController.EXTRA_STARTED_FOR_CALIBRATION, false) == true
+            val stopIntent = PendingIntent.getService(this, 9011,
+                Intent(this, LyricService::class.java).setAction(RightWizardController.ACTION_STOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            startForegroundTracked(1001, Notification.Builder(this, "lyric_capsule_channel")
+                .setSmallIcon(R.drawable.ic_music_note).setContentTitle(getString(R.string.wizard_running))
+                .setOngoing(true).setOnlyAlertOnce(true)
+                .addAction(Notification.Action.Builder(null, getString(R.string.wizard_pause), stopIntent).build())
+                .build(), "rightCalibrationStart")
+            if (calibrationController?.start() != true) restoreAfterCalibration()
+            return START_NOT_STICKY
+        }
+        if (action == RightWizardController.ACTION_STOP) {
+            calibrationController?.finish()
+            return START_NOT_STICKY
+        }
         AppLogger.getInstance().log(TAG, "onStartCommand Received Action: $action")
         if (BuildConfig.DEBUG) {
             AppLogger.getInstance().log(
@@ -401,6 +495,16 @@ class LyricService : Service() {
         capsuleRenderMode = CapsuleRenderMode.effective(prefs)
         renderModeCoordinator?.setMode(capsuleRenderMode)
         syncFloatingLyricsState(prefs)
+
+        if (action == ACTION_MEDIA_IDLE) {
+            if (calibrationController?.active == true ||
+                FloatingLyricsVisibility.session.value.playback == FloatingLyricsPlayback.PLAYING
+            ) return START_STICKY
+            // The media listener binds for a visible paused window. End the started service
+            // and its foreground notification; the binding keeps the window alive.
+            finishPlaybackService()
+            return START_NOT_STICKY
+        }
 
         // [Fix Task 1] Immediate Foreground Promotion
         foregroundController.createNotificationChannel()
@@ -419,6 +523,7 @@ class LyricService : Service() {
         }
 
         if ("ACTION_STOP" == action) {
+            calibrationController?.finish(restore = false)
             @Suppress("DEPRECATION")
             stopForeground(true)
             foregroundController.clearForegroundSlotPrimed("actionStop")
@@ -431,13 +536,18 @@ class LyricService : Service() {
         return START_STICKY
     }
 
-    override fun onBind(intent: Intent): IBinder? {
-        return null // Not a bound service
+    override fun onBind(intent: Intent): IBinder = pausedWindowBinder
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        floatingLyricsRenderer?.onDisplayConfigurationChanged()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         isAlive = false
+        floatingLyricsScope.cancel()
+        calibrationController?.finish(restore = false)
         foregroundController.clearForegroundSlotPrimed("onDestroy")
         AppLogger.getInstance().log(TAG, "Service Destroyed")
         progressSyncController.stop()
@@ -461,6 +571,7 @@ class LyricService : Service() {
         repo.liveLyric.removeObserver(lyricObserver)
         repo.isPlaying.removeObserver(playbackObserver)
         repo.liveMetadata.removeObserver(metadataObserver)
+        repo.liveParsedLyrics.removeObserver(parsedLyricsObserver)
         repo.liveProgress.removeObserver(progressObserver)
         
         try {
@@ -494,34 +605,8 @@ class LyricService : Service() {
         renderModeCoordinator?.refreshLockScreenVisibility()
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    private fun updateNotification(_title: String, _text: String, _subText: String) {
-        val now = System.currentTimeMillis()
-        if (now - lastUpdateTime < 500) return // Strict 500ms cap
-        lastUpdateTime = now
-
-        // DISABLED: LyricCapsuleHandler now handles all Capsule notifications
-        // val notification = buildNotification(title, text, subText)
-        // val nm = getSystemService(NotificationManager::class.java)
-        // if (nm != null) {
-        //     nm.notify(NOTIFICATION_ID, notification)
-        //
-        //     // Diagnostics & Channel Health
-        //     checkAndHealChannel(nm)
-        //
-        //     // Inspect & Broadcast (API 36 Dashboard)
-        //     inspectNotification(notification, nm)
-        // }
-        
-        // Log for debugging but don't send notification
-        LogManager.getInstance().d(this, TAG, "LyricService updateNotification called (skipped - using CapsuleHandler)")
-    }
-
-    internal fun inspectNotification(notification: Notification, nm: NotificationManager) {
-        foregroundController.inspectNotification(notification, nm)
-    }
-
     private fun updateActiveHandler() {
+        if (calibrationController?.active == true) return
         val currentLyric = LyricRepository.getInstance().liveLyric.value
         val hasLyric = currentLyric != null && currentLyric.lyric.isNotBlank()
         val hasMetadata = LyricRepository.getInstance().liveMetadata.value != null
@@ -540,6 +625,26 @@ class LyricService : Service() {
             } else if (!shouldRender) {
                 superIslandHandler.stop()
             }
+        }
+    }
+
+    private fun restoreAfterCalibration() {
+        if (!isAlive) return
+        superIslandHandler.stop()
+        updateActiveHandler()
+        val prefs = AppPreferences.of(this)
+        syncFloatingLyricsState(prefs)
+        displayManager.forceUpdate()
+        if (FloatingLyricsVisibility.session.value.playback == FloatingLyricsPlayback.PAUSED &&
+            FloatingLyricsVisibility.shouldShow(this, prefs)
+        ) {
+            finishPlaybackService()
+            return
+        }
+        if (superIslandHandler.isRunning != true && capsuleHandler?.isRunning() != true) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            foregroundController.clearForegroundSlotPrimed("rightCalibrationEnd")
+            if (calibrationStartedService) stopSelf()
         }
     }
 
@@ -566,6 +671,7 @@ class LyricService : Service() {
     }
 
     companion object {
+        internal const val ACTION_MEDIA_IDLE = "com.example.islandlyrics.ACTION_MEDIA_IDLE"
         private const val TAG = "LyricService"
         @Volatile var isAlive: Boolean = false
     }

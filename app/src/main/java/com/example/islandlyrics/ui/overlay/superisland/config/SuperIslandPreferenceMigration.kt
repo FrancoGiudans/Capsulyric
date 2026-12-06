@@ -25,7 +25,6 @@ package com.example.islandlyrics.ui.overlay.superisland.config
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.example.islandlyrics.core.settings.AppPreferences
-import com.example.islandlyrics.core.settings.LabFeatureManager
 
 /**
  * 旧版本「通知按键」偏好迁移到新版「播放按键布局 + 显示进度条」推导模型：
@@ -41,8 +40,11 @@ internal object SuperIslandPreferenceMigration {
     private const val KEY_LEGACY_SCROLLING_BACKUP = "disable_lyric_scrolling_before_full_super_island"
 
     fun migrate(prefs: SharedPreferences) {
-        restoreScrollingPreferenceIfNoLongerForced(prefs)
-        if (prefs.getBoolean(KEY_MIGRATED, false)) return
+        restoreLegacyScrollingPreference(prefs)
+        if (prefs.getBoolean(KEY_MIGRATED, false)) {
+            migrateTemplate18Style(prefs)
+            return
+        }
 
         val actionStyle = prefs.getString(AppPreferences.Keys.NOTIFICATION_ACTIONS_STYLE, "disabled")
             ?: "disabled"
@@ -67,14 +69,21 @@ internal object SuperIslandPreferenceMigration {
             }
             putBoolean(KEY_MIGRATED, true)
         }
+        migrateTemplate18Style(prefs)
     }
 
-    private fun restoreScrollingPreferenceIfNoLongerForced(prefs: SharedPreferences) {
+    fun migrateTemplate18Style(prefs: SharedPreferences) {
+        if (AppPreferences.superIslandNotificationStyle(prefs) != "template18") return
+        prefs.edit {
+            putString(AppPreferences.Keys.SUPER_ISLAND_NOTIFICATION_STYLE, "standard")
+            putString(AppPreferences.Keys.SUPER_ISLAND_MEDIA_BUTTON_LAYOUT, "single_button")
+        }
+    }
+
+    fun restoreLegacyScrollingPreference(prefs: SharedPreferences) {
         val wasForced = prefs.getBoolean(KEY_FORCED_SCROLLING, false) ||
             prefs.getBoolean(KEY_LEGACY_FORCED_SCROLLING, false)
-        if (!wasForced ||
-            AppPreferences.superIslandNotificationStyle(prefs) != LabFeatureManager.SUPER_ISLAND_STYLE_STANDARD
-        ) {
+        if (!wasForced) {
             return
         }
 

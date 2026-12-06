@@ -48,6 +48,9 @@ class CacheManagementViewModel(application: Application) : AndroidViewModel(appl
     private val _lyricEntries = MutableLiveData<List<OnlineLyricCacheStore.LyricCacheEntrySummary>>(emptyList())
     val lyricEntries: LiveData<List<OnlineLyricCacheStore.LyricCacheEntrySummary>> = _lyricEntries
 
+    private val _lyricCacheClearVersion = MutableLiveData(0)
+    val lyricCacheClearVersion: LiveData<Int> = _lyricCacheClearVersion
+
     private val _imageStats = MutableLiveData(AppImageCacheManager.ImageCacheStats())
     val imageStats: LiveData<AppImageCacheManager.ImageCacheStats> = _imageStats
 
@@ -72,14 +75,22 @@ class CacheManagementViewModel(application: Application) : AndroidViewModel(appl
     fun refresh() {
         viewModelScope.launch {
             _busy.value = true
-            val lyricStats = withContext(Dispatchers.IO) { lyricCacheStore.getLyricCacheStats() }
-            val lyricEntries = withContext(Dispatchers.IO) { lyricCacheStore.getLyricCacheSummaries() }
-            val imageStats = withContext(Dispatchers.IO) { AppImageCacheManager.getStats(getApplication()) }
-            _lyricStats.value = lyricStats
-            _lyricEntries.value = lyricEntries
-            _imageStats.value = imageStats
+            refreshCacheState()
             _busy.value = false
         }
+    }
+
+    private suspend fun refreshCacheState() {
+        val (lyricStats, lyricEntries, imageStats) = withContext(Dispatchers.IO) {
+            Triple(
+                lyricCacheStore.getLyricCacheStats(),
+                lyricCacheStore.getLyricCacheSummaries(),
+                AppImageCacheManager.getStats(getApplication())
+            )
+        }
+        _lyricStats.value = lyricStats
+        _lyricEntries.value = lyricEntries
+        _imageStats.value = imageStats
     }
 
     fun enterSelectionMode(firstId: String) {
@@ -99,8 +110,8 @@ class CacheManagementViewModel(application: Application) : AndroidViewModel(appl
         if (current.isEmpty()) exitSelectionMode()
     }
 
-    fun selectAll() {
-        _selectedIds.value = _lyricEntries.value.orEmpty().map { it.id }.toSet()
+    fun selectAll(visibleIds: Set<String>) {
+        _selectedIds.value = visibleIds
     }
 
     suspend fun getEntryDetail(entryId: String): OnlineLyricCacheStore.LyricCacheDetail? {
@@ -192,16 +203,7 @@ class CacheManagementViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun clearLyricCache() {
-        viewModelScope.launch {
-            _busy.value = true
-            withContext(Dispatchers.IO) {
-                lyricCacheStore.clearLyricCache()
-            }
-            _statusMessage.value = s(R.string.cache_management_status_lyrics_cleared)
-            refresh()
-        }
-    }
+    fun clearLyricCache() = clearCaches(includeImages = false)
 
     fun clearImageCache() {
         viewModelScope.launch {
@@ -214,15 +216,26 @@ class CacheManagementViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun clearAllCaches() {
+    fun clearAllCaches() = clearCaches(includeImages = true)
+
+    private fun clearCaches(includeImages: Boolean) {
         viewModelScope.launch {
             _busy.value = true
-            withContext(Dispatchers.IO) {
-                lyricCacheStore.clearLyricCache()
-                AppImageCacheManager.clear(getApplication())
+            try {
+                withContext(Dispatchers.IO) {
+                    lyricCacheStore.clearLyricCache()
+                    if (includeImages) AppImageCacheManager.clear(getApplication())
+                }
+                refreshCacheState()
+                exitSelectionMode()
+                _lyricCacheClearVersion.value = (_lyricCacheClearVersion.value ?: 0) + 1
+                _statusMessage.value = s(
+                    if (includeImages) R.string.cache_management_status_all_cleared
+                    else R.string.cache_management_status_lyrics_cleared
+                )
+            } finally {
+                _busy.value = false
             }
-            _statusMessage.value = s(R.string.cache_management_status_all_cleared)
-            refresh()
         }
     }
 

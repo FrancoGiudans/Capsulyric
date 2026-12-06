@@ -36,6 +36,7 @@ data class LyricPresentation(
     val currentLine: DisplayLine? = null,
     val previousLine: DisplayLine? = null,
     val nextLine: DisplayLine? = null,
+    val nextNextLine: DisplayLine? = null,
     val currentLineIndex: Int = -1,
     val timelineCapability: LyricRepository.TimelineCapability = LyricRepository.TimelineCapability.NONE,
     val wordProgress: WordProgress? = null
@@ -53,7 +54,8 @@ data class LyricPresentation(
         val translation: String? = null,
         val startTime: Long = 0L,
         val endTime: Long = 0L,
-        val syllables: List<OnlineLyricFetcher.SyllableInfo>? = null
+        val syllables: List<OnlineLyricFetcher.SyllableInfo>? = null,
+        val sharedTranslation: OnlineLyricFetcher.SharedTranslation? = null,
     ) {
         val hasSyllables: Boolean
             get() = !syllables.isNullOrEmpty()

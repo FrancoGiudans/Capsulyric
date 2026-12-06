@@ -22,55 +22,79 @@
 
 package com.example.islandlyrics.feature.customsettings.miuix
 
-import android.content.Intent
 import android.content.SharedPreferences
-import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.edit
-import androidx.core.net.toUri
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.R
+import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
+import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.reorderable.MiuixBlurReorderablePanel
 import com.example.islandlyrics.ui.miuix.reorderable.MiuixReorderableListItem
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsDisplayConfig
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsNeighborAlignment
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRenderer
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRecovery
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsSettingsPreview
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsStyle
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextWeight
+import com.example.islandlyrics.ui.overlay.floating.rememberFloatingLyricsPermissionAction
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import kotlinx.coroutines.CoroutineScope
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import com.example.islandlyrics.ui.miuix.preference.BlurOverlayDropdownPreference as SuperDropdown
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference as SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.roundToInt
 
 @Composable
 @Suppress("UNUSED_PARAMETER")
-fun MiuixFloatingLyricsSettingsSubScreen(prefs: SharedPreferences, scope: CoroutineScope) {
+fun MiuixFloatingLyricsSettingsSubScreen(
+    prefs: SharedPreferences,
+    scope: CoroutineScope,
+    settingModifier: @Composable (String) -> Modifier = { Modifier },
+    twoPanePreview: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(),
+    scrollBehavior: ScrollBehavior? = null,
+    footerContent: (@Composable () -> Unit)? = null,
+) {
     val context = LocalContext.current
 
     var featureEnabled by remember { mutableStateOf(LabFeatureManager.isFloatingLyricsEnabled(context)) }
-    var showLyrics by remember { mutableStateOf(prefs.getBoolean(FloatingLyricsRenderer.PREF_KEY, false)) }
+    var recovery by remember { mutableStateOf(FloatingLyricsVisibility.readRecovery(prefs)) }
+    var keepOnPause by remember { mutableStateOf(prefs.getBoolean(FloatingLyricsVisibility.KEEP_ON_PAUSE, false)) }
+    val floatingSession by FloatingLyricsVisibility.session.collectAsState()
+    val showLyrics = rememberFloatingLyricsPermissionAction {
+        if (LabFeatureManager.isFloatingLyricsEnabled(prefs)) FloatingLyricsVisibility.showNow(context)
+    }
+    val enableLyrics = rememberFloatingLyricsPermissionAction {
+        LabFeatureManager.setFloatingLyricsEnabled(context, true)
+    }
     var showAlbumArt by remember { mutableStateOf(prefs.getBoolean(FloatingLyricsRenderer.PREF_SHOW_ALBUM_ART, true)) }
     var followAlbumColor by remember { mutableStateOf(prefs.getBoolean(FloatingLyricsRenderer.PREF_FOLLOW_ALBUM_COLOR, true)) }
     var textStroke by remember { mutableStateOf(prefs.getBoolean(FloatingLyricsRenderer.PREF_TEXT_STROKE, true)) }
@@ -94,59 +118,133 @@ fun MiuixFloatingLyricsSettingsSubScreen(prefs: SharedPreferences, scope: Corout
     }
     val showSecondaryTextModeDialog = remember { mutableStateOf(false) }
     var wordHighlight by remember { mutableStateOf(prefs.getBoolean(FloatingLyricsRenderer.PREF_WORD_HIGHLIGHT, true)) }
+    var wordAnimationHighFps by remember(prefs) {
+        mutableStateOf(LabFeatureManager.isFloatingWordHighFpsEnabled(context))
+    }
     
     var textSizeSp by remember { mutableFloatStateOf(prefs.getFloat(FloatingLyricsRenderer.PREF_TEXT_SIZE, 15f)) }
+    var textWeight by remember(prefs) { mutableStateOf(FloatingLyricsTextWeight.read(prefs)) }
+    var showFontSettings by remember { mutableStateOf(false) }
     var customTextColor by remember { 
         mutableStateOf(Color(prefs.getInt(FloatingLyricsRenderer.PREF_TEXT_COLOR, android.graphics.Color.WHITE)))
     }
     var floatingTextColorEditing by remember { mutableStateOf(false) }
     var floatingTextColorSnapshot by remember { mutableStateOf(customTextColor) }
 
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { updated, key ->
+            when (key) {
+                LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED -> featureEnabled = LabFeatureManager.isFloatingLyricsEnabled(updated)
+                LabFeatureManager.KEY_FLOATING_WORD_HIGH_FPS_ENABLED ->
+                    wordAnimationHighFps = LabFeatureManager.isFloatingWordHighFpsEnabled(updated)
+                FloatingLyricsVisibility.RECOVERY, FloatingLyricsVisibility.RESUME_NEXT_TRACK ->
+                    recovery = FloatingLyricsVisibility.readRecovery(updated)
+                FloatingLyricsVisibility.KEEP_ON_PAUSE -> keepOnPause = updated.getBoolean(key, false)
+                FloatingLyricsRenderer.PREF_SHOW_ALBUM_ART -> showAlbumArt = updated.getBoolean(key, true)
+                FloatingLyricsRenderer.PREF_TEXT_SIZE -> textSizeSp = updated.getFloat(key, 15f)
+                FloatingLyricsRenderer.PREF_TEXT_WEIGHT -> textWeight = FloatingLyricsTextWeight.read(updated)
+                FloatingLyricsRenderer.PREF_SHOW_NEIGHBOR_LINE,
+                FloatingLyricsRenderer.PREF_SECONDARY_TEXT_MODES,
+                FloatingLyricsRenderer.PREF_NEIGHBOR_ALIGNMENT,
+                FloatingLyricsRenderer.PREF_DISPLAY_MODE -> {
+                    val display = FloatingLyricsDisplayConfig.from(updated)
+                    showSecondLine = display.showSecondLine
+                    secondaryTextModes = display.secondaryTextModes.map { it.preferenceValue }
+                    neighborAlignment = display.neighborAlignment
+                    if (!display.showSecondLine) showSecondaryTextModeDialog.value = false
+                }
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    val previewContent: @Composable (Modifier) -> Unit = { previewModifier ->
+        Box(modifier = previewModifier, contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.fillMaxWidth().widthIn(max = 380.dp)) {
+                FloatingLyricsSettingsPreview(
+                    style = FloatingLyricsStyle(
+                        textSizeSp = textSizeSp,
+                        textWeight = textWeight,
+                        baseTextColor = customTextColor.toArgb(),
+                        followAlbumColor = followAlbumColor,
+                        showAlbumArt = showAlbumArt,
+                        enableTextStroke = textStroke,
+                        enableTextBackground = textBackground
+                    ),
+                    display = FloatingLyricsDisplayConfig(
+                        secondaryTextModes = secondaryTextModes.mapNotNull(SecondaryTextMode::from),
+                        showSecondLine = showSecondLine,
+                        neighborAlignment = neighborAlignment,
+                        wordHighlight = wordHighlight
+                    ),
+                    wordAnimationHighFps = wordAnimationHighFps,
+                    useMiuix = true
+                )
+            }
+        }
+    }
+
+    val settingsCardContent: @Composable () -> Unit = {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (twoPanePreview) Modifier else Modifier.padding(horizontal = 12.dp))
+        ) {
         SuperSwitch(
             title = stringResource(R.string.settings_floating_lyrics_enabled),
             summary = stringResource(R.string.settings_floating_lyrics_enabled_desc),
             checked = featureEnabled,
+            modifier = settingModifier("key_floating_lyrics_enabled"),
             onCheckedChange = { enabled ->
-                featureEnabled = enabled
-                LabFeatureManager.setFloatingLyricsEnabled(context, enabled)
-                if (!enabled) {
-                    showLyrics = false
-                }
+                if (enabled) enableLyrics() else LabFeatureManager.setFloatingLyricsEnabled(context, false)
             }
         )
         SuperSwitch(
             title = stringResource(R.string.settings_floating_lyrics_show),
             summary = stringResource(R.string.settings_floating_lyrics_show_desc),
-            checked = showLyrics,
-            onCheckedChange = {
-                showLyrics = it
-                if (it && !Settings.canDrawOverlays(context)) {
-                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
-                        data = "package:${context.packageName}".toUri()
-                    })
-                    showLyrics = false
-                } else {
-                    prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_KEY, it) }
-                }
+            checked = featureEnabled && !floatingSession.isHidden,
+            enabled = featureEnabled,
+            modifier = settingModifier("key_floating_lyrics_show"),
+            onCheckedChange = { visible ->
+                if (visible) showLyrics() else FloatingLyricsVisibility.hide(prefs)
             }
         )
 
-        if (showLyrics) {
-            SuperSwitch(
-                title = stringResource(R.string.settings_floating_show_album_art),
-                summary = stringResource(R.string.settings_floating_show_album_art_desc),
-                checked = showAlbumArt,
-                onCheckedChange = {
-                    showAlbumArt = it
-                    prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_SHOW_ALBUM_ART, it) }
-                }
-            )
+        SuperDropdown(
+            items = FloatingLyricsRecovery.entries.map { stringResource(it.label) },
+            selectedIndex = recovery.ordinal,
+            title = stringResource(R.string.settings_floating_recovery),
+            modifier = settingModifier("key_floating_recovery"),
+            onSelectedIndexChange = { index ->
+                prefs.edit { putString(FloatingLyricsVisibility.RECOVERY, FloatingLyricsRecovery.entries[index].value) }
+            }
+        )
+        SuperSwitch(
+            title = stringResource(R.string.settings_floating_keep_on_pause),
+            summary = stringResource(R.string.settings_floating_keep_on_pause_desc),
+            checked = keepOnPause,
+            modifier = settingModifier("key_floating_keep_on_pause"),
+            onCheckedChange = { value ->
+                prefs.edit { putBoolean(FloatingLyricsVisibility.KEEP_ON_PAUSE, value) }
+            }
+        )
+        SuperSwitch(
+            title = stringResource(R.string.settings_floating_show_album_art),
+            summary = stringResource(R.string.settings_floating_show_album_art_desc),
+            checked = showAlbumArt,
+            modifier = settingModifier("key_floating_show_album_art"),
+            onCheckedChange = {
+                showAlbumArt = it
+                prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_SHOW_ALBUM_ART, it) }
+            }
+        )
         
         SuperSwitch(
             title = stringResource(R.string.settings_floating_text_stroke),
             summary = stringResource(R.string.settings_floating_text_stroke_desc),
             checked = textStroke,
+            modifier = settingModifier("key_floating_text_stroke"),
             onCheckedChange = {
                 textStroke = it
                 prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_TEXT_STROKE, it) }
@@ -157,6 +255,7 @@ fun MiuixFloatingLyricsSettingsSubScreen(prefs: SharedPreferences, scope: Corout
             title = stringResource(R.string.settings_floating_text_background),
             summary = stringResource(R.string.settings_floating_text_background_desc),
             checked = textBackground,
+            modifier = settingModifier("key_floating_text_background"),
             onCheckedChange = {
                 textBackground = it
                 prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_TEXT_BACKGROUND, it) }
@@ -167,32 +266,51 @@ fun MiuixFloatingLyricsSettingsSubScreen(prefs: SharedPreferences, scope: Corout
             title = stringResource(R.string.settings_floating_show_second_line),
             summary = stringResource(R.string.settings_floating_show_second_line_desc),
             checked = showSecondLine,
+            modifier = settingModifier("key_floating_show_second_line"),
             onCheckedChange = {
                 showSecondLine = it
                 prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_SHOW_NEIGHBOR_LINE, it) }
             }
         )
 
-        FloatingSecondaryTextSelector(
-            secondaryTextModes = secondaryTextModes,
-            onClick = { showSecondaryTextModeDialog.value = true }
-        )
-
-        FloatingNeighborAlignmentSelector(
-            selectedAlignment = neighborAlignment,
-            onAlignmentSelected = {
-                neighborAlignment = it
-                prefs.edit { putString(FloatingLyricsRenderer.PREF_NEIGHBOR_ALIGNMENT, it.value) }
+        if (showSecondLine) {
+            Column(Modifier.padding(start = 12.dp)) {
+                FloatingSecondaryTextSelector(
+                    secondaryTextModes = secondaryTextModes,
+                    onClick = { showSecondaryTextModeDialog.value = true }
+                )
+                FloatingNeighborAlignmentSelector(
+                    selectedAlignment = neighborAlignment,
+                    onAlignmentSelected = {
+                        neighborAlignment = it
+                        prefs.edit { putString(FloatingLyricsRenderer.PREF_NEIGHBOR_ALIGNMENT, it.value) }
+                    }
+                )
             }
-        )
+        }
 
         SuperSwitch(
             title = stringResource(R.string.settings_floating_word_highlight),
             summary = stringResource(R.string.settings_floating_word_highlight_desc),
             checked = wordHighlight,
+            modifier = settingModifier("key_floating_word_highlight"),
             onCheckedChange = {
                 wordHighlight = it
                 prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_WORD_HIGHLIGHT, it) }
+            }
+        )
+
+        SuperDropdown(
+            items = listOf(
+                stringResource(R.string.settings_floating_word_animation_fps_value, 30),
+                stringResource(R.string.settings_floating_word_animation_fps_value, 60)
+            ),
+            selectedIndex = if (wordAnimationHighFps) 1 else 0,
+            title = stringResource(R.string.settings_floating_word_animation_fps),
+            summary = stringResource(R.string.settings_floating_word_animation_fps_desc),
+            modifier = settingModifier("key_floating_word_animation_fps"),
+            onSelectedIndexChange = { index ->
+                LabFeatureManager.setFloatingWordHighFpsEnabled(context, index == 1)
             }
         )
 
@@ -200,6 +318,7 @@ fun MiuixFloatingLyricsSettingsSubScreen(prefs: SharedPreferences, scope: Corout
             title = stringResource(R.string.settings_floating_follow_album_color),
             summary = stringResource(R.string.settings_floating_follow_album_color_desc),
             checked = followAlbumColor,
+            modifier = settingModifier("key_floating_follow_album_color"),
             onCheckedChange = {
                 if (it && floatingTextColorEditing) {
                     customTextColor = floatingTextColorSnapshot
@@ -240,24 +359,11 @@ fun MiuixFloatingLyricsSettingsSubScreen(prefs: SharedPreferences, scope: Corout
             )
         }
 
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(
-                text = "${stringResource(R.string.settings_floating_text_size)}: ${textSizeSp.toInt()}sp",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Slider(
-                value = (textSizeSp - 10f) / (32f - 10f),
-                onValueChange = { value -> 
-                    val newSize = 10f + value * (32f - 10f)
-                    val steppedSize = (newSize / 2f).roundToInt() * 2f
-                    textSizeSp = steppedSize
-                    prefs.edit { putFloat(FloatingLyricsRenderer.PREF_TEXT_SIZE, steppedSize) }
-                }
-            )
-        }
+        SuperArrow(
+            title = stringResource(R.string.settings_floating_font_settings),
+            modifier = settingModifier("key_floating_font_settings"),
+            onClick = { showFontSettings = true }
+        )
 
         TextButton(
             text = stringResource(R.string.settings_floating_position_reset),
@@ -275,7 +381,80 @@ fun MiuixFloatingLyricsSettingsSubScreen(prefs: SharedPreferences, scope: Corout
         }
     }
 
-    if (showSecondaryTextModeDialog.value) {
+    if (twoPanePreview) {
+        val layoutDirection = LocalLayoutDirection.current
+        AdaptiveTwoPane(
+            startWeight = 0.40f,
+            spacing = 16.dp,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = contentPadding.calculateStartPadding(layoutDirection) + 12.dp,
+                    end = contentPadding.calculateEndPadding(layoutDirection) + 12.dp
+                ),
+            startPane = {
+                previewContent(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            top = contentPadding.calculateTopPadding(),
+                            bottom = contentPadding.calculateBottomPadding()
+                        )
+                )
+            },
+            endPane = {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .let { if (scrollBehavior != null) it.miuixPageScroll(scrollBehavior) else it },
+                    contentPadding = PaddingValues(
+                        top = contentPadding.calculateTopPadding(),
+                        bottom = contentPadding.calculateBottomPadding()
+                    )
+                ) {
+                    item { settingsCardContent() }
+                    if (footerContent != null) {
+                        item { footerContent() }
+                    }
+                }
+            }
+        )
+    } else {
+        previewContent(Modifier.fillMaxWidth())
+        settingsCardContent()
+        footerContent?.invoke()
+    }
+
+    MiuixBlurBottomSheet(
+        show = showFontSettings,
+        title = stringResource(R.string.settings_floating_font_settings),
+        onDismissRequest = { showFontSettings = false }
+    ) {
+        SliderPreference(
+            title = stringResource(R.string.settings_floating_text_size),
+            value = textSizeSp,
+            valueText = stringResource(R.string.floating_settings_text_size_value, textSizeSp.toInt()),
+            onValueChange = { size ->
+                textSizeSp = size
+                prefs.edit { putFloat(FloatingLyricsRenderer.PREF_TEXT_SIZE, size) }
+            },
+            valueRange = 10f..32f,
+            steps = 10,
+            hapticEffect = SliderDefaults.SliderHapticEffect.Step
+        )
+        SuperDropdown(
+            title = stringResource(R.string.settings_floating_text_weight),
+            items = FloatingLyricsTextWeight.entries.map { stringResource(it.label) },
+            selectedIndex = textWeight.ordinal,
+            renderInRootScaffold = false,
+            onSelectedIndexChange = { index ->
+                prefs.edit { putInt(FloatingLyricsRenderer.PREF_TEXT_WEIGHT, FloatingLyricsTextWeight.entries[index].weight) }
+            }
+        )
+    }
+
+    if (showSecondLine && showSecondaryTextModeDialog.value) {
         MiuixFloatingSecondaryTextModeBottomSheet(
             selectedModes = secondaryTextModes,
             onDismiss = { showSecondaryTextModeDialog.value = false },
@@ -408,7 +587,7 @@ private fun List<String>.labelForFloatingSecondaryText(): String {
     }
     return labels.ifEmpty {
         listOf(stringResource(SecondaryTextMode.NEXT_LYRIC.labelRes()))
-    }.joinToString(" / ")
+    }.joinToString(" → ")
 }
 
 @Composable

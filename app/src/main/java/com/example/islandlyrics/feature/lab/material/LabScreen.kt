@@ -36,6 +36,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
+import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -59,6 +61,7 @@ import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
+import androidx.compose.material3.LinearProgressIndicator
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandColorSource
 import com.example.islandlyrics.feature.customsettings.CustomSettingsActivity
 import com.example.islandlyrics.feature.settings.material.SettingsCard
@@ -73,10 +76,11 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LabScreen(
+internal fun LabScreen(
     onBack: () -> Unit,
     targetItemKey: String? = null,
-    onOpenCapsuleNotification: (() -> Unit)? = null
+    onOpenCapsuleNotification: (() -> Unit)? = null,
+    showBackButton: Boolean = true,
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -97,13 +101,27 @@ fun LabScreen(
     }
     androidx.compose.runtime.LaunchedEffect(targetItemKey) {
         if (targetItemKey != null) {
-            delay(120)
+            val cardIndex = when (targetItemKey) {
+                "key_full_offline_mode" -> 2
+                "key_lyric_visual_center", "key_material_page_blur" -> 4
+                else -> null
+            }
+            if (cardIndex != null) {
+                listState.animateScrollToItem(cardIndex)
+            }
+            delay(150)
             targetBringIntoViewRequester.bringIntoView()
         }
     }
     var offlineModeEnabled by remember { mutableStateOf(OfflineModeManager.isEnabled(context)) }
     var superIslandAdvancedStyleEnabled by remember {
         mutableStateOf(LabFeatureManager.isSuperIslandAdvancedStyleEnabled(context))
+    }
+    var superIslandTemplate18Enabled by remember {
+        mutableStateOf(LabFeatureManager.isSuperIslandTemplate18Enabled(context))
+    }
+    var superIslandRightIslandProgressEnabled by remember {
+        mutableStateOf(LabFeatureManager.isSuperIslandRightIslandProgressLabEnabled(context))
     }
     var superIslandTextLimitsEnabled by remember {
         mutableStateOf(LabFeatureManager.isSuperIslandTextLimitsEnabled(context))
@@ -120,11 +138,8 @@ fun LabScreen(
     var liveUpdateTextLimitsEnabled by remember {
         mutableStateOf(LabFeatureManager.isLiveUpdateTextLimitsEnabled(context))
     }
-    var floatingLyricsLabEnabled by remember {
-        mutableStateOf(LabFeatureManager.isFloatingLyricsEnabled(context))
-    }
-    var floatingWordHighFpsEnabled by remember {
-        mutableStateOf(LabFeatureManager.isFloatingWordHighFpsEnabled(context))
+    var lyricVisualCenterEnabled by remember {
+        mutableStateOf(LabFeatureManager.isLyricVisualCenterEnabled(context))
     }
     var materialBlurEnabled by remember {
         mutableStateOf(LabFeatureManager.isMaterialBlurEnabled(context))
@@ -141,24 +156,37 @@ fun LabScreen(
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.title_lab)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.online_lyric_debug_back))
+                    if (showBackButton) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.online_lyric_debug_back))
+                        }
                     }
                 },
             )
         },
         containerColor = materialPageContainerColor()
     ) { padding ->
-        androidx.compose.foundation.lazy.LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = padding.calculateStartPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                top = padding.calculateTopPadding(),
-                end = padding.calculateEndPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                bottom = padding.calculateBottomPadding() + 24.dp,
-            )
-        ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val layoutInfo = LocalAppWindowLayout.current
+            val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+            val singlePaneHorizontalExtra = if (
+                layoutInfo.maxReadableWidth != androidx.compose.ui.unit.Dp.Unspecified &&
+                maxWidth > layoutInfo.maxReadableWidth
+            ) {
+                (maxWidth - layoutInfo.maxReadableWidth) / 2
+            } else {
+                0.dp
+            }
+            androidx.compose.foundation.lazy.LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = padding.adaptiveContentPadding(
+                    layoutDirection = layoutDirection,
+                    extraStart = singlePaneHorizontalExtra,
+                    extraEnd = singlePaneHorizontalExtra,
+                    extraBottom = 24.dp,
+                )
+            ) {
             item {
                 Text(
                     text = stringResource(R.string.diag_lab_page_desc),
@@ -175,6 +203,7 @@ fun LabScreen(
                         title = stringResource(R.string.settings_full_offline_mode),
                         subtitle = stringResource(R.string.settings_full_offline_mode_desc),
                         checked = offlineModeEnabled,
+                        modifier = targetModifier("key_full_offline_mode"),
                         onCheckedChange = { enabled ->
                             if (enabled) {
                                 showOfflineModeDialog = true
@@ -201,6 +230,28 @@ fun LabScreen(
                                     LabFeatureManager.setSuperIslandAdvancedStyleEnabled(context, false)
                                     superIslandAdvancedStyleEnabled = false
                                 }
+                            }
+                        )
+                        SettingsCardDivider()
+                        if (RomUtils.isHyperOsVersionAtLeast(3, 0, 0)) {
+                            SettingsSwitchItem(
+                                title = stringResource(R.string.diag_lab_super_island_template18_title),
+                                subtitle = stringResource(R.string.diag_lab_super_island_template18_desc),
+                                checked = superIslandTemplate18Enabled,
+                                onCheckedChange = {
+                                    superIslandTemplate18Enabled = it
+                                    LabFeatureManager.setSuperIslandTemplate18Enabled(context, it)
+                                }
+                            )
+                            SettingsCardDivider()
+                        }
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.diag_lab_super_island_right_progress_title),
+                            subtitle = stringResource(R.string.diag_lab_super_island_right_progress_desc),
+                            checked = superIslandRightIslandProgressEnabled,
+                            onCheckedChange = {
+                                superIslandRightIslandProgressEnabled = it
+                                LabFeatureManager.setSuperIslandRightIslandProgressLabEnabled(context, it)
                             }
                         )
                         SettingsCardDivider()
@@ -308,6 +359,17 @@ fun LabScreen(
                     )
                     SettingsCardDivider()
                     SettingsSwitchItem(
+                        title = stringResource(R.string.diag_lab_lyric_visual_center_title),
+                        subtitle = stringResource(R.string.diag_lab_lyric_visual_center_desc),
+                        checked = lyricVisualCenterEnabled,
+                        modifier = targetModifier("key_lyric_visual_center"),
+                        onCheckedChange = { enabled ->
+                            lyricVisualCenterEnabled = enabled
+                            LabFeatureManager.setLyricVisualCenterEnabled(context, enabled)
+                        }
+                    )
+                    SettingsCardDivider()
+                    SettingsSwitchItem(
                         title = stringResource(R.string.diag_lab_material_blur_title),
                         subtitle = stringResource(R.string.diag_lab_material_blur_desc),
                         checked = materialBlurEnabled,
@@ -317,28 +379,6 @@ fun LabScreen(
                             LabFeatureManager.setMaterialBlurEnabled(context, it)
                         }
                     )
-                    SettingsCardDivider()
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.diag_lab_floating_lyrics_title),
-                        subtitle = stringResource(R.string.diag_lab_floating_lyrics_desc),
-                        checked = floatingLyricsLabEnabled,
-                        onCheckedChange = {
-                            floatingLyricsLabEnabled = it
-                            LabFeatureManager.setFloatingLyricsEnabled(context, it)
-                        }
-                    )
-                    if (floatingLyricsLabEnabled) {
-                        SettingsCardDivider()
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.diag_lab_floating_word_high_fps_title),
-                            subtitle = stringResource(R.string.diag_lab_floating_word_high_fps_desc),
-                            checked = floatingWordHighFpsEnabled,
-                            onCheckedChange = {
-                                floatingWordHighFpsEnabled = it
-                                LabFeatureManager.setFloatingWordHighFpsEnabled(context, it)
-                            }
-                        )
-                    }
                 }
             }
 
@@ -356,6 +396,7 @@ fun LabScreen(
                     )
                 }
             }
+        }
         }
     }
 

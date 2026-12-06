@@ -25,10 +25,13 @@ package com.example.islandlyrics.feature.lab.miuix
 import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Text
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import java.util.Locale
 import kotlin.math.roundToInt
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.network.OfflineModeManager
@@ -46,37 +49,82 @@ import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandColorSource
 import com.example.islandlyrics.feature.customsettings.CustomSettingsActivity
+import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
+import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackHandler
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
+import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
+import com.example.islandlyrics.ui.miuix.search.miuixSettingHighlight
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
+import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference as SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
+import kotlinx.coroutines.delay
 
 @Composable
-fun MiuixLabScreen(
+internal fun MiuixLabScreen(
     onBack: () -> Unit,
     targetItemKey: String? = null,
-    onOpenCapsuleNotification: (() -> Unit)? = null
+    onOpenCapsuleNotification: (() -> Unit)? = null,
+    showBackButton: Boolean = true,
 ) {
     val context = LocalContext.current
+    val prefs = remember(context) { AppPreferences.of(context) }
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
+    var activeTargetKey by remember(targetItemKey) { mutableStateOf(targetItemKey) }
+    val targetBringIntoViewRequester = remember { BringIntoViewRequester() }
+    @Composable
+    fun targetModifier(key: String): Modifier {
+        val modifier = if (activeTargetKey == key) {
+            Modifier.bringIntoViewRequester(targetBringIntoViewRequester)
+        } else {
+            Modifier
+        }
+        return modifier.miuixSettingHighlight(
+            targetKey = activeTargetKey,
+            currentKey = key,
+            onHighlightComplete = { activeTargetKey = null }
+        )
+    }
+    LaunchedEffect(targetItemKey) {
+        if (targetItemKey != null) {
+            val cardIndex = when (targetItemKey) {
+                "key_full_offline_mode" -> 2
+                "key_lyric_visual_center" -> 5
+                else -> null
+            }
+            if (cardIndex != null) {
+                listState.animateScrollToItem(cardIndex)
+            }
+            delay(150)
+            targetBringIntoViewRequester.bringIntoView()
+        }
+    }
     var offlineModeEnabled by remember { mutableStateOf(OfflineModeManager.isEnabled(context)) }
     var superIslandAdvancedStyleEnabled by remember {
         mutableStateOf(LabFeatureManager.isSuperIslandAdvancedStyleEnabled(context))
+    }
+    var superIslandTemplate18Enabled by remember {
+        mutableStateOf(LabFeatureManager.isSuperIslandTemplate18Enabled(context))
+    }
+    var superIslandRightIslandProgressEnabled by remember {
+        mutableStateOf(LabFeatureManager.isSuperIslandRightIslandProgressLabEnabled(context))
     }
     var superIslandTextLimitsEnabled by remember {
         mutableStateOf(LabFeatureManager.isSuperIslandTextLimitsEnabled(context))
@@ -85,19 +133,16 @@ fun MiuixLabScreen(
         mutableStateOf(LabFeatureManager.isSuperIslandRelaxedTextLimitsEnabled(context))
     }
     var superIslandSmartMinContrast by remember {
-        mutableStateOf(SuperIslandColorSource.readSmartMinContrast(AppPreferences.of(context)))
+        mutableStateOf(SuperIslandColorSource.readSmartMinContrast(prefs))
     }
     var superIslandSmartWhiteRatio by remember {
-        mutableStateOf(SuperIslandColorSource.readSmartWhiteRatio(AppPreferences.of(context)))
+        mutableStateOf(SuperIslandColorSource.readSmartWhiteRatio(prefs))
     }
     var liveUpdateTextLimitsEnabled by remember {
         mutableStateOf(LabFeatureManager.isLiveUpdateTextLimitsEnabled(context))
     }
-    var floatingLyricsLabEnabled by remember {
-        mutableStateOf(LabFeatureManager.isFloatingLyricsEnabled(context))
-    }
-    var floatingWordHighFpsEnabled by remember {
-        mutableStateOf(LabFeatureManager.isFloatingWordHighFpsEnabled(context))
+    var lyricVisualCenterEnabled by remember {
+        mutableStateOf(LabFeatureManager.isLyricVisualCenterEnabled(context))
     }
     var experimentUpdatesEnabled by remember {
         mutableStateOf(LabFeatureManager.isExperimentUpdatesEnabled(context))
@@ -105,6 +150,7 @@ fun MiuixLabScreen(
     val showOfflineModeDialog = remember { mutableStateOf(false) }
     val showAdvancedStyleDialog = remember { mutableStateOf(false) }
     val showLiveUpdateTextLimitsDialog = remember { mutableStateOf(false) }
+    var showSmartColorSettings by remember { mutableStateOf(false) }
 
     MiuixBackHandler(
         enabled = showOfflineModeDialog.value || showAdvancedStyleDialog.value || showLiveUpdateTextLimitsDialog.value
@@ -121,24 +167,39 @@ fun MiuixLabScreen(
                 largeTitle = stringResource(R.string.title_lab),
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
-                        MiuixBackIcon(contentDescription = stringResource(R.string.online_lyric_debug_back))
+                    if (showBackButton) {
+                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
+                            MiuixBackIcon(contentDescription = stringResource(R.string.online_lyric_debug_back))
+                        }
                     }
                 }
             )
         },
         popupHost = { MiuixPopupHost() }
     ) { padding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .miuixPageScroll(scrollBehavior),
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding(),
-                bottom = padding.calculateBottomPadding() + 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            )
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val layoutInfo = LocalAppWindowLayout.current
+            val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+            val singlePaneHorizontalExtra = if (
+                layoutInfo.maxReadableWidth != androidx.compose.ui.unit.Dp.Unspecified &&
+                maxWidth > layoutInfo.maxReadableWidth
+            ) {
+                (maxWidth - layoutInfo.maxReadableWidth) / 2
+            } else {
+                0.dp
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .miuixPageScroll(scrollBehavior),
+                contentPadding = padding.adaptiveContentPadding(
+                    layoutDirection = layoutDirection,
+                    extraStart = singlePaneHorizontalExtra,
+                    extraEnd = singlePaneHorizontalExtra,
+                    extraBottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                )
+            ) {
             item {
                 Text(
                     text = stringResource(R.string.diag_lab_page_desc),
@@ -154,6 +215,7 @@ fun MiuixLabScreen(
                         title = stringResource(R.string.settings_full_offline_mode),
                         summary = stringResource(R.string.settings_full_offline_mode_desc),
                         checked = offlineModeEnabled,
+                        modifier = targetModifier("key_full_offline_mode"),
                         onCheckedChange = { enabled ->
                             if (enabled) {
                                 showOfflineModeDialog.value = true
@@ -166,6 +228,7 @@ fun MiuixLabScreen(
                 }
             }
 
+            item { Spacer(modifier = Modifier.height(8.dp)) }
             item { SmallTitle(text = stringResource(R.string.diag_lab_category_interface)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -181,6 +244,28 @@ fun MiuixLabScreen(
                                     LabFeatureManager.setSuperIslandAdvancedStyleEnabled(context, false)
                                     superIslandAdvancedStyleEnabled = false
                                 }
+                            }
+                        )
+
+                        if (RomUtils.isHyperOsVersionAtLeast(3, 0, 0)) {
+                            SuperSwitch(
+                                title = stringResource(R.string.diag_lab_super_island_template18_title),
+                                summary = stringResource(R.string.diag_lab_super_island_template18_desc),
+                                checked = superIslandTemplate18Enabled,
+                                onCheckedChange = {
+                                    superIslandTemplate18Enabled = it
+                                    LabFeatureManager.setSuperIslandTemplate18Enabled(context, it)
+                                }
+                            )
+                        }
+
+                        SuperSwitch(
+                            title = stringResource(R.string.diag_lab_super_island_right_progress_title),
+                            summary = stringResource(R.string.diag_lab_super_island_right_progress_desc),
+                            checked = superIslandRightIslandProgressEnabled,
+                            onCheckedChange = {
+                                superIslandRightIslandProgressEnabled = it
+                                LabFeatureManager.setSuperIslandRightIslandProgressLabEnabled(context, it)
                             }
                         )
 
@@ -204,74 +289,10 @@ fun MiuixLabScreen(
                             }
                         )
 
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            Text(
-                                text = stringResource(R.string.diag_lab_super_island_smart_contrast_title) +
-                                    ": " + String.format(java.util.Locale.US, "%.1f", superIslandSmartMinContrast),
-                                color = MiuixTheme.colorScheme.onSurface,
-                                fontSize = 15.sp
-                            )
-                            Text(
-                                text = stringResource(R.string.diag_lab_super_island_smart_contrast_desc),
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                fontSize = 13.sp
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Slider(
-                                value = superIslandSmartMinContrast,
-                                onValueChange = { raw ->
-                                    val stepped = ((raw * 10f).roundToInt() / 10f)
-                                        .coerceIn(
-                                            SuperIslandColorSource.SMART_CONTRAST_MIN,
-                                            SuperIslandColorSource.SMART_CONTRAST_MAX
-                                        )
-                                    superIslandSmartMinContrast = stepped
-                                    SuperIslandColorSource.writeSmartMinContrast(
-                                        AppPreferences.of(context),
-                                        stepped
-                                    )
-                                },
-                                valueRange = SuperIslandColorSource.SMART_CONTRAST_MIN..SuperIslandColorSource.SMART_CONTRAST_MAX,
-                                steps = ((SuperIslandColorSource.SMART_CONTRAST_MAX - SuperIslandColorSource.SMART_CONTRAST_MIN) / 0.1f).toInt() - 1,
-                                hapticEffect = SliderDefaults.SliderHapticEffect.Step,
-                                showKeyPoints = true
-                            )
-                        }
-
-                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            Text(
-                                text = stringResource(R.string.diag_lab_super_island_smart_white_title) +
-                                    ": ${(superIslandSmartWhiteRatio * 100).roundToInt()}%",
-                                color = MiuixTheme.colorScheme.onSurface,
-                                fontSize = 15.sp
-                            )
-                            Text(
-                                text = stringResource(R.string.diag_lab_super_island_smart_white_desc),
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                fontSize = 13.sp
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Slider(
-                                value = superIslandSmartWhiteRatio,
-                                onValueChange = { raw ->
-                                    val stepped = ((raw * 20f).roundToInt() / 20f)
-                                        .coerceIn(
-                                            SuperIslandColorSource.SMART_WHITE_RATIO_MIN,
-                                            SuperIslandColorSource.SMART_WHITE_RATIO_MAX
-                                        )
-                                    superIslandSmartWhiteRatio = stepped
-                                    SuperIslandColorSource.writeSmartWhiteRatio(
-                                        AppPreferences.of(context),
-                                        stepped
-                                    )
-                                },
-                                valueRange = SuperIslandColorSource.SMART_WHITE_RATIO_MIN..SuperIslandColorSource.SMART_WHITE_RATIO_MAX,
-                                steps = ((SuperIslandColorSource.SMART_WHITE_RATIO_MAX - SuperIslandColorSource.SMART_WHITE_RATIO_MIN) / 0.05f).toInt() - 1,
-                                hapticEffect = SliderDefaults.SliderHapticEffect.Step,
-                                showKeyPoints = true
-                            )
-                        }
-
+                        SuperArrow(
+                            title = stringResource(R.string.diag_lab_super_island_smart_settings_title),
+                            onClick = { showSmartColorSettings = true }
+                        )
                     }
 
                     SuperSwitch(
@@ -289,25 +310,15 @@ fun MiuixLabScreen(
                     )
 
                     SuperSwitch(
-                        title = stringResource(R.string.diag_lab_floating_lyrics_title),
-                        summary = stringResource(R.string.diag_lab_floating_lyrics_desc),
-                        checked = floatingLyricsLabEnabled,
-                        onCheckedChange = {
-                            floatingLyricsLabEnabled = it
-                            LabFeatureManager.setFloatingLyricsEnabled(context, it)
+                        title = stringResource(R.string.diag_lab_lyric_visual_center_title),
+                        summary = stringResource(R.string.diag_lab_lyric_visual_center_desc),
+                        checked = lyricVisualCenterEnabled,
+                        modifier = targetModifier("key_lyric_visual_center"),
+                        onCheckedChange = { enabled ->
+                            lyricVisualCenterEnabled = enabled
+                            LabFeatureManager.setLyricVisualCenterEnabled(context, enabled)
                         }
                     )
-                    if (floatingLyricsLabEnabled) {
-                        SuperSwitch(
-                            title = stringResource(R.string.diag_lab_floating_word_high_fps_title),
-                            summary = stringResource(R.string.diag_lab_floating_word_high_fps_desc),
-                            checked = floatingWordHighFpsEnabled,
-                            onCheckedChange = {
-                                floatingWordHighFpsEnabled = it
-                                LabFeatureManager.setFloatingWordHighFpsEnabled(context, it)
-                            }
-                        )
-                    }
                 }
             }
 
@@ -326,6 +337,49 @@ fun MiuixLabScreen(
 
                 }
             }
+        }
+        }
+
+        MiuixBlurBottomSheet(
+            show = showSmartColorSettings,
+            title = stringResource(R.string.diag_lab_super_island_smart_settings_title),
+            onDismissRequest = { showSmartColorSettings = false }
+        ) {
+            val contrastRange =
+                SuperIslandColorSource.SMART_CONTRAST_MIN..SuperIslandColorSource.SMART_CONTRAST_MAX
+            val whiteRatioRange =
+                SuperIslandColorSource.SMART_WHITE_RATIO_MIN..SuperIslandColorSource.SMART_WHITE_RATIO_MAX
+
+            SliderPreference(
+                title = stringResource(R.string.diag_lab_super_island_smart_contrast_title),
+                summary = stringResource(R.string.diag_lab_super_island_smart_contrast_desc),
+                value = superIslandSmartMinContrast,
+                valueText = String.format(Locale.US, "%.1f", superIslandSmartMinContrast),
+                onValueChange = { value ->
+                    val stepped = (value * 10).roundToInt() / 10f
+                    superIslandSmartMinContrast = stepped
+                    SuperIslandColorSource.writeSmartMinContrast(prefs, stepped)
+                },
+                valueRange = contrastRange,
+                steps = ((contrastRange.endInclusive - contrastRange.start) * 10).roundToInt() - 1,
+                hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+                showKeyPoints = false
+            )
+            SliderPreference(
+                title = stringResource(R.string.diag_lab_super_island_smart_white_title),
+                summary = stringResource(R.string.diag_lab_super_island_smart_white_desc),
+                value = superIslandSmartWhiteRatio,
+                valueText = "${(superIslandSmartWhiteRatio * 100).roundToInt()}%",
+                onValueChange = { value ->
+                    val stepped = (value * 20).roundToInt() / 20f
+                    superIslandSmartWhiteRatio = stepped
+                    SuperIslandColorSource.writeSmartWhiteRatio(prefs, stepped)
+                },
+                valueRange = whiteRatioRange,
+                steps = ((whiteRatioRange.endInclusive - whiteRatioRange.start) * 20).roundToInt() - 1,
+                hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+                showKeyPoints = true
+            )
         }
 
         MiuixBlurDialog(
@@ -427,5 +481,3 @@ fun MiuixLabScreen(
         }
     }
 }
-
-

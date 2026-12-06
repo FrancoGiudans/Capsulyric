@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Translate
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -62,11 +63,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.DisposableEffect
+import com.example.islandlyrics.feature.onlinelyricdebug.sameCandidate
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +79,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -85,33 +93,49 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
+import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugViewModel
+import com.example.islandlyrics.feature.onlinelyricdebug.trackIdSongKey
 import com.example.islandlyrics.feature.settings.material.SettingsCard
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
+import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
+import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
+import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
+import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnlineLyricDebugScreen(
     onBack: () -> Unit,
-    viewModel: OnlineLyricDebugViewModel = viewModel()
+    viewModel: OnlineLyricDebugViewModel = viewModel(),
+    showBackButton: Boolean = true,
 ) {
     val context = LocalContext.current
     val offlineModeEnabled = OfflineModeManager.isEnabled(context)
     val mediaInfo by viewModel.liveMetadata.observeAsState()
+    val songKey = trackIdSongKey(mediaInfo)
     val albumArt by viewModel.liveAlbumArt.observeAsState()
     val liveProgress by viewModel.liveProgress.observeAsState()
     val liveLyric by viewModel.liveLyric.observeAsState()
     val parsedLyrics by viewModel.liveParsedLyrics.observeAsState()
     val isFetching by viewModel.isFetching.observeAsState(false)
+    val applying by viewModel.isApplyingSelection.observeAsState(false)
+    val availableMain by viewModel.availableMain.observeAsState()
+    val busy = isFetching || applying
+    val activity = LocalActivity.current
+    DisposableEffect(viewModel) {
+        onDispose { if (activity?.isChangingConfigurations != true) viewModel.leavePage() }
+    }
     val selectedResult by viewModel.selectedResult.observeAsState()
     val selectedMainResult by viewModel.selectedMainResult.observeAsState()
     val selectedTranslationResult by viewModel.selectedTranslationResult.observeAsState()
     val selectedRomanResult by viewModel.selectedRomanResult.observeAsState()
     val attempts by viewModel.attempts.observeAsState(emptyList())
     val dialogAttempt by viewModel.dialogAttempt.observeAsState()
+    val trackIdPreview by viewModel.trackIdPreview.observeAsState()
     val error by viewModel.error.observeAsState()
     val customMatchTitle by viewModel.customMatchTitle.observeAsState("")
     val customMatchArtist by viewModel.customMatchArtist.observeAsState("")
@@ -121,13 +145,10 @@ fun OnlineLyricDebugScreen(
     var dialogTitle by remember { mutableStateOf<String?>(null) }
     var dialogText by remember { mutableStateOf("") }
     var dialogResult by remember { mutableStateOf<OnlineLyricFetcher.LyricResult?>(null) }
-    var dialogRole by remember { mutableStateOf<OnlineLyricDebugViewModel.ResultRole?>(null) }
 
-    LaunchedEffect(mediaInfo?.packageName, mediaInfo?.title, mediaInfo?.artist, mediaInfo?.album) {
-        if (mediaInfo != null) {
-            viewModel.syncProviderOrderFromCurrentRule()
-            viewModel.syncCurrentSongQuery()
-        }
+    LaunchedEffect(songKey, mediaInfo?.mediaId, mediaInfo?.album, mediaInfo?.rawTitle, mediaInfo?.rawArtist) {
+        viewModel.syncTrackIdSong()
+        if (mediaInfo != null) viewModel.syncProviderOrderFromCurrentRule()
     }
 
     val currentFullLyrics = remember(parsedLyrics) {
@@ -139,21 +160,15 @@ fun OnlineLyricDebugScreen(
     val duration = liveProgress?.duration?.takeIf { it > 0 } ?: mediaInfo?.duration ?: 0L
     val currentFullLyricsTitle = stringResource(R.string.online_lyric_rematch_current_full_lyrics)
     val resultFullLyricsTitle = stringResource(R.string.online_lyric_rematch_result_full_lyrics)
-    val mainCandidates = viewModel.groupAttemptsByProvider(
-        attempts = attempts,
-        role = OnlineLyricDebugViewModel.ResultRole.MAIN,
-        selectedResult = selectedMainResult
-    )
-    val translationCandidates = viewModel.groupAttemptsByProvider(
-        attempts = attempts,
-        role = OnlineLyricDebugViewModel.ResultRole.TRANSLATION,
-        selectedResult = selectedTranslationResult
-    )
-    val romanizationCandidates = viewModel.groupAttemptsByProvider(
-        attempts = attempts,
-        role = OnlineLyricDebugViewModel.ResultRole.ROMANIZATION,
-        selectedResult = selectedRomanResult
-    )
+    val mainCandidates = remember(attempts, selectedMainResult) {
+        viewModel.groupAttemptsByProvider(attempts, OnlineLyricDebugViewModel.ResultRole.MAIN, selectedMainResult)
+    }
+    val translationCandidates = remember(attempts, selectedTranslationResult) {
+        viewModel.groupAttemptsByProvider(attempts, OnlineLyricDebugViewModel.ResultRole.TRANSLATION, selectedTranslationResult)
+    }
+    val romanizationCandidates = remember(attempts, selectedRomanResult) {
+        viewModel.groupAttemptsByProvider(attempts, OnlineLyricDebugViewModel.ResultRole.ROMANIZATION, selectedRomanResult)
+    }
     val hasOtherResults = mainCandidates.isNotEmpty() ||
         translationCandidates.isNotEmpty() || selectedTranslationResult != null ||
         romanizationCandidates.isNotEmpty() || selectedRomanResult != null
@@ -163,26 +178,34 @@ fun OnlineLyricDebugScreen(
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.online_lyric_rematch_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.online_lyric_debug_back)
-                        )
+                    if (showBackButton) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.online_lyric_debug_back)
+                            )
+                        }
                     }
                 },
             )
         },
         containerColor = materialPageContainerColor()
     ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = padding.calculateStartPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                top = padding.calculateTopPadding(),
-                end = padding.calculateEndPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-                bottom = padding.calculateBottomPadding() + 24.dp,
-            )
-        ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val layoutInfo = LocalAppWindowLayout.current
+            val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+            val useTwoPane = layoutInfo.useTwoPanePreview && maxWidth >= 600.dp
+            val singlePaneHorizontalExtra = if (
+                !useTwoPane &&
+                layoutInfo.maxReadableWidth != androidx.compose.ui.unit.Dp.Unspecified &&
+                maxWidth > layoutInfo.maxReadableWidth
+            ) {
+                (maxWidth - layoutInfo.maxReadableWidth) / 2
+            } else {
+                0.dp
+            }
+            val dividerColor = androidx.compose.material3.MaterialTheme.colorScheme.outlineVariant
+            val leftItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
             item {
                 SettingsSectionHeader(
                     text = stringResource(R.string.online_lyric_rematch_current_playback),
@@ -198,7 +221,6 @@ fun OnlineLyricDebugScreen(
                                 dialogTitle = currentFullLyricsTitle
                                 dialogText = currentFullLyrics.ifBlank { liveLyric?.lyric.orEmpty() }
                                 dialogResult = null
-                                dialogRole = null
                             }
                             .padding(16.dp)
                     ) {
@@ -213,7 +235,7 @@ fun OnlineLyricDebugScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
                             onClick = { viewModel.rematchWithCurrentPlayback() },
-                            enabled = !isFetching && !offlineModeEnabled,
+                            enabled = !busy && !offlineModeEnabled,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -233,7 +255,7 @@ fun OnlineLyricDebugScreen(
                                         viewModel.markCurrentSongInstrumental()
                                     }
                                 },
-                                enabled = !isFetching,
+                                enabled = !busy,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
@@ -254,7 +276,7 @@ fun OnlineLyricDebugScreen(
                                         viewModel.markCurrentAlbumInstrumental()
                                     }
                                 },
-                                enabled = !isFetching && !mediaInfo?.album.isNullOrBlank(),
+                                enabled = !busy && !mediaInfo?.album.isNullOrBlank(),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
@@ -294,7 +316,7 @@ fun OnlineLyricDebugScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
                             onClick = { viewModel.rematchLyrics() },
-                            enabled = !isFetching && !offlineModeEnabled,
+                            enabled = !busy && !offlineModeEnabled,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (isFetching) {
@@ -308,7 +330,7 @@ fun OnlineLyricDebugScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = { viewModel.rematchSidecarLyrics() },
-                            enabled = !isFetching && !offlineModeEnabled,
+                            enabled = !busy && !offlineModeEnabled,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -327,6 +349,12 @@ fun OnlineLyricDebugScreen(
                 }
             }
 
+            item {
+                TrackIdInputCard(viewModel, busy, offlineModeEnabled, isInstrumental || isAlbumInstrumental)
+            }
+            }
+            val rightItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+
             if (selectedResult != null && rematchedLyrics.isNotBlank()) {
                 item { SettingsSectionHeader(text = stringResource(R.string.online_lyric_rematch_result_title)) }
                 item {
@@ -338,7 +366,6 @@ fun OnlineLyricDebugScreen(
                                     dialogTitle = resultFullLyricsTitle
                                     dialogText = rematchedLyrics
                                     dialogResult = selectedResult
-                                    dialogRole = null
                                 }
                                 .padding(16.dp)
                         ) {
@@ -371,8 +398,7 @@ fun OnlineLyricDebugScreen(
                                 selectedResult = selectedMainResult,
                                 preview = { viewModel.resultLyricsText(it) },
                                 onOpen = {
-                                    dialogRole = OnlineLyricDebugViewModel.ResultRole.MAIN
-                                    viewModel.openAttempt(it)
+                                    viewModel.openAttempt(OnlineLyricDebugViewModel.ResultRole.MAIN, it)
                                 }
                             )
                             CandidateSection(
@@ -381,12 +407,12 @@ fun OnlineLyricDebugScreen(
                                 selectedResult = selectedTranslationResult,
                                 preview = { viewModel.resultTranslationText(it) },
                                 clearTitle = stringResource(R.string.online_lyric_debug_no_translation_match),
+                                clearEnabled = !applying && availableMain != null,
                                 onClear = {
                                     viewModel.clearSidecarForRole(OnlineLyricDebugViewModel.ResultRole.TRANSLATION)
                                 },
                                 onOpen = {
-                                    dialogRole = OnlineLyricDebugViewModel.ResultRole.TRANSLATION
-                                    viewModel.openAttempt(it)
+                                    viewModel.openAttempt(OnlineLyricDebugViewModel.ResultRole.TRANSLATION, it)
                                 }
                             )
                             CandidateSection(
@@ -395,16 +421,59 @@ fun OnlineLyricDebugScreen(
                                 selectedResult = selectedRomanResult,
                                 preview = { viewModel.resultRomanText(it) },
                                 clearTitle = stringResource(R.string.online_lyric_debug_no_romanization_match),
+                                clearEnabled = !applying && availableMain != null,
                                 onClear = {
                                     viewModel.clearSidecarForRole(OnlineLyricDebugViewModel.ResultRole.ROMANIZATION)
                                 },
                                 onOpen = {
-                                    dialogRole = OnlineLyricDebugViewModel.ResultRole.ROMANIZATION
-                                    viewModel.openAttempt(it)
+                                    viewModel.openAttempt(OnlineLyricDebugViewModel.ResultRole.ROMANIZATION, it)
                                 }
                             )
                         }
                     }
+                }
+            }
+            }
+            if (useTwoPane) {
+                AdaptiveTwoPane(
+                    startWeight = 0.42f,
+                    dividerColor = dividerColor,
+                    modifier = Modifier.fillMaxSize(),
+                    startPane = {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = padding.adaptiveContentPadding(
+                                layoutDirection = layoutDirection,
+                                extraBottom = 24.dp,
+                                extraEnd = 4.dp,
+                            ),
+                            content = leftItems,
+                        )
+                    },
+                    endPane = {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = padding.adaptiveContentPadding(
+                                layoutDirection = layoutDirection,
+                                extraStart = 4.dp,
+                                extraBottom = 24.dp,
+                            ),
+                            content = rightItems,
+                        )
+                    },
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = padding.adaptiveContentPadding(
+                        layoutDirection = layoutDirection,
+                        extraStart = singlePaneHorizontalExtra,
+                        extraEnd = singlePaneHorizontalExtra,
+                        extraBottom = 24.dp,
+                    ),
+                ) {
+                    leftItems()
+                    rightItems()
                 }
             }
         }
@@ -419,13 +488,28 @@ fun OnlineLyricDebugScreen(
             onDismiss = {
                 dialogTitle = null
                 dialogResult = null
-                dialogRole = null
             }
         )
     }
 
-    dialogAttempt?.let { attempt ->
-        val role = dialogRole ?: OnlineLyricDebugViewModel.ResultRole.MAIN
+    trackIdPreview?.takeIf { trackIdSongKey(it.mediaInfo) == songKey }?.let { preview ->
+        AttemptResultDialog(
+            attempt = preview.attempt,
+            text = viewModel.resultLyricsText(preview.attempt.result),
+            translationText = viewModel.resultTranslationText(preview.attempt.result),
+            romanText = viewModel.resultRomanText(preview.attempt.result),
+            canSelect = viewModel.canUseAttemptForRole(preview.attempt, OnlineLyricDebugViewModel.ResultRole.MAIN),
+            selectLabel = stringResource(R.string.online_lyric_debug_use_as_main),
+            applying = applying,
+            onSelect = viewModel::applyTrackIdPreview,
+            onDismiss = viewModel::closeTrackIdPreview,
+            details = viewModel.trackIdPreviewDetails(preview)
+        )
+    }
+
+    dialogAttempt?.let { preview ->
+        val attempt = preview.attempt
+        val role = preview.role
         AttemptResultDialog(
             attempt = attempt,
             text = viewModel.resultLyricsText(attempt.result),
@@ -437,20 +521,88 @@ fun OnlineLyricDebugScreen(
                 OnlineLyricDebugViewModel.ResultRole.TRANSLATION -> stringResource(R.string.online_lyric_debug_use_as_translation)
                 OnlineLyricDebugViewModel.ResultRole.ROMANIZATION -> stringResource(R.string.online_lyric_debug_use_as_romanization)
             },
-            isFetching = isFetching,
-            onSelect = {
-                viewModel.selectAttemptForRole(
-                    role,
-                    attempt
-                )
-            },
-            onDismiss = {
-                dialogRole = null
-                viewModel.closeDialog()
-            }
+            applying = applying,
+            needsMain = role != OnlineLyricDebugViewModel.ResultRole.MAIN && availableMain == null,
+            onSelect = { viewModel.confirmPreview(preview) },
+            onDismiss = viewModel::closeDialog
         )
     }
 
+}
+
+@Composable
+private fun TrackIdInputCard(
+    viewModel: OnlineLyricDebugViewModel,
+    isFetching: Boolean,
+    offlineModeEnabled: Boolean,
+    isInstrumental: Boolean
+) {
+    val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val mediaInfo by viewModel.liveMetadata.observeAsState()
+    val songKey = trackIdSongKey(mediaInfo)
+    val error by viewModel.trackIdError.observeAsState()
+    val providers = remember { OnlineLyricProvider.defaultOrder().filter { it.supportsTrackId } }
+    var provider by rememberSaveable(songKey) {
+        mutableStateOf(OnlineLyricProvider.defaultOrderForPackage(mediaInfo?.packageName).first())
+    }
+    var input by rememberSaveable(songKey) { mutableStateOf("") }
+    var menuExpanded by remember { mutableStateOf(false) }
+    SettingsCard {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.online_lyric_track_id_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Box {
+                OutlinedButton(onClick = { menuExpanded = true }, enabled = !isFetching) {
+                    Text(stringResource(R.string.online_lyric_track_id_platform) + ": " + provider.displayName(context))
+                }
+                MaterialBlurDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    providers.forEach { item ->
+                        DropdownMenuItem(
+                            text = { Text(item.displayName(context)) },
+                            onClick = {
+                                if (provider != item) input = ""
+                                provider = item
+                                menuExpanded = false
+                                viewModel.clearTrackIdError()
+                            }
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it; viewModel.clearTrackIdError() },
+                label = { Text(stringResource(provider.trackIdLabelResId)) },
+                singleLine = true,
+                enabled = !isFetching,
+                keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = false,
+                    keyboardType = if (provider == OnlineLyricProvider.QQMusic || provider == OnlineLyricProvider.Kugou)
+                        KeyboardType.Ascii else KeyboardType.Number
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(stringResource(provider.trackIdHintResId), style = MaterialTheme.typography.bodySmall)
+            if (isInstrumental) {
+                Text(stringResource(R.string.online_lyric_track_id_instrumental), style = MaterialTheme.typography.bodySmall)
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = { keyboard?.hide(); viewModel.fetchLyricsById(provider, input) },
+                enabled = !isFetching && !offlineModeEnabled && !isInstrumental && mediaInfo != null && input.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(if (isFetching) R.string.online_lyric_debug_fetching else R.string.online_lyric_track_id_fetch))
+            }
+        }
+    }
 }
 
 @Composable
@@ -539,6 +691,7 @@ private fun CandidateSection(
     selectedResult: OnlineLyricFetcher.LyricResult?,
     preview: (OnlineLyricFetcher.LyricResult?) -> String,
     clearTitle: String? = null,
+    clearEnabled: Boolean = true,
     onClear: (() -> Unit)? = null,
     onOpen: (OnlineLyricFetcher.ProviderAttempt) -> Unit
 ) {
@@ -555,17 +708,17 @@ private fun CandidateSection(
         SourceResultRow(
             title = clearTitle.orEmpty(),
             preview = "",
-            enabled = true,
+            enabled = clearEnabled,
             selected = false,
-            onClick = onClear!!
+            onClick = onClear
         )
     }
     attempts.forEach { attempt ->
         val result = attempt.result
-        val selected = result != null && result == selectedResult
+        val selected = sameCandidate(result, selectedResult)
         SourceResultRow(
             title = attempt.provider.displayName(context),
-            preview = preview(result),
+            preview = remember(result) { preview(result) },
             enabled = true,
             selected = selected,
             onClick = { onOpen(attempt) }
@@ -653,9 +806,11 @@ private fun AttemptResultDialog(
     romanText: String,
     canSelect: Boolean,
     selectLabel: String,
-    isFetching: Boolean,
+    applying: Boolean,
     onSelect: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    needsMain: Boolean = false,
+    details: String? = null
 ) {
     MaterialBlurAlertDialog(
         onDismissRequest = onDismiss,
@@ -666,6 +821,7 @@ private fun AttemptResultDialog(
             } ?: text.ifBlank { stringResource(R.string.online_lyric_rematch_no_lyrics) }
             ResultTextSections(
                 mainText = bodyText,
+                details = if (needsMain) stringResource(R.string.online_lyric_debug_need_main) else details,
                 translationText = if (attempt.result?.error == null) translationText else "",
                 romanText = if (attempt.result?.error == null) romanText else "",
                 modifier = Modifier
@@ -675,8 +831,8 @@ private fun AttemptResultDialog(
         },
         confirmButton = {
             if (canSelect) {
-                TextButton(onClick = onSelect, enabled = !isFetching) {
-                    Text(selectLabel)
+                TextButton(onClick = onSelect, enabled = !applying && !needsMain) {
+                    Text(if (applying) stringResource(R.string.online_lyric_debug_applying) else selectLabel)
                 }
             }
         },
@@ -693,11 +849,16 @@ private fun ResultTextSections(
     mainText: String,
     translationText: String,
     romanText: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    details: String? = null
 ) {
     Column(
         modifier = modifier.verticalScroll(rememberScrollState())
     ) {
+        details?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall)
+            Spacer(modifier = Modifier.height(14.dp))
+        }
         ResultTextSection(
             title = stringResource(R.string.online_lyric_debug_result_main_lyrics),
             text = mainText

@@ -42,6 +42,8 @@ import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandColorSo
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandDualLineMode
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandSecondaryTextMode
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandTemplate2PicSource
+import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandTemplate18ButtonAction
+import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandTemplate18TextMode
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandTextLimitConfig
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.platform.XmsfBypassMode
@@ -63,6 +65,8 @@ import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLi
 import com.example.islandlyrics.feature.main.MainActivity
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.feature.customsettings.CustomSettingsAction
+import com.example.islandlyrics.feature.customsettings.RightManualLimitSetting
+import com.example.islandlyrics.feature.customsettings.RightCalibrationSheet
 import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
 import com.example.islandlyrics.feature.customsettings.CustomSettingsViewModel
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
@@ -101,12 +105,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
+import com.example.islandlyrics.ui.adaptive.LocalAdaptiveHasStartRail
+import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
+import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -125,6 +134,7 @@ fun CustomSettingsScreen(
     initialTab: CustomSettingsTab? = null,
     targetItemKey: String? = null,
     onNavigate: ((SettingsSearchAction.Navigate) -> Unit)? = null,
+    showBackButton: Boolean = true,
     viewModel: CustomSettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -159,9 +169,11 @@ fun CustomSettingsScreen(
         }
     }
 
-    val targetTab = initialTab ?: if (orderedTabs.size == 1) orderedTabs.firstOrNull() else null
-    LaunchedEffect(targetItemKey, pagerState.currentPage) {
-        if (targetItemKey != null && (targetTab == null || orderedTabs.getOrNull(pagerState.currentPage) == targetTab)) {
+    var pendingHighlightTab by remember(initialTab, orderedTabs) {
+        mutableStateOf(initialTab ?: if (orderedTabs.size == 1) orderedTabs.firstOrNull() else null)
+    }
+    LaunchedEffect(activeHighlightKey, pagerState.currentPage, pendingHighlightTab) {
+        if (activeHighlightKey != null && (pendingHighlightTab == null || orderedTabs.getOrNull(pagerState.currentPage) == pendingHighlightTab)) {
             delay(120)
             targetBringIntoViewRequester.bringIntoView()
         }
@@ -183,6 +195,8 @@ fun CustomSettingsScreen(
 
     fun handleNavigate(action: SettingsSearchAction.Navigate) {
         if (action.tab != null && orderedTabs.contains(action.tab)) {
+            pendingHighlightTab = action.tab
+            activeHighlightKey = action.targetItemKey
             scope.launch {
                 pagerState.animateScrollToPage(orderedTabs.indexOf(action.tab))
             }
@@ -231,6 +245,18 @@ fun CustomSettingsScreen(
     var superIslandShowProgressBar by remember(uiState.superIslandShowProgressBar) {
         mutableStateOf(uiState.superIslandShowProgressBar)
     }
+    var superIslandSmallIslandShowProgressBar by remember(uiState.superIslandSmallIslandShowProgressBar) {
+        mutableStateOf(uiState.superIslandSmallIslandShowProgressBar)
+    }
+    var superIslandCollapsedRightProgressRing by remember(uiState.superIslandCollapsedRightProgressRing) {
+        mutableStateOf(uiState.superIslandCollapsedRightProgressRing)
+    }
+    var superIslandTemplate18TextModes by remember(uiState.superIslandTemplate18TextModes) {
+        mutableStateOf(uiState.superIslandTemplate18TextModes)
+    }
+    var superIslandTemplate18ButtonAction by remember(uiState.superIslandTemplate18ButtonAction) {
+        mutableStateOf(uiState.superIslandTemplate18ButtonAction)
+    }
     var liveUpdateShowProgressBar by remember(uiState.liveUpdateShowProgressBar) {
         mutableStateOf(uiState.liveUpdateShowProgressBar)
     }
@@ -244,9 +270,17 @@ fun CustomSettingsScreen(
         mutableStateOf(uiState.superIslandTemplate2CustomPicUri)
     }
     var showSecondaryTextModeDialog by remember { mutableStateOf(false) }
+    var showTemplate18TextModeDialog by remember { mutableStateOf(false) }
+    var showTemplate18ButtonActionDropdown by remember { mutableStateOf(false) }
     var showTemplate2PicSourceDropdown by remember { mutableStateOf(false) }
     var superIslandAdvancedStyleLabEnabled by remember(uiState.superIslandAdvancedStyleLabEnabled) {
         mutableStateOf(uiState.superIslandAdvancedStyleLabEnabled)
+    }
+    var superIslandTemplate18LabEnabled by remember(uiState.superIslandTemplate18LabEnabled) {
+        mutableStateOf(uiState.superIslandTemplate18LabEnabled)
+    }
+    var superIslandRightIslandProgressLabEnabled by remember(uiState.superIslandRightIslandProgressLabEnabled) {
+        mutableStateOf(uiState.superIslandRightIslandProgressLabEnabled)
     }
     var superIslandTextLimitsLabEnabled by remember(uiState.superIslandTextLimitsLabEnabled) {
         mutableStateOf(uiState.superIslandTextLimitsLabEnabled)
@@ -340,6 +374,7 @@ fun CustomSettingsScreen(
     // Dialog State for UI Style
     var showUiStyleDropdown by remember { mutableStateOf(false) }
     var showHomeLyricPreviewDialog by remember { mutableStateOf(false) }
+    var showRightCalibration by remember { mutableStateOf(false) }
     var showPredictiveBackAnimationModeDropdown by remember { mutableStateOf(false) }
     var showPredictiveBackAnimationDropdown by remember { mutableStateOf(false) }
 
@@ -374,6 +409,8 @@ fun CustomSettingsScreen(
      */
     val effectiveActionStyle = if (superIslandEnabled) {
         when {
+            superIslandNotificationStyle == LabFeatureManager.SUPER_ISLAND_STYLE_STANDARD &&
+                superIslandMediaButtonLayout == "single_button" -> "template18"
             superIslandNotificationStyle == LabFeatureManager.SUPER_ISLAND_STYLE_ADVANCED ||
                 superIslandNotificationStyle == LabFeatureManager.SUPER_ISLAND_STYLE_ADVANCED_LYRICS_DUAL -> "media_controls"
             superIslandMediaButtonLayout == "no_button" &&
@@ -385,40 +422,6 @@ fun CustomSettingsScreen(
     } else {
         actionStyle
     }
-    val forceDisableScrollingForSuperIslandLyricMode =
-        islandStyleCapsuleEnabled &&
-            superIslandLyricMode == "full" &&
-            (superIslandNotificationStyle == LabFeatureManager.SUPER_ISLAND_STYLE_ADVANCED ||
-                superIslandNotificationStyle == LabFeatureManager.SUPER_ISLAND_STYLE_ADVANCED_LYRICS_DUAL)
-
-    fun applySuperIslandScrollForce(force: Boolean, restoreLegacyState: Boolean = false) {
-        val currentDisableScrolling = disableScrolling
-        val forcedKey = "super_island_lyric_mode_forced_disable_scrolling"
-        val legacyForcedKey = "full_super_island_forced_disable_scrolling"
-        val wasForced = prefs.getBoolean(forcedKey, false) || prefs.getBoolean(legacyForcedKey, false)
-        disableScrolling = when {
-            force -> true
-            wasForced -> {
-                val backupKey = "disable_lyric_scrolling_before_super_island_lyric_mode"
-                val legacyBackupKey = "disable_lyric_scrolling_before_full_super_island"
-                if (prefs.contains(backupKey)) {
-                    prefs.getBoolean(backupKey, false)
-                } else {
-                    prefs.getBoolean(legacyBackupKey, false)
-                }
-            }
-            restoreLegacyState && currentDisableScrolling -> false
-            else -> currentDisableScrolling
-        }
-        viewModel.dispatch(
-            CustomSettingsAction.ApplySuperIslandScrollForce(
-                force = force,
-                restoreLegacyState = restoreLegacyState,
-                currentDisableScrolling = currentDisableScrolling
-            )
-        )
-    }
-
     fun setCapsuleRenderMode(mode: CapsuleRenderMode) {
         if (capsuleRenderMode == mode) return
 
@@ -444,9 +447,6 @@ fun CustomSettingsScreen(
         liveUpdateTextChars = LiveUpdateTextLimitConfig.chars(prefs)
         liveUpdateShowProgressBar = AppPreferences.isLiveUpdateShowProgressBar(prefs)
         superIslandNotificationStyle = LabFeatureManager.sanitizeSuperIslandNotificationStyle(context)
-    }
-    LaunchedEffect(forceDisableScrollingForSuperIslandLyricMode) {
-        applySuperIslandScrollForce(forceDisableScrollingForSuperIslandLyricMode)
     }
 
     // Force disable unsupported features
@@ -498,6 +498,14 @@ fun CustomSettingsScreen(
         }
     }
 
+    val layoutInfo = LocalAppWindowLayout.current
+    val layoutDirection = LocalLayoutDirection.current
+    val hasStartRail = LocalAdaptiveHasStartRail.current
+    val twoPanePreview = layoutInfo.useTwoPanePreview
+    val tabCutoutInsets = WindowInsets.displayCutout.only(
+        if (hasStartRail) WindowInsetsSides.End else WindowInsetsSides.Horizontal
+    )
+
     AppTheme(
         darkTheme = useDarkTheme,
         dynamicColor = dynamicColor,
@@ -511,8 +519,10 @@ fun CustomSettingsScreen(
                     MaterialBlurTopAppBar(
                         title = { Text(title) },
                         navigationIcon = {
-                            IconButton(onClick = onBack) {
-                                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                            if (showBackButton) {
+                                IconButton(onClick = onBack) {
+                                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                                }
                             }
                         },
                     )
@@ -521,6 +531,7 @@ fun CustomSettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .windowInsetsPadding(tabCutoutInsets)
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -552,40 +563,107 @@ fun CustomSettingsScreen(
             },
             containerColor = materialPageContainerColor()
         ) { paddingValues ->
+            val singlePaneHorizontalExtra = if (
+                !twoPanePreview && layoutInfo.widthDp > layoutInfo.maxReadableWidth
+            ) {
+                (layoutInfo.widthDp - layoutInfo.maxReadableWidth) / 2
+            } else {
+                0.dp
+            }
+
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.padding(paddingValues).fillMaxSize()
+                modifier = Modifier.fillMaxSize()
             ) { page ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(pageScrollStates[page])
-                ) {
-                    when (orderedTabs[page]) {
+                val currentTab = orderedTabs[page]
+                val capsulePreviewBlock: @Composable () -> Unit = {
+                    val previewIconStyle = if (superIslandEnabled) "advanced" else iconStyle
+                    CapsulePreview(
+                        dynamicIconEnabled = if (superIslandEnabled) true else iconStyle != "disabled",
+                        iconStyle = previewIconStyle,
+                        oneuiCapsuleColorMode = oneuiCapsuleColorMode,
+                        superIslandEnabled = superIslandEnabled,
+                        superIslandLyricMode = superIslandLyricMode,
+                        superIslandFullLyricShowLeftCover = superIslandFullLyricShowLeftCover,
+                        superIslandStandardShowLeftCover = superIslandStandardShowLeftCover,
+                        superIslandColorSource = superIslandColorSource,
+                        superIslandCustomColor = superIslandCustomColor,
+                        superIslandSmartMinContrast = uiState.superIslandSmartMinContrast,
+                        superIslandSmartWhiteRatio = uiState.superIslandSmartWhiteRatio,
+                        rightIslandProgressRingEnabled = superIslandRightIslandProgressLabEnabled &&
+                            superIslandCollapsedRightProgressRing,
+                        showBorder = useDarkTheme
+                    )
+                }
+                val notificationPreviewBlock: @Composable () -> Unit = {
+                    NotificationPreview(
+                        progressColorEnabled = progressColorEnabled,
+                        actionStyle = effectiveActionStyle,
+                        superIslandEnabled = superIslandEnabled,
+                        superIslandColorSource = superIslandColorSource,
+                        superIslandCustomColor = superIslandCustomColor,
+                        superIslandSmartMinContrast = uiState.superIslandSmartMinContrast,
+                        superIslandSmartWhiteRatio = uiState.superIslandSmartWhiteRatio,
+                        superIslandMediaButtonLayout = superIslandMediaButtonLayout,
+                        superIslandNotificationStyle = superIslandNotificationStyle,
+                        superIslandLyricMode = superIslandLyricMode,
+                        superIslandFullLyricShowLeftCover = superIslandFullLyricShowLeftCover,
+                        showProgressBar = if (superIslandEnabled) superIslandShowProgressBar else liveUpdateShowProgressBar,
+                        template2PicSource = template2PicSource,
+                        showBorder = useDarkTheme,
+                        superIslandSecondaryTextModes = secondaryTextModes,
+                        template18SecondaryTextModes = superIslandTemplate18TextModes,
+                        template18ButtonAction = superIslandTemplate18ButtonAction,
+                        previewDarkTheme = useDarkTheme
+                    )
+                }
+
+                val tabSettingsContent: @Composable () -> Unit = {
+                    when (currentTab) {
                         CustomSettingsTab.CAPSULE -> { // Capsule (Moved from 1)
-                            val previewIconStyle = if (superIslandEnabled) "advanced" else iconStyle
-                            CapsulePreview(
-                                dynamicIconEnabled = if (superIslandEnabled) true else iconStyle != "disabled",
-                                iconStyle = previewIconStyle,
-                                oneuiCapsuleColorMode = oneuiCapsuleColorMode,
-                                superIslandEnabled = superIslandEnabled,
-                                superIslandLyricMode = superIslandLyricMode,
-                                superIslandFullLyricShowLeftCover = superIslandFullLyricShowLeftCover,
-                                superIslandStandardShowLeftCover = superIslandStandardShowLeftCover,
-                                superIslandColorSource = superIslandColorSource,
-                                superIslandCustomColor = superIslandCustomColor,
-                                superIslandSmartMinContrast = uiState.superIslandSmartMinContrast,
-                                superIslandSmartWhiteRatio = uiState.superIslandSmartWhiteRatio,
-                                showBorder = useDarkTheme
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
+                            if (!twoPanePreview) {
+                                capsulePreviewBlock()
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
+
+                            if (superIslandEnabled) {
+                                SettingsCard {
+                                    SettingsSwitchItem(
+                                        title = stringResource(R.string.settings_super_island_small_progress),
+                                        subtitle = stringResource(R.string.settings_super_island_small_progress_desc),
+                                        checked = superIslandSmallIslandShowProgressBar,
+                                        modifier = settingModifier("key_super_island_small_island_show_progress_bar"),
+                                        onCheckedChange = {
+                                            superIslandSmallIslandShowProgressBar = it
+                                            viewModel.dispatch(
+                                                CustomSettingsAction.SetSuperIslandSmallIslandShowProgressBar(it)
+                                            )
+                                        }
+                                    )
+                                    if (superIslandRightIslandProgressLabEnabled) {
+                                        SettingsCardDivider()
+                                        SettingsSwitchItem(
+                                            title = stringResource(R.string.settings_super_island_right_progress),
+                                            subtitle = stringResource(R.string.settings_super_island_right_progress_desc),
+                                            checked = superIslandCollapsedRightProgressRing,
+                                            modifier = settingModifier("key_super_island_collapsed_right_progress_ring"),
+                                            onCheckedChange = {
+                                                superIslandCollapsedRightProgressRing = it
+                                                viewModel.dispatch(
+                                                    CustomSettingsAction.SetSuperIslandCollapsedRightProgressRing(it)
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
 
                             SettingsCard {
                             SettingsSwitchItem(
                                 title = stringResource(R.string.settings_disable_scrolling),
                                 subtitle = stringResource(R.string.settings_disable_scrolling_desc),
-                                checked = disableScrolling || forceDisableScrollingForSuperIslandLyricMode,
-                                enabled = !forceDisableScrollingForSuperIslandLyricMode,
+                                checked = disableScrolling,
                                 modifier = settingModifier("key_disable_scrolling"),
                                 onCheckedChange = {
                                     disableScrolling = it
@@ -786,9 +864,6 @@ fun CustomSettingsScreen(
                                     fun setSuperIslandLyricMode(newMode: String) {
                                         superIslandLyricMode = newMode
                                         viewModel.dispatch(CustomSettingsAction.SetSuperIslandLyricMode(newMode))
-                                        if (newMode == "standard") {
-                                            applySuperIslandScrollForce(force = false, restoreLegacyState = true)
-                                        }
                                     }
 
                                     SettingsCardDivider()
@@ -833,6 +908,7 @@ fun CustomSettingsScreen(
                                             title = stringResource(R.string.settings_super_island_full_lyric_show_left_cover),
                                             subtitle = stringResource(R.string.settings_super_island_full_lyric_show_left_cover_desc),
                                             checked = superIslandFullLyricShowLeftCover,
+                                            modifier = settingModifier("key_super_island_show_left_cover"),
                                             onCheckedChange = {
                                                 superIslandFullLyricShowLeftCover = it
                                                 viewModel.dispatch(CustomSettingsAction.SetSuperIslandFullLyricShowLeftCover(it))
@@ -854,18 +930,30 @@ fun CustomSettingsScreen(
                                         )
                                     }
 
+                                    SettingsCardDivider()
+                                    SettingsTextItem(
+                                        title = stringResource(R.string.right_calibration_title),
+                                        subtitle = stringResource(R.string.right_calibration_summary),
+                                        value = "",
+                                        modifier = settingModifier("key_super_island_right_calibration"),
+                                        onClick = { showRightCalibration = true }
+                                    )
                                     if (superIslandTextLimitsLabEnabled) {
                                         val rightRange = SuperIslandTextLimitConfig.RIGHT_MIN_CHARS..
                                             SuperIslandTextLimitConfig.rightMaxChars(superIslandRelaxedTextLimitsLabEnabled)
-                                        MaterialSuperIslandTextLimitSlider(
-                                            title = stringResource(R.string.settings_super_island_right_text_limit),
-                                            value = superIslandRightTextChars.coerceIn(rightRange),
-                                            valueRange = rightRange,
-                                            onValueChange = { value ->
-                                                superIslandRightTextChars = value
-                                                viewModel.dispatch(CustomSettingsAction.SetSuperIslandTextLimit(SuperIslandTextLimitConfig.KEY_RIGHT_CHARS, value))
-                                            }
-                                        )
+                                        RightManualLimitSetting(miuix = false,
+                                            value = superIslandRightTextChars.coerceIn(rightRange), onValueChange = { value ->
+                                            superIslandRightTextChars = value
+                                            viewModel.dispatch(CustomSettingsAction.SetSuperIslandTextLimit(SuperIslandTextLimitConfig.KEY_RIGHT_CHARS, value))
+                                        }) { onChange, summary ->
+                                            MaterialSuperIslandTextLimitSlider(
+                                                title = stringResource(R.string.settings_super_island_right_text_limit),
+                                                value = superIslandRightTextChars.coerceIn(rightRange),
+                                                valueRange = rightRange,
+                                                summary = summary,
+                                                onValueChange = onChange
+                                            )
+                                        }
 
                                         if (superIslandLyricMode == "full") {
                                             val leftValue = when {
@@ -1170,24 +1258,10 @@ fun CustomSettingsScreen(
                             }
                         }
                         CustomSettingsTab.NOTIFICATION -> { // Notification
-                             NotificationPreview(
-                                 progressColorEnabled = progressColorEnabled,
-                                 actionStyle = effectiveActionStyle,
-                                 superIslandEnabled = superIslandEnabled,
-                                 superIslandColorSource = superIslandColorSource,
-                                 superIslandCustomColor = superIslandCustomColor,
-                                 superIslandSmartMinContrast = uiState.superIslandSmartMinContrast,
-                                 superIslandSmartWhiteRatio = uiState.superIslandSmartWhiteRatio,
-                                 superIslandMediaButtonLayout = superIslandMediaButtonLayout,
-                                 superIslandNotificationStyle = superIslandNotificationStyle,
-                                 superIslandLyricMode = superIslandLyricMode,
-                                 superIslandFullLyricShowLeftCover = superIslandFullLyricShowLeftCover,
-                                 showProgressBar = if (superIslandEnabled) superIslandShowProgressBar else liveUpdateShowProgressBar,
-                                 template2PicSource = template2PicSource,
-                                 showBorder = useDarkTheme,
-                                 superIslandSecondaryTextModes = secondaryTextModes
-                             )
-                             Spacer(modifier = Modifier.height(16.dp))
+                            if (!twoPanePreview) {
+                                notificationPreviewBlock()
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
 
                             SettingsCard {
                             // 旧版「通知按键」仅保留给非超级岛（实时更新胶囊）使用
@@ -1299,6 +1373,8 @@ fun CustomSettingsScreen(
                                     }
                                 }
 
+
+
                                 // 第二行内容（高级双行歌词样式专属）
                                 if (superIslandNotificationStyle == LabFeatureManager.SUPER_ISLAND_STYLE_ADVANCED_LYRICS_DUAL) {
                                     val dualLineModeDisplayName = when (superIslandDualLineMode) {
@@ -1342,6 +1418,7 @@ fun CustomSettingsScreen(
                                 // 2. 播放按键布局（仅标准样式时显示）
                                 if (superIslandNotificationStyle == LabFeatureManager.SUPER_ISLAND_STYLE_STANDARD) {
                                     val layoutDisplayName = when (superIslandMediaButtonLayout) {
+                                        "single_button" -> stringResource(R.string.super_island_media_button_layout_single)
                                         "three_button" -> stringResource(R.string.super_island_media_button_layout_three)
                                         "no_button" -> stringResource(R.string.super_island_media_button_layout_none)
                                         else -> stringResource(R.string.super_island_media_button_layout_two)
@@ -1359,12 +1436,17 @@ fun CustomSettingsScreen(
                                                 expanded = showSuperIslandMediaButtonLayoutDropdown,
                                                 onDismissRequest = { showSuperIslandMediaButtonLayoutDropdown = false }
                                             ) {
-                                                val layoutOptions = listOf(
+                                                val layoutOptions = listOfNotNull(
                                                     Triple(
                                                         "no_button",
                                                         R.string.super_island_media_button_layout_none,
                                                         R.string.super_island_media_button_layout_none_desc
                                                     ),
+                                                    if (superIslandTemplate18LabEnabled) Triple(
+                                                        "single_button",
+                                                        R.string.super_island_media_button_layout_single,
+                                                        R.string.super_island_media_button_layout_single_desc
+                                                    ) else null,
                                                     Triple(
                                                         "two_button",
                                                         R.string.super_island_media_button_layout_two,
@@ -1392,6 +1474,54 @@ fun CustomSettingsScreen(
                                                             superIslandMediaButtonLayout = layoutId
                                                             viewModel.dispatch(CustomSettingsAction.SetSuperIslandMediaButtonLayout(layoutId))
                                                             showSuperIslandMediaButtonLayoutDropdown = false
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (superIslandNotificationStyle == LabFeatureManager.SUPER_ISLAND_STYLE_STANDARD &&
+                                    superIslandMediaButtonLayout == "single_button"
+                                ) {
+                                    val template18ModeLabels = superIslandTemplate18TextModes
+                                        .mapNotNull { SuperIslandTemplate18TextMode.from(it) }
+                                        .map { stringResource(it.titleRes) }
+                                    val template18ModesLabel = template18ModeLabels.joinToString(" / ")
+                                    SettingsCardDivider()
+                                    SettingsTextItem(
+                                        title = stringResource(R.string.settings_super_island_template18_text_modes),
+                                        value = template18ModesLabel,
+                                        modifier = settingModifier("key_super_island_template18_text_modes"),
+                                        onClick = { showTemplate18TextModeDialog = true }
+                                    )
+
+                                    val template18ButtonName = stringResource(
+                                        SuperIslandTemplate18ButtonAction.from(superIslandTemplate18ButtonAction).titleRes
+                                    )
+                                    SettingsCardDivider()
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        SettingsTextItem(
+                                            title = stringResource(R.string.settings_super_island_template18_button_action),
+                                            value = template18ButtonName,
+                                            modifier = settingModifier("key_super_island_template18_button_action"),
+                                            onClick = { showTemplate18ButtonActionDropdown = true }
+                                        )
+                                        Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.Center)) {
+                                            MaterialBlurDropdownMenu(
+                                                expanded = showTemplate18ButtonActionDropdown,
+                                                onDismissRequest = { showTemplate18ButtonActionDropdown = false }
+                                            ) {
+                                                SuperIslandTemplate18ButtonAction.entries.forEach { action ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(action.titleRes)) },
+                                                        onClick = {
+                                                            superIslandTemplate18ButtonAction = action.preferenceValue
+                                                            viewModel.dispatch(
+                                                                CustomSettingsAction.SetSuperIslandTemplate18ButtonAction(action.preferenceValue)
+                                                            )
+                                                            showTemplate18ButtonActionDropdown = false
                                                         }
                                                     )
                                                 }
@@ -1910,9 +2040,15 @@ fun CustomSettingsScreen(
                             }
                         }
                         CustomSettingsTab.DESKTOP_LYRICS -> {
-                            FloatingLyricsSettingsSubScreen(prefs)
+                            FloatingLyricsSettingsSubScreen(
+                                prefs = prefs,
+                                settingModifier = { settingModifier(it) }
+                            )
                         }
                     }
+                }
+
+                val otherLinksBlock: @Composable () -> Unit = {
                     MaterialLookingForOtherSettings(
                         links = when (orderedTabs[page]) {
                             CustomSettingsTab.CAPSULE -> listOf(
@@ -2008,7 +2144,82 @@ fun CustomSettingsScreen(
                         onNavigate = ::handleNavigate,
                         modifier = Modifier.padding(top = 8.dp)
                     )
-                    Spacer(modifier = Modifier.height(24.dp))
+                }
+
+                val contentInsets = paddingValues.adaptiveContentPadding(
+                    layoutDirection = layoutDirection,
+                    extraStart = singlePaneHorizontalExtra,
+                    extraEnd = singlePaneHorizontalExtra
+                )
+                if (twoPanePreview && currentTab == CustomSettingsTab.DESKTOP_LYRICS) {
+                    FloatingLyricsSettingsSubScreen(
+                        prefs = prefs,
+                        settingModifier = { settingModifier(it) },
+                        twoPanePreview = true,
+                        contentPadding = paddingValues,
+                        footerContent = {
+                            otherLinksBlock()
+                            Spacer(modifier = Modifier.height(24.dp))
+                        }
+                    )
+                } else if (
+                    twoPanePreview &&
+                    (currentTab == CustomSettingsTab.CAPSULE || currentTab == CustomSettingsTab.NOTIFICATION)
+                ) {
+                    AdaptiveTwoPane(
+                        startWeight = 0.40f,
+                        spacing = 16.dp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(
+                                start = paddingValues.calculateStartPadding(layoutDirection) + 16.dp,
+                                end = paddingValues.calculateEndPadding(layoutDirection) + 16.dp
+                            ),
+                        startPane = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(
+                                        top = paddingValues.calculateTopPadding() + 12.dp,
+                                        bottom = paddingValues.calculateBottomPadding() + 24.dp
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (currentTab == CustomSettingsTab.CAPSULE) {
+                                    capsulePreviewBlock()
+                                } else {
+                                    notificationPreviewBlock()
+                                }
+                            }
+                        },
+                        endPane = {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(pageScrollStates[page])
+                                    .padding(
+                                        top = paddingValues.calculateTopPadding(),
+                                        bottom = paddingValues.calculateBottomPadding()
+                                    )
+                            ) {
+                                tabSettingsContent()
+                                otherLinksBlock()
+                                Spacer(modifier = Modifier.height(24.dp))
+                            }
+                        }
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(pageScrollStates[page])
+                            .padding(contentInsets)
+                    ) {
+                        tabSettingsContent()
+                        otherLinksBlock()
+                        Spacer(modifier = Modifier.height(24.dp))
+                    }
                 }
             }
             
@@ -2040,6 +2251,9 @@ fun CustomSettingsScreen(
                 )
             }
 
+            if (showRightCalibration) {
+                RightCalibrationSheet(miuix = false, onDismiss = { showRightCalibration = false })
+            }
             if (showHomeLyricPreviewDialog) {
                 MaterialHomeLyricSecondaryTextModeDialog(
                     selectedModes = homeLyricPreviewDisplayModes,
@@ -2060,6 +2274,16 @@ fun CustomSettingsScreen(
                     onCommit = { modes ->
                         secondaryTextModes = modes
                         viewModel.dispatch(CustomSettingsAction.SetSuperIslandSecondaryTextModes(modes))
+                    }
+                )
+            }
+            if (showTemplate18TextModeDialog) {
+                MaterialTemplate18TextModeDialog(
+                    selectedModes = superIslandTemplate18TextModes,
+                    onDismiss = { showTemplate18TextModeDialog = false },
+                    onCommit = { modes ->
+                        superIslandTemplate18TextModes = modes
+                        viewModel.dispatch(CustomSettingsAction.SetSuperIslandTemplate18TextModes(modes))
                     }
                 )
             }
@@ -2155,6 +2379,97 @@ private fun MaterialSecondaryTextModeDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.dialog_btn_cancel))
             }
+        }
+    )
+}
+
+@Composable
+private fun MaterialTemplate18TextModeDialog(
+    selectedModes: List<String>,
+    onDismiss: () -> Unit,
+    onCommit: (List<String>) -> Unit
+) {
+    val context = LocalContext.current
+    val keepTwoText = stringResource(R.string.settings_super_island_template18_min_two)
+    var modes by remember(selectedModes) { mutableStateOf(selectedModes) }
+    var draggingMode by remember { mutableStateOf<String?>(null) }
+
+    fun toggle(mode: SuperIslandTemplate18TextMode, checked: Boolean) {
+        val id = mode.preferenceValue
+        if (checked && id !in modes) {
+            modes = modes + id
+        } else if (!checked && id in modes) {
+            if (modes.size <= SuperIslandTemplate18TextMode.MIN_SELECTED) {
+                Toast.makeText(context, keepTwoText, Toast.LENGTH_SHORT).show()
+            } else {
+                modes = modes - id
+            }
+        }
+    }
+
+    MaterialBlurAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_super_island_template18_text_modes)) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = stringResource(R.string.settings_super_island_template18_text_modes_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SuperIslandTemplate18TextMode.entries.forEach { mode ->
+                    MaterialHomeLyricPreviewOption(
+                        title = stringResource(mode.titleRes),
+                        checked = mode.preferenceValue in modes,
+                        onCheckedChange = { toggle(mode, it) }
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.settings_super_island_secondary_text_priority),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 48.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                val rowHeight = 48.dp
+                val orderedModes = modes.mapNotNull { SuperIslandTemplate18TextMode.from(it) }
+                Box(modifier = Modifier.fillMaxWidth().height(rowHeight * orderedModes.size)) {
+                    orderedModes.forEachIndexed { index, mode ->
+                        key(mode.preferenceValue) {
+                            MaterialSecondaryModeDragRow(
+                                label = stringResource(mode.titleRes),
+                                index = index,
+                                rowHeight = rowHeight,
+                                itemCount = orderedModes.size,
+                                isDragging = draggingMode == mode.preferenceValue,
+                                onDragStart = { draggingMode = mode.preferenceValue },
+                                onDragMove = { from, to -> modes = modes.moveItem(from, to) },
+                                onDragCancel = { draggingMode = null },
+                                onDragEnd = { draggingMode = null }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val selected = modes.mapNotNull { SuperIslandTemplate18TextMode.from(it) }
+                    val finalModes = (selected.takeIf { it.size >= SuperIslandTemplate18TextMode.MIN_SELECTED }
+                        ?: SuperIslandTemplate18TextMode.DEFAULT)
+                        .map { it.preferenceValue }
+                    onCommit(finalModes)
+                    onDismiss()
+                }
+            ) {
+                Text(stringResource(R.string.backup_dialog_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_btn_cancel)) }
         }
     )
 }
@@ -2394,7 +2709,8 @@ private fun MaterialSuperIslandTextLimitSlider(
     title: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit
+    onValueChange: (Float) -> Unit,
+    summary: String? = null
 ) {
     val clampedValue = value.coerceIn(valueRange)
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
@@ -2402,6 +2718,7 @@ private fun MaterialSuperIslandTextLimitSlider(
             text = "$title: ${formatSuperIslandTextLimit(clampedValue)}",
             style = MaterialTheme.typography.bodyLarge
         )
+        if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Slider(
             value = clampedValue,
             onValueChange = { raw ->
@@ -2484,6 +2801,7 @@ fun CapsuleNotificationScreen(
     initialTab: CustomSettingsTab? = null,
     targetItemKey: String? = null,
     onNavigate: ((SettingsSearchAction.Navigate) -> Unit)? = null,
+    showBackButton: Boolean = true,
     viewModel: CustomSettingsViewModel = viewModel()
 ) {
     CustomSettingsScreen(
@@ -2493,6 +2811,7 @@ fun CapsuleNotificationScreen(
         initialTab = initialTab,
         targetItemKey = targetItemKey,
         onNavigate = onNavigate,
+        showBackButton = showBackButton,
         viewModel = viewModel
     )
 }
@@ -2502,6 +2821,7 @@ fun AppUiScreen(
     onBack: () -> Unit,
     targetItemKey: String? = null,
     onNavigate: ((SettingsSearchAction.Navigate) -> Unit)? = null,
+    showBackButton: Boolean = true,
     viewModel: CustomSettingsViewModel = viewModel()
 ) {
     CustomSettingsScreen(
@@ -2510,6 +2830,7 @@ fun AppUiScreen(
         tabs = setOf(CustomSettingsTab.APP_UI),
         targetItemKey = targetItemKey,
         onNavigate = onNavigate,
+        showBackButton = showBackButton,
         viewModel = viewModel
     )
 }
@@ -2519,6 +2840,7 @@ fun DesktopLyricsScreen(
     onBack: () -> Unit,
     targetItemKey: String? = null,
     onNavigate: ((SettingsSearchAction.Navigate) -> Unit)? = null,
+    showBackButton: Boolean = true,
     viewModel: CustomSettingsViewModel = viewModel()
 ) {
     CustomSettingsScreen(
@@ -2527,6 +2849,7 @@ fun DesktopLyricsScreen(
         tabs = setOf(CustomSettingsTab.DESKTOP_LYRICS),
         targetItemKey = targetItemKey,
         onNavigate = onNavigate,
+        showBackButton = showBackButton,
         viewModel = viewModel
     )
 }

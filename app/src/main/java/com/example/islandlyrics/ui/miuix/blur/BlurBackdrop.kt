@@ -1,7 +1,7 @@
 /*
  * This file is part of Capsulyric (IslandLyrics).
  * Portions of this file are derived from or based on compose-miuix-ui/miuix
- * (https://github.com/compose-miuix-ui/miuix), version 0.9.3.
+ * (https://github.com/compose-miuix-ui/miuix), version 0.9.4.
  *
  * Original: Copyright 2025, compose-miuix-ui contributors
  * Original license: Apache License 2.0 (full text: LICENSES/Apache-2.0.txt)
@@ -37,12 +37,26 @@
 package com.example.islandlyrics.ui.miuix.blur
 
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import top.yukonga.miuix.kmp.blur.Backdrop
 
 /**
  * CompositionLocal to provide a [Backdrop] to child components for blur effects.
  */
 val LocalMiuixBlurBackdrop = compositionLocalOf<Backdrop?> { null }
+
+/**
+ * CompositionLocal to provide the root full-screen [Backdrop] (e.g. across master-detail
+ * split panes) for root-hosted overlays with `renderInRootScaffold = true`.
+ */
+val LocalMiuixRootBackdrop = compositionLocalOf<Backdrop?> { null }
+
+/**
+ * CompositionLocal indicating whether an enclosing Miuix `Scaffold` with [MiuixBlurPopupHost]
+ * is mounted in the current window so blurred dialogs and bottom sheets can render via
+ * `MiuixPopupUtils.DialogLayout` instead of spawning a separate Android `Dialog` window.
+ */
+val LocalMiuixPopupHostAvailable = staticCompositionLocalOf { false }
 
 /**
  * CompositionLocal to provide a global blur enabled state.

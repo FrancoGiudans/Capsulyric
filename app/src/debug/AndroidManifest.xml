@@ -5,12 +5,22 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <application>
+        <activity
+            android:name="com.example.islandlyrics.feature.superlyricdebug.SuperLyricDebugActivity"
+            android:exported="false"
+            android:label="SuperLyric 数据对照"
+            android:parentActivityName=".DebugCenterActivity" />
         <activity android:name=".DebugCenterActivity"
                   android:label="Debug Center"
                   android:parentActivityName=".MainActivity" />
         <activity android:name=".DebugLyricActivity"
                   android:label="Debug Lyric API"
                   android:parentActivityName=".DebugCenterActivity" />
+        <activity
+            android:name=".feature.debug.BackgroundBlurDebugActivity"
+            android:exported="false"
+            android:label="@string/debug_background_blur_title"
+            android:parentActivityName=".DebugCenterActivity" />
         <activity
             android:name="com.example.islandlyrics.feature.qqroman.QqRomanDebugActivity"
             android:label="罗马音/翻译调试"

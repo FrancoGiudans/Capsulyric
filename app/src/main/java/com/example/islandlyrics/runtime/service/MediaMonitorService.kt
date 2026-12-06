@@ -31,22 +31,36 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ServiceConnection
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import androidx.core.content.edit
 import androidx.core.graphics.scale
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.runtime.media.MediaControllerSelection
+import com.example.islandlyrics.runtime.media.MediaSessionVisibilityBridge
 import com.example.islandlyrics.runtime.playingapp.NewPlayingAppNotifier
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsPlayback
+import com.example.islandlyrics.ui.overlay.floating.toFloatingLyricsTrack
+import com.example.islandlyrics.ui.overlay.floating.toLyricsClock
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTrack
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -71,9 +85,9 @@ class MediaMonitorService : NotificationListenerService() {
     
     // Deduplication: Track last metadata hash to avoid processing duplicates
     private var lastMetadataHash: Int = 0
+    private var lastMetadataSession: MediaSession.Token? = null
+    private var lastPlaybackMetadataCheckAt = 0L
     private var lastComputedIsPlaying: Boolean? = null
-    private var lastAlbumArtTrackKey: String? = null
-    private var lastAlbumArtHash: Int = 0
 
     // Debounce Token
     private val updateToken = Any()
@@ -89,10 +103,17 @@ class MediaMonitorService : NotificationListenerService() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private val floatingLyricsScope = CoroutineScope(Dispatchers.Main)
+    private var pausedWindowBound = false
+    private val pausedWindowConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) = Unit
+        override fun onServiceDisconnected(name: ComponentName) = Unit
+    }
     private val stopRunnable = Runnable {
+        if (!LyricService.isAlive) return@Runnable
         AppLogger.getInstance().log(TAG, "Stopping service after debounce.")
         val intent = Intent(this@MediaMonitorService, LyricService::class.java)
-        intent.action = "ACTION_STOP"
+        intent.action = LyricService.ACTION_MEDIA_IDLE
         startService(intent)
     }
     
@@ -131,6 +152,9 @@ class MediaMonitorService : NotificationListenerService() {
             recheckSessions()
         } else if ("service_enabled" == key) {
             recheckSessions()
+            syncPausedWindowBinding()
+        } else if (key == LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED || key == FloatingLyricsVisibility.KEEP_ON_PAUSE) {
+            syncPausedWindowBinding()
         } else if (NewPlayingAppNotifier.PREF_ENABLED == key) {
             if (prefs?.getBoolean(NewPlayingAppNotifier.PREF_ENABLED, false) == true) {
                 recheckSessions()
@@ -157,6 +181,9 @@ class MediaMonitorService : NotificationListenerService() {
         loadWhitelist()
         // Register pref listener
         prefs?.registerOnSharedPreferenceChangeListener(prefListener)
+        floatingLyricsScope.launch {
+            FloatingLyricsVisibility.session.collect { syncPausedWindowBinding() }
+        }
 
         // Register refresh receiver
         val filter = IntentFilter(LyricRepository.ACTION_REFRESH_DIAGNOSTICS)
@@ -245,6 +272,8 @@ class MediaMonitorService : NotificationListenerService() {
             activeControllers.clear()
         }
         resetSessionTracking()
+        FloatingLyricsVisibility.updatePlayback(FloatingLyricsPlayback.INACTIVE)
+        releasePausedWindowBinding()
         LyricRepository.getInstance().updatePlaybackStatus(false)
     }
 
@@ -257,6 +286,9 @@ class MediaMonitorService : NotificationListenerService() {
         handler.removeCallbacks(healthCheckRunnable)
         handler.removeCallbacks(rebindRetryRunnable)
         handler.removeCallbacksAndMessages(updateToken)
+        handler.removeCallbacks(stopRunnable)
+        floatingLyricsScope.cancel()
+        releasePausedWindowBinding()
         prefs?.unregisterOnSharedPreferenceChangeListener(prefListener)
         try {
             unregisterReceiver(refreshReceiver)
@@ -277,7 +309,7 @@ class MediaMonitorService : NotificationListenerService() {
     }
 
     private fun loadWhitelist() {
-        // Use ParserRuleHelper to get all configured parser rules (replaces old WhitelistHelper)
+        // Use ParserRuleHelper to get all configured parser rules
         val rules = ParserRuleHelper.loadRules(this)
         val set = rules.filter { it.enabled }.map { it.packageName }.toSet()
         allowedPackages.clear()
@@ -302,7 +334,14 @@ class MediaMonitorService : NotificationListenerService() {
                 activeControllers.clear()
             }
             LyricRepository.getInstance().updatePlaybackStatus(false)
+            FloatingLyricsVisibility.updatePlayback(FloatingLyricsPlayback.INACTIVE)
             return
+        }
+
+        controllers?.forEach { controller ->
+            if (allowedPackages.contains(controller.packageName)) {
+                MediaSessionVisibilityBridge.ensureVisible(this, controller)
+            }
         }
 
         NewPlayingAppNotifier.maybeNotify(this, controllers ?: emptyList(), configuredPackages)
@@ -338,26 +377,16 @@ class MediaMonitorService : NotificationListenerService() {
                                     checkServiceState() // Priority might have changed
 
                                     val primary = getPrimaryController()
-                                    if (primary != null && primary.packageName == controller.packageName) {
-                                        // Buggy apps don't always fire onMetadataChanged (e.g., Xiaomi Music with SuperLyric module).
-                                        // We manually compute the un-parsed hash here.
-                                        // If it differs from lastMetadataHash, they covertly changed the song.
-                                        val meta = primary.metadata
-                                        if (meta != null) {
-                                            val artHash = (meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                                                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART))?.hashCode() ?: 0
-                                            val currentHash = java.util.Objects.hash(
-                                                meta.getString(MediaMetadata.METADATA_KEY_TITLE),
-                                                meta.getString(MediaMetadata.METADATA_KEY_ARTIST),
-                                                primary.packageName,
-                                                meta.getLong(MediaMetadata.METADATA_KEY_DURATION),
-                                                artHash
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (primary != null && (
+                                            primary.sessionToken != lastMetadataSession ||
+                                                (primary.sessionToken == controller.sessionToken &&
+                                                    now - lastPlaybackMetadataCheckAt >= PLAYBACK_METADATA_POLL_MS)
                                             )
-                                            if (currentHash != lastMetadataHash) {
-                                                AppLogger.getInstance().d(TAG, "Caught unannounced metadata change via playback state!")
-                                                updateMetadataIfPrimary(primary)
-                                            }
-                                        }
+                                    ) {
+                                        // Some players skip onMetadataChanged. Poll the primary session as a fallback.
+                                        lastPlaybackMetadataCheckAt = now
+                                        updateMetadataIfPrimary(primary)
                                     }
 
                                     val suggestion = getSuggestionController()
@@ -370,14 +399,13 @@ class MediaMonitorService : NotificationListenerService() {
 
                             override fun onMetadataChanged(metadata: MediaMetadata?) {
                                 handler.post {
-                                    checkServiceState()
                                     updateMetadataIfPrimary(controller)
-                                    updateDiagnostics()
                                 }
                             }
                             
                             override fun onSessionDestroyed() {
                                 handler.post {
+                                    FloatingLyricsVisibility.endMediaSession(controller.sessionToken)
                                     recheckSessions() // Force full refresh
                                 }
                             }
@@ -445,9 +473,9 @@ class MediaMonitorService : NotificationListenerService() {
 
     private fun resetSessionTracking() {
         lastMetadataHash = 0
+        lastMetadataSession = null
+        lastPlaybackMetadataCheckAt = 0L
         lastComputedIsPlaying = null
-        lastAlbumArtTrackKey = null
-        lastAlbumArtHash = 0
         lastControllerSignatures = ""
     }
 
@@ -458,7 +486,8 @@ class MediaMonitorService : NotificationListenerService() {
         val primary = getPrimaryController()
         // STRICT: Only start service if primary is WHITELISTED
         val isWhitelisted = allowedPackages.contains(primary?.packageName)
-        val state = primary?.playbackState?.state
+        val playbackState = primary?.playbackState
+        val state = playbackState?.state
         val isPlaying = isWhitelisted && (
             state == PlaybackState.STATE_PLAYING ||
             state == PlaybackState.STATE_BUFFERING ||
@@ -467,6 +496,38 @@ class MediaMonitorService : NotificationListenerService() {
             state == PlaybackState.STATE_SKIPPING_TO_PREVIOUS ||
             state == PlaybackState.STATE_FAST_FORWARDING ||
             state == PlaybackState.STATE_REWINDING
+        )
+
+        val floatingPlayback = when {
+            isPlaying -> FloatingLyricsPlayback.PLAYING
+            isWhitelisted && state == PlaybackState.STATE_PAUSED -> FloatingLyricsPlayback.PAUSED
+            else -> FloatingLyricsPlayback.INACTIVE
+        }
+        val track = if (primary != null && floatingPlayback != FloatingLyricsPlayback.INACTIVE) {
+            val resolved = LyricRepository.getInstance().liveMetadata.value?.takeIf {
+                it.mediaSessionToken == primary.sessionToken
+            }
+            resolved?.toFloatingLyricsTrack() ?: primary.metadata?.let { metadata ->
+                FloatingLyricsTrack(
+                    player = primary.packageName,
+                    mediaId = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty().trim(),
+                    mediaUri = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_URI).orEmpty().trim(),
+                    title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().trim(),
+                    artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty().trim()
+                )
+            }
+        } else {
+            null
+        }
+        val floatingPrefs = prefs ?: AppPreferences.of(this)
+        val wasVisible = floatingPlayback == FloatingLyricsPlayback.PAUSED && FloatingLyricsVisibility.shouldShow(this, floatingPrefs)
+        val token = primary?.sessionToken?.takeIf { isWhitelisted }
+        if (token != null && state == PlaybackState.STATE_STOPPED) FloatingLyricsVisibility.endMediaSession(token)
+        FloatingLyricsVisibility.updatePlayback(
+            floatingPlayback, track, token.takeIf { state != PlaybackState.STATE_STOPPED },
+            isActuallyPlaying = state == PlaybackState.STATE_PLAYING,
+            wasVisible = wasVisible,
+            clock = playbackState.takeIf { floatingPlayback != FloatingLyricsPlayback.INACTIVE }.toLyricsClock(null),
         )
 
         val shouldForceStart = isPlaying && !LyricService.isAlive
@@ -514,6 +575,28 @@ class MediaMonitorService : NotificationListenerService() {
         }
     }
 
+    private fun syncPausedWindowBinding() {
+        val preferences = prefs ?: return
+        val shouldBind = isConnected &&
+            FloatingLyricsVisibility.session.value.playback == FloatingLyricsPlayback.PAUSED &&
+            FloatingLyricsVisibility.shouldShow(this, preferences)
+        if (!shouldBind) {
+            releasePausedWindowBinding()
+        } else if (!pausedWindowBound) {
+            pausedWindowBound = bindService(
+                Intent(this, LyricService::class.java),
+                pausedWindowConnection,
+                Context.BIND_AUTO_CREATE
+            )
+        }
+    }
+
+    private fun releasePausedWindowBinding() {
+        if (!pausedWindowBound) return
+        unbindService(pausedWindowConnection)
+        pausedWindowBound = false
+    }
+
     private fun getPrimaryController(): MediaController? {
         synchronized(activeControllers) {
             return MediaControllerSelection.selectPrimary(activeControllers, allowedPackages)
@@ -548,6 +631,9 @@ class MediaMonitorService : NotificationListenerService() {
     }
 
     private fun updateMetadataIfPrimary(controller: MediaController) {
+        val primary = getPrimaryController() ?: return
+        if (controller.sessionToken != primary.sessionToken) return
+
         val metadata = controller.metadata ?: return
         val playbackState = controller.playbackState
         val pkg = controller.packageName
@@ -561,13 +647,6 @@ class MediaMonitorService : NotificationListenerService() {
         val trackNumber = metadata.getLong(MediaMetadata.METADATA_KEY_TRACK_NUMBER).toInt()
         val duration = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
 
-        // (Suggestion logic moved to updateMetadataForSuggestion)
-
-        val primary = getPrimaryController() ?: return
-
-        // Only process if this IS the primary controller
-        if (controller.packageName != primary.packageName) return
-        
         // 2. CHECK WHITELIST - Strict blocking for Main UI
         if (!allowedPackages.contains(pkg)) {
             AppLogger.getInstance().log("Meta", "⛔ Ignored non-whitelisted: $pkg (Sent to suggestion only)")
@@ -578,8 +657,6 @@ class MediaMonitorService : NotificationListenerService() {
 
         val artBitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) 
                         ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        val artHash = artBitmap?.hashCode() ?: 0
-        
         val metadataHash = java.util.Objects.hash(
             rawTitle,
             rawArtist,
@@ -589,27 +666,22 @@ class MediaMonitorService : NotificationListenerService() {
             mediaUri,
             trackNumber,
             pkg,
-            duration,
-            artHash
+            duration
         )
+        val repo = LyricRepository.getInstance()
+        if (controller.sessionToken == lastMetadataSession && metadataHash == lastMetadataHash) {
+            repo.liveMetadata.value?.takeIf { it.packageName == pkg }?.let { track ->
+                publishAlbumArtIfChanged(track, artBitmap)
+            }
+            return
+        }
         if (BuildConfig.DEBUG) {
             AppLogger.getInstance().log(
                 TAG,
-                "[NotifyTrace] updateMetadataIfPrimary pkg=$pkg rawTitle=$rawTitle rawArtist=$rawArtist duration=$duration artHash=$artHash metadataHash=$metadataHash lastMetadataHash=$lastMetadataHash state=${playbackState?.state}"
+                "[NotifyTrace] updateMetadataIfPrimary pkg=$pkg rawTitle=$rawTitle rawArtist=$rawArtist duration=$duration hasArt=${artBitmap != null} metadataHash=$metadataHash lastMetadataHash=$lastMetadataHash state=${playbackState?.state}"
             )
         }
-        // SKIP DUPLICATE CHECK if this is a forced update (from whitelist change)
-        // We detect this via a transient flag or simply by checking if the LAST hash was from a DIFFERENT package?
-        // Simpler: We just rely on the fact that if we switched primary, the hash is likely different.
-        // BUT, if we re-enabled the SAME app, the hash might be identical to what we had before we disabled it?
-        // Actually, `activeControllers` mechanism in `updateControllers` handles the "switch", 
-        // but `updateMetadataIfPrimary` is called explicitly. 
-        // To be safe, we can relax this check OR ensure `lastMetadataHash` is reset in `recheckSessions`.
-        // For now, let's keep the check but ensure `recheckSessions` clears the last hash.
-        
-        if (metadataHash == lastMetadataHash) {
-            return
-        }
+        lastMetadataSession = controller.sessionToken
         lastMetadataHash = metadataHash
 
         AppLogger.getInstance().log("Meta", "✅ Processing Whitelisted: $pkg - $rawTitle")
@@ -620,6 +692,7 @@ class MediaMonitorService : NotificationListenerService() {
 
         // Load parser rule for this package
         val rule = ParserRuleHelper.getRuleForPackage(this, pkg)
+        val useNotificationLyrics = rule?.usesCarProtocol == true
 
         // Try restoring state if this is the first update for this package after a service restart
         var isDynamicLyricMode = packageLyricMode[pkg] ?: false
@@ -627,6 +700,26 @@ class MediaMonitorService : NotificationListenerService() {
 
         // Apply parsing rules if enabled
         if (rule != null && rule.enabled) {
+            if (!useNotificationLyrics) {
+                // Standard MediaSession player (usesCarProtocol = false):
+                // Never treat song switches by the same artist (e.g. when duration is 0)
+                // as dynamic notification lyric lines! Only sanitize redundant title-artist
+                // concatenation when applicable.
+                isDynamicLyricMode = false
+                packageLyricMode.remove(pkg)
+                packageRealTitle.remove(pkg)
+                packageRealArtist.remove(pkg)
+
+                val titleResolution = ParserRuleHelper.resolveTitleMetadata(rawTitle ?: "", rawArtist, rule)
+                if (titleResolution.parsed) {
+                    finalTitle = titleResolution.title
+                    finalArtist = titleResolution.artist
+                }
+
+                packageLastTitle[pkg] = rawTitle
+                packageLastArtist[pkg] = rawArtist
+                packageLastDuration[pkg] = duration
+            } else {
 
             // --- Anti-False-Positive Heuristics ---
             val isInstrumental = rawTitle?.contains("Instrument", ignoreCase = true) == true ||
@@ -634,7 +727,7 @@ class MediaMonitorService : NotificationListenerService() {
                                  rawTitle?.contains("伴奏") == true
             // NOTE: We only compare against album, not display title.
             // On many devices (Xiaomi etc.), DISPLAY_TITLE == TITLE, making the check useless.
-            val isLikelyRealTitle = !album.isNullOrEmpty() && rawTitle == album
+            val isLikelyRealTitle = album.isNotEmpty() && rawTitle == album
             val isFalsePositiveLyric = isInstrumental || isLikelyRealTitle
 
             // --- Read Previous State ---
@@ -730,13 +823,15 @@ class MediaMonitorService : NotificationListenerService() {
                 finalLyric  = rawTitle
             } else {
                 // --- STRATEGY 3: Parse-based detection (fallback for other formats) ---
-                // Case A: Title contains "Artist - Title" (e.g. bluetooth media)
-                val titleParse = ParserRuleHelper.parseWithRule(rawTitle ?: "", rule)
-                if (titleParse.third) {
-                    finalTitle  = titleParse.first
-                    finalArtist = titleParse.second
-                } else {
-                    // Case B: Artist contains "Artist - Title" AND Title is lyrics
+                // Case A: Title contains "Artist - Title" / "Title - Artist" (e.g. bluetooth media)
+                // Guard against overwriting a valid player artist with song subtitles such as
+                // "夜に駆ける - From THE FIRST TAKE" (artist "YOASOBI").
+                val titleResolution = ParserRuleHelper.resolveTitleMetadata(rawTitle ?: "", rawArtist, rule)
+                if (titleResolution.parsed) {
+                    finalTitle  = titleResolution.title
+                    finalArtist = titleResolution.artist
+                } else if (useNotificationLyrics) {
+                    // Case B: Artist contains "Artist - Title" AND Title is lyrics (car/notification protocol only)
                     val artistParse = ParserRuleHelper.parseWithRule(rawArtist ?: "", rule)
                     if (artistParse.third) {
                         val suspectedTitle  = artistParse.first
@@ -746,7 +841,7 @@ class MediaMonitorService : NotificationListenerService() {
                         val isAnomalousParse = isRiskySeparator &&
                                                suspectedTitle.contains("/") &&
                                                !suspectedArtist.contains("/")
-                        val signalAlbumMatch   = !album.isNullOrEmpty() && suspectedTitle == album
+                        val signalAlbumMatch   = album.isNotEmpty() && suspectedTitle == album
                         val signalSafeSeparator = !isRiskySeparator
                         val isConfirmedLyric   = signalSafeSeparator || signalAlbumMatch
 
@@ -769,6 +864,7 @@ class MediaMonitorService : NotificationListenerService() {
             packageLastArtist[pkg]   = rawArtist
             packageLastDuration[pkg] = duration
             packageLyricMode[pkg]    = isDynamicLyricMode
+            }
         }
 
         if (BuildConfig.DEBUG) {
@@ -778,8 +874,8 @@ class MediaMonitorService : NotificationListenerService() {
             )
         }
 
-        // Update PUBLIC Metadata (Main UI)
-        LyricRepository.getInstance().updateMediaMetadata(
+        val previousTrack = repo.liveMetadata.value
+        val track = repo.updateMediaMetadata(
             title = finalTitle ?: "Unknown",
             artist = finalArtist ?: "Unknown",
             packageName = pkg,
@@ -790,46 +886,57 @@ class MediaMonitorService : NotificationListenerService() {
             albumArtist = albumArtist,
             mediaId = mediaId,
             mediaUri = mediaUri,
-            trackNumber = trackNumber
+            trackNumber = trackNumber,
+            mediaSessionToken = controller.sessionToken,
         )
 
-        // Update Lyric if available
-        if (finalLyric != null) {
-            LyricRepository.getInstance().updateLyric(finalLyric, getAppName(pkg), "Notification")
+        // The parser also recovers the song identity for players that use the title field for lyrics.
+        if (useNotificationLyrics) {
+            finalLyric?.let { repo.updateLyric(it, getAppName(pkg), LyricRepository.API_PATH_NOTIFICATION) }
+        } else {
+            repo.clearNotificationLyrics(pkg)
         }
 
         // Some players auto-advance by publishing new metadata before sending a fresh
         // playback-state callback. Re-evaluate now so a delayed stop from the previous
         // track cannot dismiss the new focus notification.
-        checkServiceState()
+        if (!LyricService.isAlive || previousTrack?.withoutRawMetadata() != track.withoutRawMetadata()) {
+            checkServiceState()
+            updateDiagnostics()
+        }
 
         // --- Save state for persistence ---
         saveParserState(pkg, finalTitle, finalArtist, isDynamicLyricMode, duration)
 
-        updateAlbumArtIfTrackChanged(pkg, finalTitle, finalArtist, duration, artBitmap)
+        publishAlbumArtIfChanged(track, artBitmap)
     }
 
-    private fun updateAlbumArtIfTrackChanged(
-        pkg: String,
-        title: String?,
-        artist: String?,
-        duration: Long,
+    private fun publishAlbumArtIfChanged(
+        track: LyricRepository.MediaInfo,
         artBitmap: Bitmap?
     ) {
-        val trackKey = listOf(pkg, title.orEmpty(), artist.orEmpty(), duration).joinToString("|")
-        val liveArt = artBitmap?.takeIf { !it.isRecycled }
-        val artHash = liveArt?.hashCode() ?: 0
+        val repo = LyricRepository.getInstance()
+        val previous = repo.liveTrackAlbumArt.value
+        val published = previous?.bitmap?.takeIf { previous.trackKey == track.albumArtKey }
+        if (published != null && !published.isRecycled && artBitmap != null && !artBitmap.isRecycled &&
+            artBitmap.config != Bitmap.Config.HARDWARE && published.config == artBitmap.config &&
+            published.width == artBitmap.width && published.height == artBitmap.height &&
+            published.sameAs(artBitmap)
+        ) return
 
-        // Compare the artwork identity, not just "did this track ever have art".
-        // Some players publish the new track's title/artist while METADATA_KEY_ALBUM_ART
-        // still holds the PREVIOUS track's bitmap, then send the correct art in a later
-        // callback. Keying on a boolean latched that stale image in for the whole track.
-        if (trackKey == lastAlbumArtTrackKey && artHash == lastAlbumArtHash) return
-
-        lastAlbumArtTrackKey = trackKey
-        lastAlbumArtHash = artHash
-        val scaledArt = scaleDownBitmap(liveArt)
-        LyricRepository.getInstance().updateAlbumArt(scaledArt)
+        val scaledArt = scaleDownBitmap(artBitmap)
+        if (previous?.trackKey == track.albumArtKey) {
+            if (scaledArt == null || published === scaledArt) return
+            // A MediaSession IPC can return a fresh bitmap object for unchanged artwork.
+            if (published != null && !published.isRecycled && published.sameAs(scaledArt)) {
+                scaledArt.recycle()
+                return
+            }
+        }
+        repo.updateAlbumArt(track, scaledArt)
+        if (BuildConfig.DEBUG) {
+            AppLogger.getInstance().d(TAG, "[NotifyTrace] albumArtPublished pkg=${track.packageName} hasArt=${scaledArt != null}")
+        }
     }
 
     private fun saveParserState(pkg: String, title: String?, artist: String?, lyricMode: Boolean, duration: Long) {
@@ -928,14 +1035,16 @@ class MediaMonitorService : NotificationListenerService() {
         if (src.isRecycled) return null
         val w = src.width
         val h = src.height
-        val config = src.config ?: Bitmap.Config.ARGB_8888
+        val config = src.config?.takeUnless { it == Bitmap.Config.HARDWARE } ?: Bitmap.Config.ARGB_8888
         if (w <= MAX_ALBUM_ART_SIZE && h <= MAX_ALBUM_ART_SIZE) {
             return src.copy(config, false)
         }
         val scale = MAX_ALBUM_ART_SIZE.toFloat() / maxOf(w, h)
         val newW = (w * scale).toInt().coerceAtLeast(1)
         val newH = (h * scale).toInt().coerceAtLeast(1)
-        return src.scale(newW, newH)
+        val scaled = src.scale(newW, newH)
+        if (scaled.config != Bitmap.Config.HARDWARE) return scaled
+        return scaled.copy(config, false).also { scaled.recycle() }
     }
 
     companion object {
@@ -955,6 +1064,7 @@ class MediaMonitorService : NotificationListenerService() {
         private const val REBIND_RETRY_INTERVAL_MS = 5_000L
         /** Max dimension for stored album art; notification renderers downscale further. */
         private const val MAX_ALBUM_ART_SIZE = 320
+        private const val PLAYBACK_METADATA_POLL_MS = 250L
         
         // --- Dynamic Lyric State Tracking Maps ---
         private val packageLyricMode    = HashMap<String, Boolean>()
@@ -969,17 +1079,17 @@ class MediaMonitorService : NotificationListenerService() {
         // Singleton instance — set in onCreate, cleared in onDestroy
         @Volatile private var instance: MediaMonitorService? = null
 
+        internal fun currentLyricsPlayer(): MediaController? {
+            val monitor = instance ?: return null
+            return monitor.getPrimaryController()?.takeIf { it.packageName in monitor.allowedPackages }
+        }
+
         // 初始阶段属于“连接中”，不能把尚未完成首次绑定误报为“已断开”。
         private val _connectionStateFlow = kotlinx.coroutines.flow.MutableStateFlow(ConnectionState.CONNECTING)
         val connectionStateFlow: kotlinx.coroutines.flow.StateFlow<ConnectionState> get() = _connectionStateFlow
 
-        // 保留布尔状态流给旧调用方，实际状态统一由 connectionStateFlow 驱动。
-        private val _isConnectedFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
-        val isConnectedFlow: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _isConnectedFlow
-
         private fun updateConnectionState(state: ConnectionState) {
             _connectionStateFlow.value = state
-            _isConnectedFlow.value = state == ConnectionState.CONNECTED
         }
 
         // 兼容老调用方：读写代理到 StateFlow，保持单一状态源

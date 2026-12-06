@@ -52,6 +52,14 @@ object BackupCategories {
     /** All keys excluded from backup/restore (applied after category matching). */
     val EXCLUDED_KEYS = setOf("is_setup_complete")
 
+    internal const val FLOATING_LYRICS_LEAF_ID = "notif_floating"
+    internal const val LAB_LEAF_ID = "advanced_lab"
+    // New exports group these settings with floating lyrics. The original keys still match flat backups.
+    internal val FLOATING_LYRICS_LAB_KEYS = setOf(
+        LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED,
+        LabFeatureManager.KEY_FLOATING_WORD_HIGH_FPS_ENABLED
+    )
+
     // ═══════════════════════════════════════════════════════════════════════
     // 1. 胶囊 (Capsule / Super Island)
     // ═══════════════════════════════════════════════════════════════════════
@@ -62,11 +70,22 @@ object BackupCategories {
         subGroups = listOf(
             SubGroup("capsule_style", listOf(
                 "super_island_notification_style", "super_island_dual_line_mode", "super_island_lyric_mode",
-                "super_island_enabled", "capsule_render_mode"
+                "super_island_enabled", "capsule_render_mode",
+                // Keep forced scrolling state and its original value together,
+                // including when only the capsule style sub-group is selected.
+                "super_island_lyric_mode_forced_disable_scrolling",
+                "disable_lyric_scrolling_before_super_island_lyric_mode",
+                "full_super_island_forced_disable_scrolling",
+                "disable_lyric_scrolling_before_full_super_island"
             )),
             SubGroup("capsule_layout", listOf(
                 "super_island_full_lyric_show_left_cover",
                 "super_island_media_button_layout",
+                "super_island_show_progress_bar",
+                "super_island_small_island_show_progress_bar",
+                "super_island_collapsed_right_progress_ring",
+                "super_island_template18_text_modes",
+                "super_island_template18_button_action",
                 "super_island_text_limit_*",
                 "live_update_text_limit_chars"
             )),
@@ -103,9 +122,7 @@ object BackupCategories {
             SubGroup("notif_dynamic_icon", listOf(
                 "dynamic_icon_enabled", "dynamic_icon_style"
             )),
-            SubGroup("notif_floating", listOf(
-                "floating_*"
-            )),
+            SubGroup(FLOATING_LYRICS_LEAF_ID, listOf("floating_*")),
             SubGroup("notif_appearance", listOf(
                 "progress_bar_color_enabled", "oneui_capsule_color_mode",
                 AppPreferences.Keys.LIVE_UPDATE_SHOW_PROGRESS_BAR
@@ -127,6 +144,7 @@ object BackupCategories {
             "theme_*", "card_blur_enabled", "ui_use_miuix",
             AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE,
             "home_lyric_preview_display_modes", "home_lyric_preview_secondary_modes",
+            "fullscreen_playback_*",
             AppPreferences.Keys.MIUIX_THEME_COLOR_SOURCE, "material_theme_*",
             AppPreferences.Keys.MATERIAL_BLUR_RADIUS_DP
         ),
@@ -143,7 +161,8 @@ object BackupCategories {
                 "ui_use_miuix",
                 AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE,
                 "home_lyric_preview_display_modes",
-                "home_lyric_preview_secondary_modes"
+                "home_lyric_preview_secondary_modes",
+                "fullscreen_playback_*"
             ))
         )
     )
@@ -160,6 +179,7 @@ object BackupCategories {
             "predictive_back_animation_style",
             "service_enabled",
             "lyric_text_display_mode", "disable_lyric_scrolling",
+            AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES,
             AppPreferences.Keys.LASTFM_ENABLED,
             AppPreferences.Keys.APPLE_MUSIC_STOREFRONT,
             AppPreferences.Keys.APPLE_MUSIC_LANGUAGE
@@ -172,7 +192,8 @@ object BackupCategories {
                 "predictive_back_animation_style", "service_enabled"
             )),
             SubGroup("general_lyric_display", listOf(
-                "lyric_text_display_mode", "disable_lyric_scrolling"
+                "lyric_text_display_mode", "disable_lyric_scrolling",
+                AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES
             )),
             SubGroup("general_lastfm", listOf(AppPreferences.Keys.LASTFM_ENABLED)),
             SubGroup("general_apple_music", listOf(
@@ -232,7 +253,7 @@ object BackupCategories {
             AppPreferences.Keys.XMSF_NETWORK_CUSTOM_DURATION_MS
         ),
         subGroups = listOf(
-            SubGroup("advanced_lab", listOf("lab_*")),
+            SubGroup(LAB_LEAF_ID, listOf("lab_*")),
             SubGroup("advanced_offline", listOf("fully_offline_mode")),
             SubGroup("advanced_dev", listOf("dev_mode_enabled", "log_record_level")),
             SubGroup("advanced_lyric_dir", listOf(
@@ -280,6 +301,7 @@ object BackupCategories {
     }
 
     fun categoryForKey(key: String): Category? {
+        if (key in FLOATING_LYRICS_LAB_KEYS) return NOTIFICATIONS
         return keyToCategory.entries.firstOrNull { (pattern, _) ->
             matchesPattern(key, pattern)
         }?.value
@@ -332,6 +354,9 @@ object BackupCategories {
         val patterns = patternsForLeafIds(leafIds)
         return allPrefKeys.filter { key ->
             if (key in EXCLUDED_KEYS) return@filter false
+            if (key in FLOATING_LYRICS_LAB_KEYS) {
+                return@filter FLOATING_LYRICS_LEAF_ID in leafIds
+            }
             patterns.any { pattern -> matchesPattern(key, pattern) }
         }.toSet()
     }

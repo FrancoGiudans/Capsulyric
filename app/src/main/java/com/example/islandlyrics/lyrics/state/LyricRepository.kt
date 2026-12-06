@@ -23,13 +23,23 @@
 package com.example.islandlyrics.lyrics.state
 
 import android.graphics.Bitmap
+import android.media.session.MediaSession
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
 import com.example.islandlyrics.core.logging.AppLogger
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
 import com.example.islandlyrics.lyrics.online.parser.OnlineLyricParser
+import com.example.islandlyrics.lyrics.timing.AndroidLyricTextAnalysis
+import com.example.islandlyrics.lyrics.timing.SidecarTimingIndex
 import com.example.islandlyrics.integration.shizuku.ShizukuUserServiceRecycler
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Singleton repository to hold lyric state.
@@ -51,8 +61,26 @@ class LyricRepository private constructor() {
         val albumArtist: String = "",
         val mediaId: String = "",
         val mediaUri: String = "",
-        val trackNumber: Int = 0
+        val trackNumber: Int = 0,
+        internal val mediaSessionToken: MediaSession.Token? = null,
+    ) {
+        internal fun withoutRawMetadata(): MediaInfo =
+            if (rawTitle == title && rawArtist == artist) this else copy(rawTitle = title, rawArtist = artist)
+
+        internal val albumArtKey: AlbumArtKey
+            get() = AlbumArtKey(packageName, title, artist, duration, mediaId, mediaUri)
+    }
+
+    internal data class AlbumArtKey(
+        val packageName: String,
+        val title: String,
+        val artist: String,
+        val duration: Long,
+        val mediaId: String,
+        val mediaUri: String,
     )
+
+    internal data class TrackAlbumArt(val trackKey: AlbumArtKey, val bitmap: Bitmap?)
 
     // Atomic Lyric Container
     data class LyricInfo(
@@ -75,16 +103,17 @@ class LyricRepository private constructor() {
         val lyric: String,
         val translation: String?,
         val roma: String?,
-        val hasLyric: Boolean,
-        val hasTranslation: Boolean,
-        val hasSecondary: Boolean,
-        val lyricLineRaw: String?,
-        val translationLineRaw: String?,
-        val secondaryLineRaw: String?,
-        val lyricWordsPreview: String,
-        val translationWordsPreview: String,
-        val secondaryWordsPreview: String,
-        val extraKeys: List<String>,
+        val mode: String,
+        val registrationResult: String,
+        val serverApiVersion: Int?,
+        val documentId: String?,
+        val lineCount: Int,
+        val currentIndex: Int,
+        val wordsPreview: String,
+        val position: Long?,
+        val speed: Float?,
+        val playbackState: String?,
+        val stopReason: String? = null,
         val skipReason: String? = null,
         val timestamp: Long = System.currentTimeMillis()
     )
@@ -94,6 +123,7 @@ class LyricRepository private constructor() {
     val liveLyric = MutableLiveData<LyricInfo?>()
     val liveProgress = MutableLiveData<PlaybackProgress?>()
     val liveAlbumArt = MutableLiveData<Bitmap?>()
+    internal val liveTrackAlbumArt = MutableLiveData<TrackAlbumArt>()
     val liveSuperLyricDebug = MutableLiveData<SuperLyricDebugInfo?>()
 
     // Resolution state: distinguishes "still resolving" from "definitely no lyrics"
@@ -106,7 +136,11 @@ class LyricRepository private constructor() {
         val hasSyllable: Boolean,
         val sourceLabel: String? = null,
         val apiPath: String? = null,
-        val timelineCapability: TimelineCapability = TimelineCapability.NONE
+        val timelineCapability: TimelineCapability = TimelineCapability.NONE,
+        val receiveTranslation: Boolean = true,
+        val receiveRomanization: Boolean = true,
+        val writers: List<String> = emptyList(),
+        internal val sidecarTimings: SidecarTimingIndex = SidecarTimingIndex.EMPTY,
     )
     val liveParsedLyrics = MutableLiveData<ParsedLyricsInfo?>()
 
@@ -122,6 +156,35 @@ class LyricRepository private constructor() {
     private val sidecarStore = LyricSidecarStore()
     private val lyricSourceArbiter = LyricSourceArbiter()
     private val trackChangeDetector = TrackChangeDetector()
+    private val sidecarTimingScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var sidecarTimingJob: Job? = null
+
+    init {
+        // Observe the accepted snapshot on the main thread, including updates posted by a source.
+        sidecarTimingScope.launch {
+            liveParsedLyrics.observeForever { parsed ->
+                sidecarTimingJob?.cancel()
+                if (parsed == null || parsed.sidecarTimings !== SidecarTimingIndex.EMPTY) return@observeForever
+                val hasCandidates = parsed.lines.any { line ->
+                    (line.syllables?.size ?: 0) >= 2 &&
+                        ((parsed.receiveTranslation && !line.translation.isNullOrBlank()) ||
+                            (parsed.receiveRomanization && !line.roma.isNullOrBlank()))
+                }
+                if (!hasCandidates) return@observeForever
+
+                sidecarTimingJob = sidecarTimingScope.launch {
+                    val timing = withContext(Dispatchers.Default) {
+                        SidecarTimingIndex.prepare(
+                            parsed.lines, AndroidLyricTextAnalysis(), parsed.receiveTranslation, parsed.receiveRomanization,
+                        ) { ensureActive() }
+                    }
+                    if (liveParsedLyrics.value === parsed && timing !== SidecarTimingIndex.EMPTY) {
+                        liveParsedLyrics.value = parsed.copy(sidecarTimings = timing)
+                    }
+                }
+            }
+        }
+    }
 
     // Update methods
     fun updatePlaybackStatus(playing: Boolean) {
@@ -135,16 +198,18 @@ class LyricRepository private constructor() {
         app: String?,
         apiPath: String = "Unknown",
         translation: String? = null,
-        roma: String? = null
+        roma: String? = null,
+        receiveTranslation: Boolean = true,
+        receiveRomanization: Boolean = true
     ) {
         if (lyric == null || app == null) return
 
-        val normalizedTranslation = translation?.takeIf { it.isNotBlank() }
-        val normalizedRoma = roma?.takeIf { it.isNotBlank() }
+        val normalizedTranslation = translation?.takeIf { receiveTranslation && it.isNotBlank() }
+        val normalizedRoma = roma?.takeIf { receiveRomanization && it.isNotBlank() }
         if (lyric.isNotBlank() && (normalizedTranslation != null || normalizedRoma != null)) {
             sidecarStore.put(apiPath, lyric, normalizedTranslation, normalizedRoma)
         }
-        val sidecar = sidecarStore.find(apiPath, lyric)
+        val sidecar = sidecarStore.find(apiPath, lyric, receiveTranslation, receiveRomanization)
 
         val newInfo = LyricInfo(
             lyric = lyric,
@@ -184,6 +249,33 @@ class LyricRepository private constructor() {
         }
     }
 
+    internal fun clearNotificationLyrics(packageName: String) {
+        if (liveMetadata.value?.packageName != packageName) return
+
+        val parsed = liveParsedLyrics.value
+        val hasNotificationTimeline = parsed?.apiPath == API_PATH_NOTIFICATION
+        if (hasNotificationTimeline) {
+            updateParsedLyrics(emptyList(), hasSyllable = false)
+            postOrSet(liveCurrentLine, null)
+        }
+        if (liveLyric.value?.apiPath != API_PATH_NOTIFICATION) return
+
+        updateLyric("", packageName, "System")
+        if (parsed != null && !hasNotificationTimeline) {
+            liveCurrentLine.value?.takeIf { it in parsed.lines }?.let { line ->
+                updateLyric(
+                    lyric = line.text,
+                    app = parsed.sourceLabel ?: packageName,
+                    apiPath = parsed.apiPath ?: "Online API",
+                    translation = line.translation,
+                    roma = line.roma,
+                    receiveTranslation = parsed.receiveTranslation,
+                    receiveRomanization = parsed.receiveRomanization,
+                )
+            }
+        }
+    }
+
     fun updateLyricResolveState(state: LyricResolveState) {
         if (liveLyricResolveState.value != state) {
             postOrSet(liveLyricResolveState, state)
@@ -198,13 +290,6 @@ class LyricRepository private constructor() {
         val hasContent = liveLyric.value?.lyric?.isNotBlank() == true ||
             liveParsedLyrics.value?.lines?.isNotEmpty() == true
         updateLyricResolveState(if (hasContent) LyricResolveState.FOUND else LyricResolveState.NOT_FOUND)
-    }
-
-    fun updateLyricSidecars(
-        apiPath: String,
-        entries: Map<String, Pair<String?, String?>>
-    ) {
-        sidecarStore.putAll(apiPath, entries)
     }
 
     fun updateSuperLyricDebug(info: SuperLyricDebugInfo) {
@@ -222,8 +307,9 @@ class LyricRepository private constructor() {
         albumArtist: String = "",
         mediaId: String = "",
         mediaUri: String = "",
-        trackNumber: Int = 0
-    ) {
+        trackNumber: Int = 0,
+        mediaSessionToken: MediaSession.Token? = null,
+    ): MediaInfo {
         val newInfo = MediaInfo(
             title = title,
             artist = artist,
@@ -235,9 +321,10 @@ class LyricRepository private constructor() {
             albumArtist = albumArtist,
             mediaId = mediaId,
             mediaUri = mediaUri,
-            trackNumber = trackNumber
+            trackNumber = trackNumber,
+            mediaSessionToken = mediaSessionToken,
         )
-        if (liveMetadata.value == newInfo) return
+        if (liveMetadata.value == newInfo) return newInfo
 
         // Detect song change to clear old lyrics
         // FIX: Only clear if Title/Artist/Pkg actually changed significantly (not just tiny metadata ping)
@@ -253,6 +340,7 @@ class LyricRepository private constructor() {
 
         AppLogger.getInstance().log("Repo", "📝 Metadata Update: $title - $artist [$packageName]")
         postOrSet(liveMetadata, newInfo)
+        return newInfo
     }
 
     // Raw metadata for "Add Rule" suggestion (bypasses whitelist check in UI)
@@ -268,7 +356,8 @@ class LyricRepository private constructor() {
         postOrSet(liveProgress, newProgress)
     }
 
-    fun updateAlbumArt(bitmap: Bitmap?) {
+    internal fun updateAlbumArt(track: MediaInfo, bitmap: Bitmap?) {
+        postOrSet(liveTrackAlbumArt, TrackAlbumArt(track.albumArtKey, bitmap))
         val old = liveAlbumArt.value
         // Skip if same reference (e.g. duplicate metadata callback)
         if (old === bitmap) return
@@ -280,14 +369,30 @@ class LyricRepository private constructor() {
         hasSyllable: Boolean,
         sourceLabel: String? = null,
         apiPath: String? = null,
-        timelineCapability: TimelineCapability = TimelineCapability.NONE
-    ) {
-        val info = ParsedLyricsInfo(lines, hasSyllable, sourceLabel, apiPath, timelineCapability)
+        timelineCapability: TimelineCapability = TimelineCapability.NONE,
+        receiveTranslation: Boolean = true,
+        receiveRomanization: Boolean = true,
+        writers: List<String> = emptyList()
+    ): Boolean {
+        val info = ParsedLyricsInfo(
+            lines = lines,
+            hasSyllable = hasSyllable,
+            sourceLabel = sourceLabel,
+            apiPath = apiPath,
+            timelineCapability = timelineCapability,
+            receiveTranslation = receiveTranslation,
+            receiveRomanization = receiveRomanization,
+            writers = writers
+        )
         val acceptedInfo = lyricSourceArbiter.chooseParsedLyrics(
             current = liveParsedLyrics.value,
             candidate = info
-        ) ?: return
-        liveParsedLyrics.postValue(acceptedInfo)
+        ) ?: return false
+        val previous = liveParsedLyrics.value
+        val timing = previous?.takeIf {
+            it.sidecarTimings !== SidecarTimingIndex.EMPTY && it.copy(sidecarTimings = SidecarTimingIndex.EMPTY) == acceptedInfo
+        }?.sidecarTimings
+        postOrSet(liveParsedLyrics, timing?.let { acceptedInfo.copy(sidecarTimings = it) } ?: acceptedInfo)
         if (acceptedInfo.lines.isNotEmpty()) {
             updateLyricResolveState(LyricResolveState.FOUND)
         }
@@ -295,6 +400,7 @@ class LyricRepository private constructor() {
             "Repo",
             "📝 Parsed lyrics updated: ${lines.size} lines, syllable: $hasSyllable, capability=$timelineCapability"
         )
+        return true
     }
     
     fun updateCurrentLine(line: OnlineLyricFetcher.LyricLine?) {
@@ -354,6 +460,7 @@ class LyricRepository private constructor() {
     companion object {
         const val ACTION_REFRESH_DIAGNOSTICS = "com.example.islandlyrics.ACTION_REFRESH_DIAGNOSTICS"
         const val API_PATH_INSTRUMENTAL = "Instrumental"
+        internal const val API_PATH_NOTIFICATION = "Notification"
         private var instance: LyricRepository? = null
 
         @Synchronized

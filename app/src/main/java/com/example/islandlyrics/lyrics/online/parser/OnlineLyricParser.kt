@@ -47,6 +47,7 @@ internal object OnlineLyricParser {
     private val KRC_SYLLABLE_TOKEN_REGEX = Regex("""<(\d+),(\d+),(\d+)>""")
     private val BRACKET_WORD_REGEX = Regex("""(?m)^\[\d+(?:,\d+)?]\s*(?:<\d+,\d+,\d+>[^<\r\n]*)+""")
     private val QQ_LINE_SEGMENT_REGEX = Regex("""\[\d+,\d+\]""")
+    private val ENHANCED_LRC_TIME_REGEX = Regex("""<(\d{1,2}):([0-5]\d)\.(\d{2,3})>""")
 
     private fun hasKrcSyllableTokens(content: String): Boolean {
         return KRC_SYLLABLE_TOKEN_REGEX.containsMatchIn(content)
@@ -177,15 +178,52 @@ internal object OnlineLyricParser {
         for (i in timedLines.indices) {
             val startTime = timedLines[i].first
             val text = timedLines[i].second
-            val endTime = if (i < timedLines.size - 1) {
-                timedLines[i + 1].first
-            } else {
-                startTime + 5000
-            }
-            lines.add(OnlineLyricFetcher.LyricLine(startTime, endTime, text, null))
+            lines.add(parseLrcLine(startTime, timedLines.getOrNull(i + 1)?.first, text))
         }
 
         return lines
+    }
+
+    /** Enhanced LRC uses absolute word timestamps; ES/KRC comma tokens use separate parsers. */
+    internal fun parseLrcLine(startTime: Long, nextStartTime: Long?, text: String): OnlineLyricFetcher.LyricLine {
+        val line = OnlineLyricFetcher.LyricLine(startTime, nextStartTime ?: (startTime + 5000), text)
+        val matches = ENHANCED_LRC_TIME_REGEX.findAll(text).toList()
+        if (matches.isEmpty()) return line
+
+        val plainLine = line.copy(text = text.replace(ENHANCED_LRC_TIME_REGEX, ""))
+        if (plainLine.text.isBlank()) return plainLine
+
+        val times = matches.map { match ->
+            val fraction = match.groupValues[3]
+            match.groupValues[1].toLong() * 60000 + match.groupValues[2].toLong() * 1000 +
+                fraction.toLong() * if (fraction.length == 2) 10 else 1
+        }
+        val endTime = if (matches.last().range.last == text.lastIndex) {
+            times.last()
+        } else {
+            nextStartTime ?: (maxOf(startTime, times.last()) + 5000)
+        }
+        if (times.first() < startTime || endTime <= startTime || endTime < times.last() ||
+            (nextStartTime != null && endTime > nextStartTime) ||
+            times.zipWithNext().any { (start, end) -> end < start }
+        ) return plainLine
+
+        val syllables = buildList {
+            val prefix = text.substring(0, matches.first().range.first)
+            if (prefix.isNotEmpty()) {
+                add(OnlineLyricFetcher.SyllableInfo(startTime, times.first(), prefix))
+            }
+            matches.forEachIndexed { index, match ->
+                val wordText = text.substring(
+                    match.range.last + 1,
+                    matches.getOrNull(index + 1)?.range?.first ?: text.length
+                )
+                if (wordText.isNotEmpty()) {
+                    add(OnlineLyricFetcher.SyllableInfo(times[index], times.getOrNull(index + 1) ?: endTime, wordText))
+                }
+            }
+        }
+        return plainLine.copy(endTime = endTime, syllables = syllables)
     }
 
     fun parseSodaLyrics(
@@ -297,7 +335,50 @@ internal object OnlineLyricParser {
         return Regex("""\[\d{2}:\d{2}\.\d{2,3}]""").containsMatchIn(content)
     }
 
-    internal fun parseTtmlLyrics(ttmlContent: String): List<OnlineLyricFetcher.LyricLine> {
+    /**
+     * 判断歌词是否为纯音乐/伴奏提示行（对齐上游 `InstrumentalHelper.cs`）。
+     */
+    internal fun isInstrumentalLyrics(
+        parsedLines: List<OnlineLyricFetcher.LyricLine>?,
+        rawLyrics: String? = null
+    ): Boolean {
+        if (parsedLines?.size == 1 && isInstrumentalPromptText(parsedLines[0].text)) {
+            return true
+        }
+        val raw = rawLyrics.orEmpty()
+        if (raw.contains("纯音乐", ignoreCase = true) || raw.contains("No lyrics", ignoreCase = true)) {
+            return true
+        }
+        return INSTRUMENTAL_PROMPTS.any { raw.contains(it) }
+    }
+
+    internal fun isInstrumentalPromptText(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        val simplified = LyricChineseNormalizer.toSimplified(text).trim()
+        if (simplified in INSTRUMENTAL_PROMPTS) return true
+        return simplified.contains("纯音乐") ||
+            simplified.equals("no lyrics", ignoreCase = true) ||
+            (simplified.contains("没有填词") && simplified.contains("请您欣赏"))
+    }
+
+    private val INSTRUMENTAL_PROMPTS = setOf(
+        "纯音乐，请欣赏",
+        "纯音乐,请欣赏",
+        "此歌曲为没有填词的纯音乐，请您欣赏",
+        "此歌曲为DJ舞曲，请您欣赏",
+        "此歌曲为没有填词的DJ舞曲，请您欣赏"
+    )
+
+    internal fun parseTtmlDocument(ttmlContent: String): TtmlParser.TtmlParseResult {
+        val domResult = TtmlParser.parse(ttmlContent)
+        if (domResult.lines.isNotEmpty()) return domResult
+        return TtmlParser.TtmlParseResult(lines = parseTtmlLyricsRegexFallback(ttmlContent))
+    }
+
+    internal fun parseTtmlLyrics(ttmlContent: String): List<OnlineLyricFetcher.LyricLine> =
+        parseTtmlDocument(ttmlContent).lines
+
+    private fun parseTtmlLyricsRegexFallback(ttmlContent: String): List<OnlineLyricFetcher.LyricLine> {
         val lines = mutableListOf<OnlineLyricFetcher.LyricLine>()
         val lineRegex = Regex("<p\\b([^>]*)>(.*?)</p>", DOT_MATCHES_ALL)
         val spanRegex = Regex("<span\\b([^>]*)>(.*?)</span>", DOT_MATCHES_ALL)

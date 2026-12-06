@@ -39,6 +39,7 @@ import com.example.islandlyrics.feature.faq.FAQActivity
 import com.example.islandlyrics.feature.lastfm.LastFmSettingsActivity
 import com.example.islandlyrics.feature.settings.AboutActivity
 import com.example.islandlyrics.feature.settings.BackupImportCoordinator
+import com.example.islandlyrics.feature.settings.ThirdPartyImportUiState
 import com.example.islandlyrics.feature.settings.BackupImportOperation
 import com.example.islandlyrics.feature.settings.BackupImportStatus
 import com.example.islandlyrics.feature.settings.visibleStages
@@ -46,13 +47,18 @@ import com.example.islandlyrics.feature.settings.CommunityDialogState
 import com.example.islandlyrics.feature.settings.CommunityMarkdownBody
 import com.example.islandlyrics.feature.settings.ParserBackupPreviewReader
 import com.example.islandlyrics.feature.settings.buildCommunityMarkdown
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.Context
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -62,15 +68,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.islandlyrics.ui.adaptive.LocalAdaptiveHasStartRail
+import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
+import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
@@ -85,16 +101,17 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import com.example.islandlyrics.ui.miuix.preference.BlurOverlayDropdownPreference as SuperDropdown
 import top.yukonga.miuix.kmp.preference.SwitchPreference as SuperSwitch
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import com.example.islandlyrics.feature.update.miuix.MiuixUpdateDialog
+import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LauncherAliasManager
 import com.example.islandlyrics.core.settings.SettingsBackupManager
 import com.example.islandlyrics.core.settings.SettingsBackupManager.ParserConflict
 import com.example.islandlyrics.core.settings.BackupCategories
 import com.example.islandlyrics.core.settings.SettingsBackupManager.PreviewResult
-import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.core.settings.search.MainSettingsDialogType
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
@@ -121,7 +138,8 @@ import java.util.Locale
 @Composable
 @SuppressLint("BatteryLife")
 @Suppress("UNUSED_PARAMETER")
-fun MiuixSettingsScreen(
+internal fun MiuixSettingsScreen(
+    thirdPartyImporter: ThirdPartyImportUiState,
     onCheckUpdate: () -> Unit,
     onShowDiagnostics: () -> Unit,
     updateVersionText: String,
@@ -142,18 +160,26 @@ fun MiuixSettingsScreen(
     onNavigateAction: ((SettingsSearchAction.Navigate) -> Unit)? = null,
     showBackButton: Boolean = true,
     bottomBar: @Composable () -> Unit = {},
+    extraBottomPadding: Dp = 0.dp,
     onBottomBarVisibilityChange: (Boolean) -> Unit = {},
     updateReleaseInfo: UpdateChecker.ReleaseInfo? = null,
     onUpdateDismiss: () -> Unit = {},
-    onUpdateIgnore: (String) -> Unit = {}
+    onUpdateIgnore: (String) -> Unit = {},
+    isMasterPane: Boolean = false,
+    selectedDetailTarget: SettingsNavigationTarget? = null,
 ) {
     val context = LocalContext.current
+    val layoutInfo = LocalAppWindowLayout.current
+    val layoutDirection = LocalLayoutDirection.current
+    val hasStartRail = LocalAdaptiveHasStartRail.current
+    val focusManager = LocalFocusManager.current
     val resources = LocalResources.current
     val prefs = remember { context.getSharedPreferences("IslandLyricsPrefs", Context.MODE_PRIVATE) }
     val offlineModeEnabled = OfflineModeManager.isEnabled(context)
     val snackbarHostState = remember { MiuixSnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val backupImportCoordinator = remember(context) { BackupImportCoordinator(context) }
+    val canChooseImportSource = !backupImportCoordinator.isBusy && !thirdPartyImporter.busy
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
     val mainSettingBringIntoViewRequester = remember { BringIntoViewRequester() }
@@ -168,7 +194,6 @@ fun MiuixSettingsScreen(
     val backupImportFailedText = stringResource(R.string.settings_backup_import_failed)
     val sensitivePasswordInvalidText = stringResource(R.string.backup_sensitive_password_invalid)
     val devModeEnabled by LyricRepository.getInstance().devModeEnabled.observeAsState(false)
-    var floatingLyricsLabEnabled by remember { mutableStateOf(LabFeatureManager.isFloatingLyricsEnabled(prefs)) }
 
     // 设置页搜索栏状态
     var settingsSearchQuery by remember { mutableStateOf("") }
@@ -177,6 +202,7 @@ fun MiuixSettingsScreen(
     LaunchedEffect(settingsSearchExpanded) {
         if (settingsSearchExpanded) {
             searchHistory = SettingsSearchHistoryStore.getHistory(context)
+            listState.scrollToItem(0)
         }
     }
     val searchResults = remember(settingsSearchQuery, context) {
@@ -202,8 +228,18 @@ fun MiuixSettingsScreen(
     }
 
     LaunchedEffect(mainSettingHighlightKey) {
-        if (mainSettingHighlightKey != null) {
-            delay(120)
+        val key = mainSettingHighlightKey
+        if (key != null) {
+            val cardIndex = when (key) {
+                "key_filter_online_lyric_info_lines" -> 3
+                "key_recommend_media_app", "key_new_playing_app_alert" -> 5
+                "key_language", "key_hide_recents", "key_hide_launcher" -> 11
+                else -> null
+            }
+            if (cardIndex != null) {
+                listState.animateScrollToItem(cardIndex)
+            }
+            delay(150)
             mainSettingBringIntoViewRequester.bringIntoView()
         }
     }
@@ -432,17 +468,11 @@ fun MiuixSettingsScreen(
     }
 
     // State
-    var dynamicIconEnabled by remember { mutableStateOf(prefs.getBoolean("dynamic_icon_enabled", false)) }
-
     val showPrivacyDialog = remember { mutableStateOf(false) }
-    val showFeedbackPopup = remember { mutableStateOf(false) }
     val showHideLauncherDialog = remember { mutableStateOf(false) }
     var launcherHidden by remember { mutableStateOf(LauncherAliasManager.isHidden(context)) }
 
     MiuixBackHandler(enabled = showPrivacyDialog.value) { showPrivacyDialog.value = false }
-    MiuixBackHandler(enabled = showFeedbackPopup.value) { showFeedbackPopup.value = false }
-
-    val isHyperOsSupported = remember { RomUtils.isHyperOsVersionAtLeast(3, 0, 300) }
 
     fun checkNotificationPermission(): Boolean {
         return NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
@@ -453,16 +483,36 @@ fun MiuixSettingsScreen(
 
     var notificationGranted by remember { mutableStateOf(checkNotificationPermission()) }
     var postNotificationGranted by remember { mutableStateOf(checkPostNotificationPermission()) }
-    var newPlayingAppAlertEnabled by remember { mutableStateOf(prefs.getBoolean(NewPlayingAppNotifier.PREF_ENABLED, false)) }
+    var showPostNotificationSettings by remember { mutableStateOf(false) }
+    val postNotificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        postNotificationGranted = granted
+        showPostNotificationSettings = !granted
+    }
 
-    LaunchedEffect(isHyperOsSupported) {
-        if (!isHyperOsSupported) {
-            if (dynamicIconEnabled) {
-                dynamicIconEnabled = false
-                prefs.edit { putBoolean("dynamic_icon_enabled", false) }
-            }
+    fun openPostNotificationSettings() {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            })
         }
     }
+
+    fun requestPostNotificationPermission() {
+        if (postNotificationGranted) {
+            openPostNotificationSettings()
+        } else {
+            postNotificationLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    var newPlayingAppAlertEnabled by remember { mutableStateOf(prefs.getBoolean(NewPlayingAppNotifier.PREF_ENABLED, false)) }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -470,18 +520,10 @@ fun MiuixSettingsScreen(
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 notificationGranted = checkNotificationPermission()
                 postNotificationGranted = checkPostNotificationPermission()
-                floatingLyricsLabEnabled = LabFeatureManager.isFloatingLyricsEnabled(prefs)
             }
         }
-        val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED) {
-                floatingLyricsLabEnabled = LabFeatureManager.isFloatingLyricsEnabled(prefs)
-            }
-        }
-        prefs.registerOnSharedPreferenceChangeListener(prefListener)
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
@@ -510,16 +552,18 @@ fun MiuixSettingsScreen(
     }
 
     val popupShowing = showPrivacyDialog.value ||
-            showFeedbackPopup.value ||
+            showHideLauncherDialog.value ||
             updateReleaseInfo != null ||
             settingsSearchExpanded
 
-    fun handleSearchAction(action: SettingsSearchAction) {
+    fun handleSettingsAction(action: SettingsSearchAction) {
         when (action) {
+            SettingsSearchAction.RequestPostNotificationPermission -> requestPostNotificationPermission()
             is SettingsSearchAction.Navigate -> {
                 if (action.target == SettingsNavigationTarget.MAIN_SETTINGS) {
                     settingsSearchExpanded = false
                     settingsSearchQuery = ""
+                    focusManager.clearFocus()
                     mainSettingHighlightKey = action.targetItemKey
                 } else if (onNavigateAction != null) {
                     onNavigateAction(action)
@@ -545,30 +589,37 @@ fun MiuixSettingsScreen(
             }
             is SettingsSearchAction.TriggerDialog -> {
                 when (action.dialog) {
-                    MainSettingsDialogType.PRIVACY_NOTIFICATION_LISTENER -> showPrivacyDialog.value = true
-                    MainSettingsDialogType.HIDE_LAUNCHER -> showHideLauncherDialog.value = true
+                    MainSettingsDialogType.PRIVACY_NOTIFICATION_LISTENER -> {
+                        if (notificationGranted) {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        } else {
+                            showPrivacyDialog.value = true
+                        }
+                    }
+                    MainSettingsDialogType.HIDE_LAUNCHER -> {
+                        if (launcherHidden) {
+                            launcherHidden = false
+                            LauncherAliasManager.setAliasEnabled(context, true)
+                        } else {
+                            showHideLauncherDialog.value = true
+                        }
+                    }
                     MainSettingsDialogType.BACKUP_EXPORT -> showExportCategoryDialog = true
                     MainSettingsDialogType.BACKUP_IMPORT -> {
                         importSettingsLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
                     }
+                    MainSettingsDialogType.IMPORT_OTHER_APPS -> {
+                        if (canChooseImportSource) thirdPartyImporter.openSources()
+                    }
                     MainSettingsDialogType.LANGUAGE_PICKER -> {
-                        val intent = Intent(Settings.ACTION_APP_LOCALE_SETTINGS).apply {
-                            data = Uri.fromParts("package", context.packageName, null)
-                        }
-                        try {
-                            context.startActivity(intent)
-                        } catch (_: Exception) {
-                            try {
-                                context.startActivity(Intent(Settings.ACTION_LOCALE_SETTINGS))
-                            } catch (_: Exception) {}
-                        }
+                        mainSettingHighlightKey = "key_language"
                     }
                 }
             }
             is SettingsSearchAction.LaunchIntent -> {
                 try {
                     context.startActivity(action.intentBuilder(context))
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     // Ignore
                 }
             }
@@ -597,6 +648,81 @@ fun MiuixSettingsScreen(
                     }
                 } else {
                     {}
+                },
+                bottomContent = {
+                    val backdrop = LocalMiuixBlurBackdrop.current
+                    val blurEnabled = LocalMiuixBlurEnabled.current
+                    val searchInteractionSource = remember { MutableInteractionSource() }
+                    val isSearchFocused by searchInteractionSource.collectIsFocusedAsState()
+                    val useFrostedCapsule = !settingsSearchExpanded &&
+                        !isSearchFocused &&
+                        blurEnabled &&
+                        backdrop != null
+                    val searchCapsuleColor by animateColorAsState(
+                        targetValue = if (useFrostedCapsule) {
+                            MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        } else {
+                            MiuixTheme.colorScheme.surfaceContainerHigh
+                        },
+                        animationSpec = tween(durationMillis = 150),
+                        label = "MiuixSettingsSearchCapsuleColor",
+                    )
+
+                    val searchCutoutInsets = WindowInsets.displayCutout.only(
+                        if (hasStartRail) WindowInsetsSides.End else WindowInsetsSides.Horizontal
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (isMasterPane) Modifier else Modifier.windowInsetsPadding(searchCutoutInsets)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SearchBar(
+                            modifier = Modifier
+                                .then(
+                                    if (isMasterPane) Modifier.fillMaxWidth()
+                                    else Modifier.widthIn(max = layoutInfo.maxReadableWidth).fillMaxWidth()
+                                )
+                                .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+                            inputField = {
+                                InputField(
+                                    query = settingsSearchQuery,
+                                    onQueryChange = { settingsSearchQuery = it },
+                                    onSearch = { },
+                                    expanded = settingsSearchExpanded,
+                                    onExpandedChange = { settingsSearchExpanded = it },
+                                    label = stringResource(R.string.settings_search),
+                                    color = searchCapsuleColor,
+                                    interactionSource = searchInteractionSource,
+                                )
+                            },
+                            outsideEndAction = {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 44.dp)
+                                        .clickable(
+                                            interactionSource = null,
+                                            indication = null,
+                                        ) {
+                                            settingsSearchExpanded = false
+                                            settingsSearchQuery = ""
+                                            focusManager.clearFocus()
+                                        }
+                                        .padding(start = 12.dp, end = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.backup_dialog_cancel),
+                                        style = MiuixTheme.textStyles.main,
+                                        color = MiuixTheme.colorScheme.primary,
+                                    )
+                                }
+                            },
+                            insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 0.dp),
+                            expanded = settingsSearchExpanded,
+                            onExpandedChange = { settingsSearchExpanded = it }
+                        ) { }
+                    }
                 }
             )
         },
@@ -604,7 +730,8 @@ fun MiuixSettingsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = 82.dp),
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp + extraBottomPadding),
                 contentAlignment = Alignment.BottomCenter
             ) {
                 MiuixSnackbarHost(
@@ -615,52 +742,41 @@ fun MiuixSettingsScreen(
         },
         bottomBar = bottomBar,
     ) { padding ->
+        val singlePaneHorizontalExtra = if (!isMasterPane && layoutInfo.widthDp > layoutInfo.maxReadableWidth) {
+            (layoutInfo.widthDp - layoutInfo.maxReadableWidth) / 2
+        } else {
+            0.dp
+        }
+        val masterHighlightColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
+        val masterRowModifier: (SettingsNavigationTarget) -> Modifier = { target ->
+            if (isMasterPane && selectedDetailTarget == target) {
+                Modifier.background(masterHighlightColor)
+            } else {
+                Modifier
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .miuixPageScroll(scrollBehavior),
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding(),
-                bottom = padding.calculateBottomPadding() + 116.dp
-            )
-        ) {
-            // 搜索栏顶部留白，与其他页面 +12.dp 顶间距统一，避免贴顶栏
-            item { Spacer(modifier = Modifier.height(12.dp)) }
-            item {
-                SearchBar(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    inputField = {
-                        InputField(
-                            query = settingsSearchQuery,
-                            onQueryChange = { settingsSearchQuery = it },
-                            onSearch = { },
-                            expanded = settingsSearchExpanded,
-                            onExpandedChange = { settingsSearchExpanded = it },
-                            label = stringResource(R.string.settings_search)
-                        )
-                    },
-                    outsideEndAction = {
-                        Text(
-                            modifier = Modifier
-                                .clickable(
-                                    interactionSource = null,
-                                    indication = null,
-                                ) {
-                                    settingsSearchExpanded = false
-                                    settingsSearchQuery = ""
-                                }
-                                .padding(start = 12.dp),
-                            text = stringResource(R.string.backup_dialog_cancel),
-                            color = MiuixTheme.colorScheme.primary,
-                        )
-                    },
-                    insideMargin = androidx.compose.ui.unit.DpSize(0.dp, 0.dp),
-                    expanded = settingsSearchExpanded,
-                    onExpandedChange = { settingsSearchExpanded = it }
-                ) { }
+            contentPadding = if (isMasterPane) {
+                PaddingValues(
+                    start = padding.calculateStartPadding(layoutDirection),
+                    top = padding.calculateTopPadding() + 4.dp,
+                    end = 4.dp,
+                    bottom = padding.calculateBottomPadding() + 24.dp + extraBottomPadding
+                )
+            } else {
+                padding.adaptiveContentPadding(
+                    layoutDirection = layoutDirection,
+                    extraTop = 4.dp,
+                    extraBottom = 24.dp + extraBottomPadding,
+                    extraStart = singlePaneHorizontalExtra,
+                    extraEnd = singlePaneHorizontalExtra,
+                )
             }
-
+        ) {
             if (settingsSearchExpanded) {
                 if (settingsSearchQuery.isBlank()) {
                     if (searchHistory.isNotEmpty()) {
@@ -766,7 +882,9 @@ fun MiuixSettingsScreen(
                                             SettingsSearchHistoryStore.addHistory(context, settingsSearchQuery.trim())
                                             searchHistory = SettingsSearchHistoryStore.getHistory(context)
                                             settingsSearchExpanded = false
-                                            handleSearchAction(item.action)
+                                            settingsSearchQuery = ""
+                                            focusManager.clearFocus()
+                                            handleSettingsAction(item.action)
                                         }
                                     )
                                 }
@@ -775,61 +893,80 @@ fun MiuixSettingsScreen(
                     }
                 }
             } else {
-                item { Spacer(modifier = Modifier.height(8.dp)) }
-
-            // ═══ 1. Core ═══
-            item { SmallTitle(text = stringResource(R.string.settings_core_header)) }
+            // ═══ 1. Display & Appearance ═══ (index 0, 1)
+            item { SmallTitle(text = stringResource(R.string.settings_display_appearance_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     SuperArrow(
                         title = stringResource(R.string.settings_capsule_notification),
+                        modifier = masterRowModifier(SettingsNavigationTarget.CAPSULE_NOTIFICATION),
                         onClick = onOpenCapsuleNotification
                     )
-                    if (floatingLyricsLabEnabled) {
-                        SuperArrow(
-                            title = stringResource(R.string.settings_floating_lyrics),
-                            onClick = {
-                                onOpenDesktopLyrics?.invoke()
-                                    ?: onOpenCustomSettings()
-                            }
-                        )
-                    }
+                    SuperArrow(
+                        title = stringResource(R.string.settings_floating_lyrics),
+                        modifier = masterRowModifier(SettingsNavigationTarget.DESKTOP_LYRICS),
+                        onClick = {
+                            onOpenDesktopLyrics?.invoke()
+                                ?: onOpenCustomSettings()
+                        }
+                    )
+                    SuperArrow(
+                        title = stringResource(R.string.page_title_personalization),
+                        modifier = masterRowModifier(SettingsNavigationTarget.APP_UI),
+                        onClick = onOpenCustomSettings
+                    )
                 }
             }
 
-            // ═══ 2. General ═══
-            item { SmallTitle(text = stringResource(R.string.settings_general_header)) }
+            // ═══ 2. Lyrics & Sources ═══ (index 2, 3)
+            item { SmallTitle(text = stringResource(R.string.settings_lyrics_sources_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    // 个性化设置（仅保留 App 界面内容）
                     SuperArrow(
-                        title = stringResource(R.string.page_title_personalization),
-                        onClick = onOpenCustomSettings
+                        title = stringResource(R.string.settings_local_lyrics_title),
+                        summary = stringResource(R.string.settings_local_lyrics_directories),
+                        modifier = masterRowModifier(SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES),
+                        onClick = onOpenLocalLyricDirectories
                     )
-
-                    // Language
-                    val langOptions = listOf("", "en", "zh-CN", "zh-TW", "ja")
-                    val langNames = listOf(
-                        stringResource(R.string.lang_sys_default),
-                        stringResource(R.string.lang_english),
-                        stringResource(R.string.lang_chinese),
-                        stringResource(R.string.lang_chinese_traditional),
-                        stringResource(R.string.lang_japanese)
-                    )
-                    val currentLangCode = ThemeHelper.getLanguage(context)
-                    val currentLangIndex = langOptions.indexOf(currentLangCode).takeIf { it >= 0 } ?: 0
-                    
-                    SuperDropdown(
-                        title = stringResource(R.string.settings_language),
-                        items = langNames,
-                        selectedIndex = currentLangIndex,
-                        onSelectedIndexChange = { index ->
-                            val code = langOptions[index]
-                            ThemeHelper.setLanguage(context, code)
-                            (context as? Activity)?.recreate()
+                    if (!offlineModeEnabled) {
+                        SuperArrow(
+                            title = stringResource(R.string.online_lyric_rematch_title),
+                            summary = stringResource(R.string.online_lyric_rematch_settings_desc),
+                            modifier = masterRowModifier(SettingsNavigationTarget.ONLINE_LYRIC_REMATCH),
+                            onClick = {
+                                onOpenOnlineLyricRematch?.invoke()
+                                    ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugActivity::class.java))
+                            }
+                        )
+                        SuperArrow(
+                            title = stringResource(R.string.apple_music_settings_title),
+                            summary = stringResource(R.string.apple_music_settings_summary),
+                            modifier = masterRowModifier(SettingsNavigationTarget.APPLE_MUSIC),
+                            onClick = {
+                                handleSettingsAction(SettingsSearchAction.Navigate(SettingsNavigationTarget.APPLE_MUSIC))
+                            }
+                        )
+                    }
+                    var filterOnlineLyricInfoLines by remember {
+                        mutableStateOf(AppPreferences.isOnlineLyricInfoFilterEnabled(prefs))
+                    }
+                    SuperSwitch(
+                        title = stringResource(R.string.settings_filter_online_lyric_info_lines),
+                        summary = stringResource(R.string.settings_filter_online_lyric_info_lines_desc),
+                        checked = filterOnlineLyricInfoLines,
+                        modifier = mainSettingModifier("key_filter_online_lyric_info_lines"),
+                        onCheckedChange = {
+                            filterOnlineLyricInfoLines = it
+                            prefs.edit { putBoolean(AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES, it) }
                         }
                     )
+                }
+            }
 
+            // ═══ 3. Players & Services ═══ (index 4, 5)
+            item { SmallTitle(text = stringResource(R.string.settings_players_services_header)) }
+            item {
+                Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     // Recommend Media App
                     var recommendMediaAppEnabled by remember { mutableStateOf(prefs.getBoolean("recommend_media_app", true)) }
                     SuperSwitch(
@@ -860,35 +997,56 @@ fun MiuixSettingsScreen(
                         }
                     )
 
-                    // Hide Recents
-                    var hideRecentsEnabled by remember { mutableStateOf(prefs.getBoolean("hide_recents_enabled", false)) }
-                    SuperSwitch(
-                        title = stringResource(R.string.settings_hide_recents),
-                        summary = stringResource(R.string.settings_hide_recents_desc),
-                        checked = hideRecentsEnabled,
-                        modifier = mainSettingModifier("key_hide_recents"),
-                        onCheckedChange = {
-                            hideRecentsEnabled = it
-                            prefs.edit { putBoolean("hide_recents_enabled", it) }
+                    if (!offlineModeEnabled) {
+                        SuperArrow(
+                            title = stringResource(R.string.lastfm_title),
+                            summary = stringResource(R.string.lastfm_settings_summary),
+                            modifier = masterRowModifier(SettingsNavigationTarget.LAST_FM),
+                            onClick = {
+                                onOpenLastFm?.invoke()
+                                    ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
+                            }
+                        )
+                    }
+                }
+            }
+
+            // ═══ 4. Data & Backup ═══ (index 6, 7)
+            item { SmallTitle(text = stringResource(R.string.settings_data_backup_header)) }
+            item {
+                Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    SuperArrow(
+                        title = stringResource(R.string.title_cache_management),
+                        summary = stringResource(R.string.settings_cache_management_desc),
+                        modifier = masterRowModifier(SettingsNavigationTarget.CACHE_MANAGEMENT),
+                        onClick = {
+                            onOpenCacheManagement?.invoke()
+                                ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.cache.CacheManagementActivity::class.java))
                         }
                     )
-                    SuperSwitch(
-                        title = stringResource(R.string.settings_hide_launcher),
-                        summary = stringResource(R.string.settings_hide_launcher_desc),
-                        checked = launcherHidden,
-                        onCheckedChange = { newValue ->
-                            if (newValue) {
-                                showHideLauncherDialog.value = true
-                            } else {
-                                launcherHidden = false
-                                LauncherAliasManager.setAliasEnabled(context, true)
-                            }
+                    SuperArrow(
+                        title = stringResource(R.string.settings_backup_export),
+                        summary = stringResource(R.string.settings_backup_export_desc),
+                        onClick = {
+                            if (!thirdPartyImporter.importing) showExportCategoryDialog = true
                         }
+                    )
+                    SuperArrow(
+                        title = stringResource(R.string.settings_backup_import),
+                        summary = stringResource(R.string.settings_backup_import_desc),
+                        onClick = {
+                            if (!thirdPartyImporter.importing) importSettingsLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
+                        }
+                    )
+                    SuperArrow(
+                        title = stringResource(R.string.settings_import_other_apps),
+                        summary = stringResource(R.string.settings_import_other_apps_desc),
+                        onClick = { if (canChooseImportSource) thirdPartyImporter.openSources() }
                     )
                 }
             }
 
-            // ═══ 3. Permissions ═══
+            // ═══ 5. Permissions ═══ (index 8, 9)
             item { SmallTitle(text = stringResource(R.string.settings_permissions_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -908,97 +1066,99 @@ fun MiuixSettingsScreen(
                         title = stringResource(R.string.perm_post_notif),
                         summary = stringResource(R.string.perm_post_notif_desc),
                         checked = postNotificationGranted,
-                        onCheckedChange = {
-                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                            intent.data = Uri.fromParts("package", context.packageName, null)
-                            context.startActivity(intent)
-                        }
+                        onCheckedChange = { requestPostNotificationPermission() }
                     )
-
+                    if (showPostNotificationSettings && !postNotificationGranted) {
+                        SuperArrow(
+                            title = stringResource(R.string.main_status_open_settings),
+                            onClick = { openPostNotificationSettings() }
+                        )
+                    }
 
                     SuperArrow(
                         title = stringResource(R.string.settings_general_battery),
                         summary = stringResource(R.string.summary_optimize_battery),
                         onClick = {
-                            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                            intent.data = "package:${context.packageName}".toUri()
-                            context.startActivity(intent)
+                            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                data = "package:${context.packageName}".toUri()
+                            }
+                            try {
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                                try {
+                                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                } catch (_: Exception) {}
+                            }
                         }
                     )
                 }
             }
 
-            // ═══ 4. Lyric Tools（本地歌词 + 歌词工具）═══
-            item { SmallTitle(text = stringResource(R.string.settings_lyric_tools_header)) }
+            // ═══ 6. General ═══ (index 10, 11)
+            item { SmallTitle(text = stringResource(R.string.settings_general_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    SuperArrow(
-                        title = stringResource(R.string.settings_local_lyrics_title),
-                        summary = stringResource(R.string.settings_local_lyrics_directories),
-                        onClick = onOpenLocalLyricDirectories
+                    // Language
+                    val langOptions = listOf("", "en", "zh-CN", "zh-TW", "ja")
+                    val langNames = listOf(
+                        stringResource(R.string.lang_sys_default),
+                        stringResource(R.string.lang_english),
+                        stringResource(R.string.lang_chinese),
+                        stringResource(R.string.lang_chinese_traditional),
+                        stringResource(R.string.lang_japanese)
                     )
-                    SuperArrow(
-                        title = stringResource(R.string.title_cache_management),
-                        summary = stringResource(R.string.settings_cache_management_desc),
-                        onClick = {
-                            onOpenCacheManagement?.invoke()
-                                ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.cache.CacheManagementActivity::class.java))
+                    val currentLangCode = ThemeHelper.getLanguage(context)
+                    val currentLangIndex = langOptions.indexOf(currentLangCode).takeIf { it >= 0 } ?: 0
+
+                    SuperDropdown(
+                        title = stringResource(R.string.settings_language),
+                        items = langNames,
+                        selectedIndex = currentLangIndex,
+                        modifier = mainSettingModifier("key_language"),
+                        onSelectedIndexChange = { index ->
+                            val code = langOptions[index]
+                            ThemeHelper.setLanguage(context, code)
+                            (context as? Activity)?.recreate()
                         }
                     )
-                    if (!offlineModeEnabled) {
-                        SuperArrow(
-                            title = stringResource(R.string.online_lyric_rematch_title),
-                            summary = stringResource(R.string.online_lyric_rematch_settings_desc),
-                            onClick = {
-                                onOpenOnlineLyricRematch?.invoke()
-                                    ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugActivity::class.java))
-                            }
-                        )
-                        SuperArrow(
-                            title = stringResource(R.string.lastfm_title),
-                            summary = stringResource(R.string.lastfm_settings_summary),
-                            onClick = {
-                                onOpenLastFm?.invoke()
-                                ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
-                            }
-                        )
-                        SuperArrow(
-                            title = stringResource(R.string.apple_music_settings_title),
-                            summary = stringResource(R.string.apple_music_settings_summary),
-                            onClick = {
-                                context.startActivity(Intent(context, com.example.islandlyrics.feature.applemusic.AppleMusicSettingsActivity::class.java))
-                            }
-                        )
-                    }
-                }
-            }
-            item { SmallTitle(text = stringResource(R.string.settings_backup_header)) }
-            item {
-                Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    SuperArrow(
-                        title = stringResource(R.string.settings_backup_export),
-                        summary = stringResource(R.string.settings_backup_export_desc),
-                        onClick = {
-                            showExportCategoryDialog = true
+
+                    // Hide Recents
+                    var hideRecentsEnabled by remember { mutableStateOf(prefs.getBoolean("hide_recents_enabled", false)) }
+                    SuperSwitch(
+                        title = stringResource(R.string.settings_hide_recents),
+                        summary = stringResource(R.string.settings_hide_recents_desc),
+                        checked = hideRecentsEnabled,
+                        modifier = mainSettingModifier("key_hide_recents"),
+                        onCheckedChange = {
+                            hideRecentsEnabled = it
+                            prefs.edit { putBoolean("hide_recents_enabled", it) }
                         }
                     )
-                    SuperArrow(
-                        title = stringResource(R.string.settings_backup_import),
-                        summary = stringResource(R.string.settings_backup_import_desc),
-                        onClick = {
-                            importSettingsLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
+                    SuperSwitch(
+                        title = stringResource(R.string.settings_hide_launcher),
+                        summary = stringResource(R.string.settings_hide_launcher_desc),
+                        checked = launcherHidden,
+                        modifier = mainSettingModifier("key_hide_launcher"),
+                        onCheckedChange = { newValue ->
+                            if (newValue) {
+                                showHideLauncherDialog.value = true
+                            } else {
+                                launcherHidden = false
+                                LauncherAliasManager.setAliasEnabled(context, true)
+                            }
                         }
                     )
                 }
             }
 
-            // ═══ 5. Help & About ═══
+            // ═══ 7. Help & About ═══ (index 12, 13)
             item { SmallTitle(text = stringResource(R.string.settings_help_about_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     SuperArrow(
                         title = stringResource(R.string.faq_title),
                         summary = stringResource(R.string.summary_faq),
+                        modifier = masterRowModifier(SettingsNavigationTarget.FAQ),
                         onClick = {
                             onOpenFaq?.invoke()
                                 ?: context.startActivity(Intent(context, FAQActivity::class.java))
@@ -1007,6 +1167,7 @@ fun MiuixSettingsScreen(
                     if (!offlineModeEnabled) {
                         SuperArrow(
                             title = stringResource(R.string.settings_community_header),
+                            modifier = masterRowModifier(SettingsNavigationTarget.COMMUNITY),
                             onClick = {
                                 onOpenCommunity?.invoke()
                             }
@@ -1015,6 +1176,7 @@ fun MiuixSettingsScreen(
                     SuperArrow(
                         title = stringResource(R.string.about_title),
                         summary = stringResource(R.string.settings_about_capsulyric),
+                        modifier = masterRowModifier(SettingsNavigationTarget.ABOUT),
                         onClick = {
                             onOpenAbout?.invoke()
                                 ?: context.startActivity(Intent(context, AboutActivity::class.java))
@@ -1030,11 +1192,13 @@ fun MiuixSettingsScreen(
                         SuperArrow(
                             title = stringResource(R.string.title_diagnostics),
                             summary = stringResource(R.string.summary_diagnostics),
+                            modifier = masterRowModifier(SettingsNavigationTarget.DIAGNOSTICS),
                             onClick = onShowDiagnostics
                         )
                         SuperArrow(
                             title = stringResource(R.string.title_lab),
                             summary = stringResource(R.string.diag_lab_page_desc),
+                            modifier = masterRowModifier(SettingsNavigationTarget.LAB),
                             onClick = {
                                 onOpenLab?.invoke()
                                     ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.lab.LabActivity::class.java))
@@ -1052,10 +1216,10 @@ fun MiuixSettingsScreen(
             show = showPrivacyDialog.value,
             onDismissRequest = { showPrivacyDialog.value = false }
         ) {
-            androidx.compose.material3.Text(
+            Text(
                 text = stringResource(R.string.dialog_privacy_message),
                 color = MiuixTheme.colorScheme.onSurface,
-                fontSize = MiuixTheme.textStyles.body2.fontSize,
+                style = MiuixTheme.textStyles.body2,
                 modifier = Modifier.padding(bottom = 24.dp)
             )
             Row(
@@ -1090,10 +1254,10 @@ fun MiuixSettingsScreen(
             show = showHideLauncherDialog.value,
             onDismissRequest = { showHideLauncherDialog.value = false }
         ) {
-            androidx.compose.material3.Text(
+            Text(
                 text = stringResource(R.string.dialog_hide_launcher_message),
                 color = MiuixTheme.colorScheme.onSurface,
-                fontSize = MiuixTheme.textStyles.body2.fontSize,
+                style = MiuixTheme.textStyles.body2,
                 modifier = Modifier.padding(bottom = 24.dp)
             )
             Row(
@@ -1409,6 +1573,7 @@ fun MiuixSettingsScreen(
             }
         }
 
+        MiuixThirdPartyImportDialogs(thirdPartyImporter)
         backupImportCoordinator.status?.let { status ->
             MiuixBackupImportProgressDialog(status = status)
         }

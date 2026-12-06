@@ -3,6 +3,8 @@ package com.example.islandlyrics
 import android.content.ComponentName
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.example.islandlyrics.core.update.UpdateChecker
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.runtime.service.LyricService
@@ -13,7 +15,8 @@ import com.example.islandlyrics.feature.oobe.OobeActivity
 import com.example.islandlyrics.feature.main.MainActivity
 import com.example.islandlyrics.feature.logviewer.LogViewerActivity
 import com.example.islandlyrics.feature.customsettings.CustomSettingsActivity
-import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRenderer
+import com.example.islandlyrics.feature.debug.BackgroundBlurDebugActivity
+import com.example.islandlyrics.core.settings.LabFeatureManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -24,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -60,8 +64,13 @@ fun MiuixDebugCenterScreen(
 
     // Floating Lyrics toggle state
     val canDrawOverlays = remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        canDrawOverlays.value = Settings.canDrawOverlays(context)
+    }
     var floatingLyricsEnabled by remember {
-        mutableStateOf(prefs.getBoolean(FloatingLyricsRenderer.PREF_KEY, false))
+        mutableStateOf(LabFeatureManager.isFloatingLyricsEnabled(prefs))
     }
 
     // Update dialog states
@@ -115,6 +124,18 @@ fun MiuixDebugCenterScreen(
                                 Toast.makeText(context, "Debug Activity not found", Toast.LENGTH_SHORT).show()
                             }
                         }
+                    )
+                    SuperArrow(
+                        title = "SuperLyric 数据对照",
+                        summary = "查看 API 原始回调、应用转换结果与处理原因",
+                        onClick = {
+                            context.startActivity(Intent(context, com.example.islandlyrics.feature.superlyricdebug.SuperLyricDebugActivity::class.java))
+                        }
+                    )
+                    SuperArrow(
+                        title = stringResource(R.string.debug_background_blur_title),
+                        summary = stringResource(R.string.debug_background_blur_summary),
+                        onClick = { context.startActivity(Intent(context, BackgroundBlurDebugActivity::class.java)) },
                     )
                     SuperArrow(
                         title = "Custom Settings Page",
@@ -260,7 +281,7 @@ fun MiuixDebugCenterScreen(
                                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                     Uri.parse("package:${context.packageName}")
                                 )
-                                context.startActivity(intent)
+                                overlayPermissionLauncher.launch(intent)
                             }
                         )
                     } else {
@@ -270,7 +291,7 @@ fun MiuixDebugCenterScreen(
                             checked = floatingLyricsEnabled,
                             onCheckedChange = { enabled ->
                                 floatingLyricsEnabled = enabled
-                                prefs.edit().putBoolean(FloatingLyricsRenderer.PREF_KEY, enabled).apply()
+                                LabFeatureManager.setFloatingLyricsEnabled(context, enabled)
                             }
                         )
                     }

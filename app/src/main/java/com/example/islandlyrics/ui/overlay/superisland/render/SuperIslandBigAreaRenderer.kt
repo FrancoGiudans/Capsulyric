@@ -37,12 +37,14 @@ internal object SuperIslandBigAreaRenderer {
             dualLineText.primary,
             config.leftNoCoverTextWeight
         ).ifEmpty { "♪" }
-        val rightText = SuperIslandLyricLayout.takeByWeight(
+        val rightText = config.rightTextPolicy?.prefix(dualLineText.secondary ?: dualLineText.primary)
+            ?: SuperIslandLyricLayout.takeByWeight(
             dualLineText.secondary ?: dualLineText.primary,
             config.rightTextWeight
         ).ifEmpty { "♪" }
 
         applyTwoColumnText(
+            config = config,
             showLeftCover = false,
             islandKey = null,
             leftText = leftText,
@@ -63,7 +65,10 @@ internal object SuperIslandBigAreaRenderer {
         showHighlightColor: Boolean,
         title: String = "",
         artist: String = "",
-        enableStandardFullLyricScrolling: Boolean = false
+        fullLyricUsesDedicatedRightColumn: Boolean = false,
+        rightProgressRingEnabled: Boolean = false,
+        progressPercent: Int = 0,
+        progressReachColor: String = "#757575"
     ) {
         if (config.lyricMode == "full") {
             applyFullMode(
@@ -76,7 +81,10 @@ internal object SuperIslandBigAreaRenderer {
                 showHighlightColor = showHighlightColor,
                 title = title,
                 artist = artist,
-                enableStandardFullLyricScrolling = enableStandardFullLyricScrolling
+                fullLyricUsesDedicatedRightColumn = fullLyricUsesDedicatedRightColumn,
+                rightProgressRingEnabled = rightProgressRingEnabled,
+                progressPercent = progressPercent,
+                progressReachColor = progressReachColor
             )
             return
         }
@@ -89,7 +97,10 @@ internal object SuperIslandBigAreaRenderer {
                 islandKey = islandKey,
                 showHighlightColor = showHighlightColor,
                 title = title,
-                artist = artist
+                artist = artist,
+                rightProgressRingEnabled = rightProgressRingEnabled,
+                progressPercent = progressPercent,
+                progressReachColor = progressReachColor
             )
             return
         }
@@ -98,18 +109,23 @@ internal object SuperIslandBigAreaRenderer {
             titleWithArtist.ifBlank { "♪" },
             if (showLeftCover) config.leftWithCoverTextWeight else config.leftNoCoverTextWeight
         ).ifEmpty { "♪" }
-        val rightLyric = SuperIslandLyricLayout.takeByWeight(
+        val rightLyric = config.rightTextPolicy?.prefix(displayLyric.ifBlank { "♪" })
+            ?: SuperIslandLyricLayout.takeByWeight(
             displayLyric.ifBlank { "♪" },
             config.rightTextWeight
         ).ifEmpty { "♪" }
 
         applyTwoColumnText(
+            config = config,
             showLeftCover = showLeftCover,
             islandKey = islandKey,
             leftText = leftTitle,
             rightText = rightLyric,
             showHighlightColor = showHighlightColor,
-            narrowLeftFont = null
+            narrowLeftFont = null,
+            rightProgressRingEnabled = rightProgressRingEnabled,
+            progressPercent = progressPercent,
+            progressReachColor = progressReachColor
         )
     }
 
@@ -123,14 +139,12 @@ internal object SuperIslandBigAreaRenderer {
         showHighlightColor: Boolean,
         title: String,
         artist: String,
-        enableStandardFullLyricScrolling: Boolean
+        fullLyricUsesDedicatedRightColumn: Boolean,
+        rightProgressRingEnabled: Boolean,
+        progressPercent: Int,
+        progressReachColor: String
     ) {
-        val lyricCandidates = if (enableStandardFullLyricScrolling) {
-            sequenceOf(displayLyric, fullLyric)
-        } else {
-            sequenceOf(fullLyric, displayLyric)
-        }
-        val resolvedLyric = lyricCandidates
+        val resolvedLyric = sequenceOf(displayLyric, fullLyric)
             .firstOrNull { !SuperIslandTextResolver.isPlaceholder(it) }
             .orEmpty()
         val hasLyric = resolvedLyric.isNotBlank()
@@ -144,7 +158,10 @@ internal object SuperIslandBigAreaRenderer {
                 islandKey = islandKey,
                 showHighlightColor = showHighlightColor,
                 title = title,
-                artist = artist
+                artist = artist,
+                rightProgressRingEnabled = rightProgressRingEnabled,
+                progressPercent = progressPercent,
+                progressReachColor = progressReachColor
             )
             return
         }
@@ -157,17 +174,22 @@ internal object SuperIslandBigAreaRenderer {
             } else {
                 config.leftNoCoverTextWeight
             },
-            rightMaxWeight = config.rightTextWeight
+            rightMaxWeight = config.rightTextWeight,
+            rightPolicy = config.rightTextPolicy
         )
 
         applyTwoColumnText(
+            config = config,
             showLeftCover = showLeftCover,
             islandKey = islandKey,
             leftText = split.left.ifEmpty { "♪" },
             rightText = split.right.ifEmpty { "♪" },
             showHighlightColor = showHighlightColor,
             narrowLeftFont = false,
-            useMatchingRightColumn = enableStandardFullLyricScrolling
+            useMatchingRightColumn = fullLyricUsesDedicatedRightColumn,
+            rightProgressRingEnabled = rightProgressRingEnabled,
+            progressPercent = progressPercent,
+            progressReachColor = progressReachColor
         )
     }
 
@@ -177,7 +199,10 @@ internal object SuperIslandBigAreaRenderer {
         islandKey: String?,
         showHighlightColor: Boolean,
         title: String,
-        artist: String
+        artist: String,
+        rightProgressRingEnabled: Boolean,
+        progressPercent: Int,
+        progressReachColor: String
     ) {
         val leftText = SuperIslandLyricLayout.takeByWeight(
             title.ifBlank { "♪" },
@@ -189,24 +214,37 @@ internal object SuperIslandBigAreaRenderer {
         ).ifEmpty { "♪" }
 
         applyTwoColumnText(
+            config = config,
+            calibrateRight = false,
             showLeftCover = showLeftCover,
             islandKey = islandKey,
             leftText = leftText,
             rightText = rightText,
             showHighlightColor = showHighlightColor,
-            narrowLeftFont = false
+            narrowLeftFont = false,
+            rightProgressRingEnabled = rightProgressRingEnabled,
+            progressPercent = progressPercent,
+            progressReachColor = progressReachColor
         )
     }
 
     private fun BigIslandArea.applyTwoColumnText(
+        config: SuperIslandLyricRenderConfig,
         showLeftCover: Boolean,
         islandKey: String?,
         leftText: String,
         rightText: String,
         showHighlightColor: Boolean,
         narrowLeftFont: Boolean?,
-        useMatchingRightColumn: Boolean = false
+        useMatchingRightColumn: Boolean = false,
+        rightProgressRingEnabled: Boolean = false,
+        progressPercent: Int = 0,
+        progressReachColor: String = "#757575",
+        calibrateRight: Boolean = true
     ) {
+        val visibleRightText = config.rightPreviewText ?: if (calibrateRight) {
+            config.rightTextPolicy?.prefix(rightText)?.ifEmpty { "♪" } ?: rightText
+        } else rightText
         imageTextInfoLeft {
             type = 1
             if (showLeftCover) {
@@ -223,18 +261,32 @@ internal object SuperIslandBigAreaRenderer {
                 }
             }
         }
-        if (useMatchingRightColumn) {
+        if (rightProgressRingEnabled) {
+            progressTextInfo {
+                textInfo {
+                    title = visibleRightText
+                    this.showHighlightColor = showHighlightColor
+                    narrowFont = false
+                }
+                progressInfo {
+                    isCCW = true
+                    progress = progressPercent.coerceIn(0, 100)
+                    colorReach = progressReachColor
+                    colorUnReach = "#333333"
+                }
+            }
+        } else if (useMatchingRightColumn) {
             imageTextInfoRight {
                 type = 2
                 textInfo {
-                    this.title = rightText
+                    this.title = visibleRightText
                     this.showHighlightColor = showHighlightColor
                     narrowFont = false
                 }
             }
         } else {
             this.textInfo = TextInfo().apply {
-                this.title = rightText
+                this.title = visibleRightText
                 this.showHighlightColor = showHighlightColor
                 narrowFont = false
             }

@@ -23,6 +23,7 @@
 package com.example.islandlyrics.ui.overlay.display
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.ui.overlay.model.LyricPresentation
 
 internal data class ParsedLyricDisplayState(
     val scrollingMode: ScrollingMode = ScrollingMode.NONE,
@@ -44,6 +45,11 @@ internal data class ParsedLyricDisplayState(
         }
     }
 
+    fun sharedTranslationInGap(position: Long): OnlineLyricFetcher.SharedTranslation? =
+        lines?.firstNotNullOfOrNull { it.sharedTranslation?.takeIf { shared ->
+            position >= shared.startTime && position < shared.endTime
+        } }
+
     fun currentLineIndex(position: Long): Int {
         val currentLines = lines ?: return -1
         return if (timelineCapability == LyricRepository.TimelineCapability.ACTIVE_LINE_ONLY) {
@@ -62,11 +68,11 @@ internal data class ParsedLyricDisplayState(
         return currentLines.getOrNull(index - 1)
     }
 
-    fun nextLine(index: Int): OnlineLyricFetcher.LyricLine? {
+    fun nextLine(index: Int, offset: Int = 1): OnlineLyricFetcher.LyricLine? {
         val currentLines = lines ?: return null
-        if (index < 0) return null
+        if (index < 0 || offset < 1) return null
         if (timelineCapability != LyricRepository.TimelineCapability.MULTI_LINE) return null
-        return currentLines.getOrNull(index + 1)
+        return currentLines.getOrNull(index + offset)
     }
 
     fun lineIndexBefore(position: Long): Int {
@@ -106,3 +112,13 @@ internal data class ParsedLyricDisplayState(
         }
     }
 }
+
+internal fun OnlineLyricFetcher.LyricLine.toDisplayLine() = LyricPresentation.DisplayLine(
+    text = text,
+    romanization = roma?.takeIf(String::isNotBlank),
+    translation = translation?.takeIf(String::isNotBlank),
+    startTime = startTime,
+    endTime = endTime,
+    syllables = syllables,
+    sharedTranslation = sharedTranslation,
+)

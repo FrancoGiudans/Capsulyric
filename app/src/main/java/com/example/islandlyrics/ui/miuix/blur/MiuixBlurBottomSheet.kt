@@ -1,7 +1,7 @@
 /*
  * This file is part of Capsulyric (IslandLyrics).
  * Portions of this file are derived from or based on compose-miuix-ui/miuix
- * (https://github.com/compose-miuix-ui/miuix), version 0.9.3.
+ * (https://github.com/compose-miuix-ui/miuix), version 0.9.4.
  *
  * Original: Copyright 2025, compose-miuix-ui contributors
  * Original license: Apache License 2.0 (full text: LICENSES/Apache-2.0.txt)
@@ -34,6 +34,8 @@
 package com.example.islandlyrics.ui.miuix.blur
 
 import android.os.Build
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -47,6 +49,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
@@ -56,10 +59,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -84,8 +89,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
@@ -125,9 +130,13 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.shader.isRenderEffectSupported
 import top.yukonga.miuix.kmp.theme.Colors
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.TextStyles
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.DialogLayout
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 
@@ -189,15 +198,23 @@ fun MiuixBlurBottomSheet(
     dragHandleColor: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.2f),
     allowDismiss: Boolean = true,
     enableNestedScroll: Boolean = true,
-    @Suppress("UNUSED_PARAMETER")
     renderInRootScaffold: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val backdrop = LocalMiuixBlurBackdrop.current
+    val backdrop = if (renderInRootScaffold) {
+        LocalMiuixRootBackdrop.current ?: LocalMiuixBlurBackdrop.current
+    } else {
+        LocalMiuixBlurBackdrop.current
+    }
     val blurEnabled = LocalMiuixBlurEnabled.current
     val shouldUseBlur = blurEnabled && backdrop != null
+    val edgeHighlightPref = LocalMiuixBlurEdgeHighlightEnabled.current
+    val popupHostAvailable = LocalMiuixPopupHostAvailable.current
     val colorScheme = MiuixTheme.colorScheme
-    val panelColor = MiuixTheme.colorScheme.surface
+    val textStyles = MiuixTheme.textStyles
+    val callerContentColor = LocalContentColor.current
+    val windowDimmingColor = colorScheme.windowDimming
+    val panelColor = colorScheme.surface
     val isLightPanel = panelColor.luminance() > 0.5f
     val sheetContentColors = if (isLightPanel) {
         val secondaryVariant = lerp(panelColor, Color.Black, 0.08f)
@@ -208,11 +225,26 @@ fun MiuixBlurBottomSheet(
     } else {
         colorScheme
     }
+    val edgeHighlightEnabled = shouldUseBlur && edgeHighlightPref && isRenderEffectSupported()
+    val borderAlpha = when {
+        !edgeHighlightEnabled -> MiuixBlurStyleDefaults.BottomSheetBorderAlpha
+        isLightPanel -> MiuixBlurStyleDefaults.BottomSheetLightEdgeAlpha
+        else -> MiuixBlurStyleDefaults.BottomSheetDarkEdgeAlpha
+    }
     val borderColor = if (isLightPanel) {
-        Color.White
+        colorScheme.onPrimary
     } else {
-        MiuixTheme.colorScheme.onSurface
-    }.copy(alpha = MiuixBlurStyleDefaults.BottomSheetBorderAlpha)
+        colorScheme.onSurface
+    }.copy(alpha = borderAlpha)
+
+    val windowInfo = LocalWindowInfo.current
+    val effectiveSheetMaxWidth = remember(sheetMaxWidth, windowInfo.containerDpSize.width) {
+        if (sheetMaxWidth == 420.dp && windowInfo.containerDpSize.width >= 600.dp) {
+            520.dp
+        } else {
+            sheetMaxWidth
+        }
+    }
 
     MiuixBlurBottomSheetContent(
         show = show,
@@ -222,7 +254,7 @@ fun MiuixBlurBottomSheet(
         endAction = endAction,
         enableWindowDim = enableWindowDim,
         cornerRadius = cornerRadius,
-        sheetMaxWidth = sheetMaxWidth,
+        sheetMaxWidth = effectiveSheetMaxWidth,
         onDismissRequest = onDismissRequest,
         onDismissFinished = onDismissFinished,
         outsideMargin = outsideMargin,
@@ -231,11 +263,18 @@ fun MiuixBlurBottomSheet(
         dragHandleColor = dragHandleColor,
         allowDismiss = allowDismiss,
         enableNestedScroll = enableNestedScroll,
+        renderInRootScaffold = renderInRootScaffold,
+        popupHostAvailable = popupHostAvailable,
         panelColor = panelColor,
+        windowDimmingColor = windowDimmingColor,
         shouldUseBlur = shouldUseBlur,
+        blurEnabled = blurEnabled,
+        edgeHighlightPref = edgeHighlightPref,
         backdrop = backdrop,
         borderColor = borderColor,
         sheetContentColors = sheetContentColors,
+        textStyles = textStyles,
+        callerContentColor = callerContentColor,
         content = content,
     )
 }
@@ -259,11 +298,18 @@ private fun MiuixBlurBottomSheetContent(
     dragHandleColor: Color,
     allowDismiss: Boolean,
     enableNestedScroll: Boolean,
+    renderInRootScaffold: Boolean,
+    popupHostAvailable: Boolean,
     panelColor: Color,
+    windowDimmingColor: Color,
     shouldUseBlur: Boolean,
+    blurEnabled: Boolean,
+    edgeHighlightPref: Boolean,
     backdrop: Backdrop?,
     borderColor: Color,
     sheetContentColors: Colors,
+    textStyles: TextStyles,
+    callerContentColor: Color,
     content: @Composable () -> Unit,
 ) {
     val animationProgress = remember { Animatable(0f, visibilityThreshold = 0.0001f) }
@@ -321,66 +367,31 @@ private fun MiuixBlurBottomSheetContent(
         for (target in dragSnapChannel) dragOffsetY.snapTo(target)
     }
 
-    Dialog(
-        onDismissRequest = { currentOnDismissRequest?.invoke() },
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
-        val dialogView = LocalView.current
-        val dialogDispatcher = remember { NavigationEventDispatcher() }
-        val dialogDispatcherOwner = remember(dialogDispatcher) {
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dialogDispatcher
-            }
-        }
-        DisposableEffect(dialogView) {
-            if (Build.VERSION.SDK_INT >= 33) {
-                val backDispatcher = dialogView.findOnBackInvokedDispatcher()
-                if (backDispatcher != null) {
-                    val input = OnBackInvokedDefaultInput(backDispatcher)
-                    dialogDispatcher.addInput(input)
-                    onDispose { dialogDispatcher.removeInput(input) }
-                } else {
-                    onDispose { }
-                }
-            } else {
-                onDispose { }
-            }
-        }
-
+    val hostContent: @Composable (includeFallbackPopupHost: Boolean) -> Unit = { includeFallbackPopupHost ->
         val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
-        val currentDismiss by rememberUpdatedState(currentOnDismissRequest)
 
-        CompositionLocalProvider(
-            LocalNavigationEventDispatcherOwner provides dialogDispatcherOwner
-        ) {
-            NavigationBackHandler(
-                state = navEventState,
-                isBackEnabled = show,
-                onBackCancelled = { coroutineScope.launch { resetGesture() } },
-                onBackCompleted = {
-                    if (allowDismiss) {
-                        coroutineScope.launch {
-                            val windowHeightPx = with(density) { windowInfo.containerDpSize.height.toPx() }
-                            animateBlurSheetDismissOffScreen(
-                                dragOffsetY = dragOffsetY,
-                                sheetHeightPx = sheetHeightPx.intValue,
-                                windowHeightPx = windowHeightPx,
-                                dimAlpha = dimAlpha,
-                            ) {
-                                requestDismiss()
-                            }
+        NavigationBackHandler(
+            state = navEventState,
+            isBackEnabled = show,
+            onBackCancelled = { coroutineScope.launch { resetGesture() } },
+            onBackCompleted = {
+                if (allowDismiss) {
+                    coroutineScope.launch {
+                        val windowHeightPx = with(density) { windowInfo.containerDpSize.height.toPx() }
+                        animateBlurSheetDismissOffScreen(
+                            dragOffsetY = dragOffsetY,
+                            sheetHeightPx = sheetHeightPx.intValue,
+                            windowHeightPx = windowHeightPx,
+                            dimAlpha = dimAlpha,
+                        ) {
+                            requestDismiss()
                         }
-                    } else {
-                        coroutineScope.launch { resetGesture() }
                     }
-                },
-            )
-        }
+                } else {
+                    coroutineScope.launch { resetGesture() }
+                }
+            },
+        )
 
         LaunchedEffect(allowDismiss) {
             // Collect inside a single coroutine so the per-frame `transitionState` ticks during a
@@ -400,84 +411,157 @@ private fun MiuixBlurBottomSheetContent(
                 }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (enableWindowDim) {
-                val baseColor = MiuixTheme.colorScheme.windowDimming
+        CompositionLocalProvider(
+            LocalMiuixBlurBackdrop provides backdrop,
+            LocalMiuixBlurEnabled provides blurEnabled,
+            LocalMiuixBlurEdgeHighlightEnabled provides edgeHighlightPref,
+            LocalContentColor provides callerContentColor,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (enableWindowDim) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawBehind {
+                                drawRect(
+                                    windowDimmingColor.copy(
+                                        alpha = windowDimmingColor.alpha * dimAlpha.floatValue * animationProgress.value
+                                    )
+                                )
+                            },
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .drawBehind {
-                            drawRect(
-                                baseColor.copy(alpha = baseColor.alpha * dimAlpha.floatValue * animationProgress.value)
-                            )
-                        },
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    // Key on `allowDismiss` so the gesture coroutine restarts with the latest closure
-                    // when the consumer toggles it; otherwise the in-flight detector keeps the stale value.
-                    .pointerInput(allowDismiss) {
-                        detectTapGestures(
-                            onTap = {
-                                if (allowDismiss) {
-                                    requestDismiss()
-                                }
-                            },
-                        )
-                    }
-                    .semantics {
-                        if (allowDismiss) {
-                            onClick(label = "Dismiss") {
-                                requestDismiss()
-                                true
+                        .then(
+                            if (defaultWindowInsetsPadding) {
+                                Modifier.windowInsetsPadding(
+                                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
+                                )
+                            } else {
+                                Modifier
                             }
+                        )
+                        // Key on `allowDismiss` so the gesture coroutine restarts with the latest closure
+                        // when the consumer toggles it; otherwise the in-flight detector keeps the stale value.
+                        .pointerInput(allowDismiss) {
+                            detectTapGestures(
+                                onTap = {
+                                    if (allowDismiss) {
+                                        requestDismiss()
+                                    }
+                                },
+                            )
                         }
-                    },
-                contentAlignment = Alignment.BottomCenter,
-            ) {
-                val sheetModifier = modifier.graphicsLayer {
-                    val progress = animationProgress.value
-                    val currentHeight = sheetHeightPx.intValue.toFloat()
-                    val windowHeightPx = with(density) { windowInfo.containerDpSize.height.toPx() }
-                    val baseOffset = if (currentHeight > 0) currentHeight else windowHeightPx
-                    translationY = baseOffset * (1f - progress) + dragOffsetY.value
-                }
+                        .semantics {
+                            if (allowDismiss) {
+                                onClick(label = "Dismiss") {
+                                    requestDismiss()
+                                    true
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    val sheetModifier = modifier.graphicsLayer {
+                        val progress = animationProgress.value
+                        val currentHeight = sheetHeightPx.intValue.toFloat()
+                        val windowHeightPx = with(density) { windowInfo.containerDpSize.height.toPx() }
+                        val baseOffset = if (currentHeight > 0) currentHeight else windowHeightPx
+                        translationY = baseOffset * (1f - progress) + dragOffsetY.value
+                    }
 
-                BlurBottomSheetPanel(
-                    title = title,
-                    startAction = startAction,
-                    endAction = endAction,
-                    cornerRadius = cornerRadius,
-                    sheetMaxWidth = sheetMaxWidth,
-                    outsideMargin = outsideMargin,
-                    insideMargin = insideMargin,
-                    defaultWindowInsetsPadding = defaultWindowInsetsPadding,
-                    dragHandleColor = dragHandleColor,
-                    allowDismiss = allowDismiss,
-                    enableNestedScroll = enableNestedScroll,
-                    panelColor = panelColor,
-                    shouldUseBlur = shouldUseBlur,
-                    backdrop = backdrop,
-                    borderColor = borderColor,
-                    sheetContentColors = sheetContentColors,
-                    sheetHeightPx = sheetHeightPx,
-                    dragOffsetY = dragOffsetY,
-                    dimAlpha = dimAlpha,
-                    dragSnapChannel = dragSnapChannel,
-                    onDismissRequest = {
-                        if (allowDismiss) {
-                            requestDismiss()
-                        }
-                    },
-                    dismissState = requestDismiss,
-                    modifier = sheetModifier,
-                    content = content,
-                )
+                    BlurBottomSheetPanel(
+                        title = title,
+                        startAction = startAction,
+                        endAction = endAction,
+                        cornerRadius = cornerRadius,
+                        sheetMaxWidth = sheetMaxWidth,
+                        outsideMargin = outsideMargin,
+                        insideMargin = insideMargin,
+                        defaultWindowInsetsPadding = defaultWindowInsetsPadding,
+                        dragHandleColor = dragHandleColor,
+                        allowDismiss = allowDismiss,
+                        enableNestedScroll = enableNestedScroll,
+                        panelColor = panelColor,
+                        shouldUseBlur = shouldUseBlur,
+                        backdrop = backdrop,
+                        borderColor = borderColor,
+                        sheetContentColors = sheetContentColors,
+                        textStyles = textStyles,
+                        sheetHeightPx = sheetHeightPx,
+                        dragOffsetY = dragOffsetY,
+                        dimAlpha = dimAlpha,
+                        dragSnapChannel = dragSnapChannel,
+                        onDismissRequest = {
+                            if (allowDismiss) {
+                                requestDismiss()
+                            }
+                        },
+                        dismissState = requestDismiss,
+                        modifier = sheetModifier,
+                        content = content,
+                    )
+                }
+                if (includeFallbackPopupHost) {
+                    MiuixBlurPopupHost()
+                }
             }
-            MiuixBlurPopupHost()
+        }
+    }
+
+    if (popupHostAvailable) {
+        val visibleState = remember { mutableStateOf(false) }
+        visibleState.value = show || internalVisible.value
+        DialogLayout(
+            visible = visibleState,
+            enableWindowDim = false,
+            enterTransition = EnterTransition.None,
+            exitTransition = ExitTransition.None,
+            enableAutoLargeScreen = false,
+            renderInRootScaffold = renderInRootScaffold,
+        ) {
+            hostContent(false)
+        }
+    } else {
+        Dialog(
+            onDismissRequest = { currentOnDismissRequest?.invoke() },
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = true,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            val dialogView = LocalView.current
+            val dialogDispatcher = remember { NavigationEventDispatcher() }
+            val dialogDispatcherOwner = remember(dialogDispatcher) {
+                object : NavigationEventDispatcherOwner {
+                    override val navigationEventDispatcher = dialogDispatcher
+                }
+            }
+            DisposableEffect(dialogView) {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    val backDispatcher = dialogView.findOnBackInvokedDispatcher()
+                    if (backDispatcher != null) {
+                        val input = OnBackInvokedDefaultInput(backDispatcher)
+                        dialogDispatcher.addInput(input)
+                        onDispose { dialogDispatcher.removeInput(input) }
+                    } else {
+                        onDispose { }
+                    }
+                } else {
+                    onDispose { }
+                }
+            }
+
+            CompositionLocalProvider(
+                LocalNavigationEventDispatcherOwner provides dialogDispatcherOwner
+            ) {
+                hostContent(true)
+            }
         }
     }
 }
@@ -501,6 +585,7 @@ private fun BlurBottomSheetPanel(
     backdrop: Backdrop?,
     borderColor: Color,
     sheetContentColors: Colors,
+    textStyles: TextStyles,
     sheetHeightPx: MutableIntState,
     dragOffsetY: Animatable<Float, *>,
     dimAlpha: MutableFloatState,
@@ -716,6 +801,11 @@ private fun BlurBottomSheetPanel(
             bottomStart = 0.dp,
         )
     }
+    val edgeBrush = remember(borderColor) {
+        // BloomStroke switches corner radii halfway down this shape. A fading outline
+        // keeps the side highlights continuous and leaves the bottom edge clear.
+        Brush.verticalGradient(0f to borderColor, 0.9f to Color.Transparent)
+    }
     val imeInsets = WindowInsets.ime
 
     Box(
@@ -730,7 +820,7 @@ private fun BlurBottomSheetPanel(
         )
 
         CompositionLocalProvider(LocalMiuixBlurSurfaceActive provides true) {
-            MiuixTheme(colors = sheetContentColors) {
+            MiuixTheme(colors = sheetContentColors, textStyles = textStyles) {
                 Column(
                     modifier = modifier
                         .pointerInput(Unit) { detectTapGestures { /* Consume click */ } }
@@ -749,11 +839,7 @@ private fun BlurBottomSheetPanel(
                         }
                         .then(if (defaultWindowInsetsPadding) Modifier.imePadding() else Modifier)
                         .padding(horizontal = outsideMargin.width)
-                        .graphicsLayer {
-                            shape = sheetShape
-                            clip = true
-                            compositingStrategy = CompositingStrategy.Offscreen
-                        }
+                        .clip(sheetShape)
                         .miuixSurfaceBlur(
                             enabled = shouldUseBlur,
                             backdrop = backdrop,
@@ -761,9 +847,10 @@ private fun BlurBottomSheetPanel(
                             fallbackColor = panelColor,
                             blurRadius = MiuixBlurStyleDefaults.BottomSheetBlurRadius,
                             noiseCoefficient = MiuixBlurStyleDefaults.BottomSheetNoiseCoefficient,
-                            colors = miuixDialogBlurColors(surfaceColor = panelColor)
+                            colors = miuixDialogBlurColors(surfaceColor = panelColor),
+                            showEdgeHighlight = false,
                         )
-                        .border(1.dp, borderColor, sheetShape)
+                        .border(1.dp, edgeBrush, sheetShape)
                         .padding(horizontal = insideMargin.width)
                         .padding(bottom = insideMargin.height),
                 ) {

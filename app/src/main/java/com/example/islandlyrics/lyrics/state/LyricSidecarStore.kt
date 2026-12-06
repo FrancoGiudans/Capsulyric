@@ -32,9 +32,11 @@ internal class LyricSidecarStore(
 
     private val entries = LinkedHashMap<String, Entry>()
 
-    fun find(apiPath: String, lyric: String): Entry? {
+    fun find(apiPath: String, lyric: String, receiveTranslation: Boolean = true, receiveRomanization: Boolean = true): Entry? {
         if (lyric.isBlank()) return null
-        return entries[key(apiPath, lyric)]
+        return entries[key(apiPath, lyric)]?.let {
+            it.copy(translation = it.translation.takeIf { receiveTranslation }, roma = it.roma.takeIf { receiveRomanization })
+        }
     }
 
     fun put(
@@ -51,20 +53,6 @@ internal class LyricSidecarStore(
             roma = roma ?: old?.roma
         )
         trimToMaxSize()
-    }
-
-    fun putAll(
-        apiPath: String,
-        sidecars: Map<String, Pair<String?, String?>>
-    ) {
-        sidecars.forEach { (lyric, values) ->
-            put(
-                apiPath = apiPath,
-                lyric = lyric,
-                translation = values.first?.takeIf { it.isNotBlank() },
-                roma = values.second?.takeIf { it.isNotBlank() }
-            )
-        }
     }
 
     private fun trimToMaxSize() {

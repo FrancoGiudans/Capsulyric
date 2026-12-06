@@ -105,7 +105,7 @@ Capsulyric 是一款 Android 歌词应用，通过**实况通知（Android 16+�
 | **Online Lyrics** | Fetches from online servers. Supports translations & romanization. / 从互联网服务器获取，支持翻译与拼音歌词。 |
 | **Superlyric API** | High accuracy (Root/LSPosed required). / 准确度高（需 Root/LSPosed）。 |
 | **Lyric Getter** | Supports Meizu & LSPatch (non-root). / 支持魅族状态栏歌词及免 Root 注入。 |
-| **Lyricon API** | Root/LSPosed required. / 需 Root/LSPosed。 |
+| **Lyricon API** | Requires Lyricon or standalone Lyricon Core Service (`core-service`) via Root/LSPosed (System UI scope). / 需通过 Root/LSPosed 启用词幕或官方独立 Lyricon 核心服务（`core-service`，作用域勾选系统界面）。 |
 | **Local Lyric** | Based on local .lrc files with auto-matching. / 基于本地 .lrc 歌词文件，支持自动匹配。 |
 
 ---
@@ -229,8 +229,10 @@ For package boundaries and runtime data flow, see [Architecture](docs/ARCHITECTU
 ## Build (构建)
 
 **Prerequisites / 环境要求:**
-- **JDK 26** (e.g., Temurin 26) — required to compile Java 26 bytecode. / 需要 JDK 26（如 Temurin 26）以编译 Java 26 字节码。
+- **JDK 27** (e.g., Temurin 27) — required to compile Java 27 bytecode. / 需要 JDK 27（如 Temurin 27）以编译 Java 27 字节码。
 - **Android SDK Platform 37** (API 37) — install via Android Studio SDK Manager. / 通过 Android Studio SDK Manager 安装 API 37 平台。
+
+Lint uses ASM 9.11.1 through the root build script's `androidLintTool` dependency constraints to support JVM 27 bytecode analysis. / Lint 通过根构建脚本中 `androidLintTool` 的依赖约束使用 ASM 9.11.1，以支持 JVM 27 字节码分析。
 
 ```bash
 git clone https://github.com/FrancoGiudans/Capsulyric.git

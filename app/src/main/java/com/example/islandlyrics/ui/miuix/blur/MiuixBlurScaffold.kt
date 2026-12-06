@@ -1,7 +1,7 @@
 /*
  * This file is part of Capsulyric (IslandLyrics).
  * Portions of this file are derived from or based on compose-miuix-ui/miuix
- * (https://github.com/compose-miuix-ui/miuix), version 0.9.3.
+ * (https://github.com/compose-miuix-ui/miuix), version 0.9.4.
  *
  * Original: Copyright 2025, compose-miuix-ui contributors
  * Original license: Apache License 2.0 (full text: LICENSES/Apache-2.0.txt)
@@ -39,7 +39,12 @@ package com.example.islandlyrics.ui.miuix.blur
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
@@ -53,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.ui.adaptive.LocalAdaptiveHasStartRail
 import top.yukonga.miuix.kmp.basic.FabPosition
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -101,10 +107,20 @@ fun MiuixBlurScaffold(
         drawRect(backdropBackground)
         drawContent()
     }
+    val hasStartRail = LocalAdaptiveHasStartRail.current
+    val effectiveWindowInsets = if (hasStartRail) {
+        contentWindowInsets.exclude(
+            WindowInsets.displayCutout.only(WindowInsetsSides.Start)
+                .union(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
+        )
+    } else {
+        contentWindowInsets
+    }
     
     CompositionLocalProvider(
         LocalMiuixBlurBackdrop provides backdrop,
-        LocalMiuixBlurEnabled provides blurEnabled
+        LocalMiuixBlurEnabled provides blurEnabled,
+        LocalMiuixPopupHostAvailable provides true,
     ) {
         Scaffold(
             modifier = modifier,
@@ -114,10 +130,14 @@ fun MiuixBlurScaffold(
             floatingActionButton = floatingActionButton,
             floatingActionButtonPosition = floatingActionButtonPosition,
             containerColor = containerColor,
-            contentWindowInsets = contentWindowInsets,
+            contentWindowInsets = effectiveWindowInsets,
             popupHost = popupHost
         ) { paddingValues ->
-            Box(modifier = if (blurEnabled) Modifier.layerBackdrop(backdrop) else Modifier) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (blurEnabled) Modifier.layerBackdrop(backdrop) else Modifier)
+            ) {
                 content(paddingValues)
             }
         }

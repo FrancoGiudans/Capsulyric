@@ -25,16 +25,22 @@ package com.example.islandlyrics.core.settings
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.islandlyrics.core.update.UpdateChecker
+import com.example.islandlyrics.core.platform.RomUtils
+import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
 
 object LabFeatureManager {
     private const val KEY_SUPER_ISLAND_ADVANCED_STYLE_ENABLED = "lab_super_island_advanced_style_enabled"
     private const val KEY_SUPER_ISLAND_ADVANCED_STYLE_MIGRATED = "lab_super_island_advanced_style_migrated"
     private const val KEY_SUPER_ISLAND_TEXT_LIMITS_ENABLED = "lab_super_island_text_limits_enabled"
     private const val KEY_SUPER_ISLAND_RELAXED_TEXT_LIMITS_ENABLED = "lab_super_island_relaxed_text_limits_enabled"
+    const val KEY_SUPER_ISLAND_TEMPLATE18_ENABLED = "lab_super_island_template18_enabled"
+    const val KEY_SUPER_ISLAND_RIGHT_ISLAND_PROGRESS_LAB_ENABLED = "lab_super_island_right_island_progress_enabled"
     const val KEY_LIVE_UPDATE_TEXT_LIMITS_ENABLED = "lab_live_update_text_limits_enabled"
+    const val KEY_LYRIC_VISUAL_CENTER_ENABLED = "lab_lyric_visual_center_enabled"
     const val KEY_FLOATING_LYRICS_ENABLED = "lab_floating_lyrics_enabled"
     const val KEY_FLOATING_WORD_HIGH_FPS_ENABLED = "lab_floating_word_high_fps_enabled"
     const val KEY_MATERIAL_BLUR_ENABLED = "lab_material_blur_enabled"
+    private const val KEY_LYRICIFY_IMPORT_ENABLED = "lab_lyricify_import_enabled"
     private const val KEY_FLOATING_LYRICS_MIGRATED = "lab_floating_lyrics_migrated"
     private const val KEY_EXPERIMENT_UPDATES_ENABLED = "lab_experiment_updates_enabled"
     private const val KEY_EXPERIMENT_UPDATES_MIGRATED = "lab_experiment_updates_migrated"
@@ -66,21 +72,14 @@ object LabFeatureManager {
         }
 
         if (!prefs.getBoolean(KEY_FLOATING_LYRICS_MIGRATED, false)) {
-            val floatingLyricsEnabled = prefs.getBoolean("floating_lyrics_enabled", false)
+            val floatingLyricsEnabled = prefs.getBoolean(
+                KEY_FLOATING_LYRICS_ENABLED,
+                prefs.getBoolean(AppPreferences.Keys.FLOATING_LYRICS_ENABLED, false)
+            )
             editor.putBoolean(KEY_FLOATING_LYRICS_ENABLED, floatingLyricsEnabled)
             editor.putBoolean(KEY_FLOATING_LYRICS_MIGRATED, true)
             changed = true
         }
-        // 历史数据一致性修复：“显示桌面歌词”必须依赖“开启桌面歌词”。
-        // 旧版本把两个状态合并在 floating_lyrics_enabled 上，升级后若用户曾关闭实验室开关，
-        // 悬浮歌词可能仍在运行，这里统一收敛为关闭状态。
-        if (!prefs.getBoolean(KEY_FLOATING_LYRICS_ENABLED, false) &&
-            prefs.getBoolean(AppPreferences.Keys.FLOATING_LYRICS_ENABLED, false)
-        ) {
-            editor.putBoolean(AppPreferences.Keys.FLOATING_LYRICS_ENABLED, false)
-            changed = true
-        }
-
         if (!prefs.getBoolean(KEY_EXPERIMENT_UPDATES_MIGRATED, false)) {
             val legacyPrereleaseEnabled = prefs.getBoolean("allow_prerelease_updates", false)
             val legacyChannel = prefs.getString("prerelease_channel", "Alpha")
@@ -130,9 +129,37 @@ object LabFeatureManager {
         return revertedToStandard
     }
 
+    fun isSuperIslandTemplate18Enabled(context: Context): Boolean =
+        RomUtils.isHyperOsVersionAtLeast(3, 0, 0) &&
+            context.prefs().getBoolean(KEY_SUPER_ISLAND_TEMPLATE18_ENABLED, false)
+
+    fun setSuperIslandTemplate18Enabled(context: Context, enabled: Boolean) {
+        val prefs = context.prefs()
+        val editor = prefs.edit().putBoolean(KEY_SUPER_ISLAND_TEMPLATE18_ENABLED, enabled)
+        if (!enabled && AppPreferences.superIslandMediaButtonLayout(prefs) == "single_button") {
+            editor.putString(AppPreferences.Keys.SUPER_ISLAND_MEDIA_BUTTON_LAYOUT, "two_button")
+        }
+        editor.apply()
+    }
+
+    fun isSuperIslandRightIslandProgressLabEnabled(context: Context): Boolean =
+        context.prefs().getBoolean(KEY_SUPER_ISLAND_RIGHT_ISLAND_PROGRESS_LAB_ENABLED, false)
+
+    fun setSuperIslandRightIslandProgressLabEnabled(context: Context, enabled: Boolean) {
+        context.prefs().edit()
+            .putBoolean(KEY_SUPER_ISLAND_RIGHT_ISLAND_PROGRESS_LAB_ENABLED, enabled)
+            .apply()
+    }
+
     fun sanitizeSuperIslandNotificationStyle(context: Context): String {
         val prefs = context.prefs()
         ensureInitialized(prefs)
+        SuperIslandPreferenceMigration.migrateTemplate18Style(prefs)
+        if (AppPreferences.superIslandMediaButtonLayout(prefs) == "single_button" &&
+            !isSuperIslandTemplate18Enabled(context)
+        ) {
+            prefs.edit().putString(AppPreferences.Keys.SUPER_ISLAND_MEDIA_BUTTON_LAYOUT, "two_button").apply()
+        }
 
         val currentStyle =
             AppPreferences.superIslandNotificationStyle(prefs)
@@ -195,6 +222,22 @@ object LabFeatureManager {
         return prefs.getBoolean(KEY_LIVE_UPDATE_TEXT_LIMITS_ENABLED, false)
     }
 
+    fun isLyricVisualCenterEnabled(context: Context): Boolean =
+        isLyricVisualCenterEnabled(context.prefs())
+
+    fun isLyricVisualCenterEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(KEY_LYRIC_VISUAL_CENTER_ENABLED, true)
+
+    fun setLyricVisualCenterEnabled(context: Context, enabled: Boolean) {
+        setLyricVisualCenterEnabled(context.prefs(), enabled)
+    }
+
+    fun setLyricVisualCenterEnabled(prefs: SharedPreferences, enabled: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_LYRIC_VISUAL_CENTER_ENABLED, enabled)
+            .apply()
+    }
+
     fun setLiveUpdateTextLimitsEnabled(context: Context, enabled: Boolean) {
         val prefs = context.prefs()
         ensureInitialized(prefs)
@@ -217,14 +260,10 @@ object LabFeatureManager {
     fun setFloatingLyricsEnabled(context: Context, enabled: Boolean) {
         val prefs = context.prefs()
         ensureInitialized(prefs)
-        val editor = prefs.edit()
+        prefs.edit()
             .putBoolean(KEY_FLOATING_LYRICS_ENABLED, enabled)
             .putBoolean(KEY_FLOATING_LYRICS_MIGRATED, true)
-        // 关闭“开启桌面歌词”时同步关闭“显示桌面歌词”，避免悬浮窗在功能关闭后仍继续运行。
-        if (!enabled) {
-            editor.putBoolean(AppPreferences.Keys.FLOATING_LYRICS_ENABLED, false)
-        }
-        editor.apply()
+            .apply()
     }
 
     fun isFloatingWordHighFpsEnabled(context: Context): Boolean =
@@ -237,6 +276,13 @@ object LabFeatureManager {
         context.prefs().edit()
             .putBoolean(KEY_FLOATING_WORD_HIGH_FPS_ENABLED, enabled)
             .apply()
+    }
+
+    fun isLyricifyImportEnabled(context: Context): Boolean =
+        context.prefs().getBoolean(KEY_LYRICIFY_IMPORT_ENABLED, false)
+
+    fun setLyricifyImportEnabled(context: Context, enabled: Boolean) {
+        context.prefs().edit().putBoolean(KEY_LYRICIFY_IMPORT_ENABLED, enabled).apply()
     }
 
     fun isMaterialBlurEnabled(context: Context): Boolean =
@@ -365,5 +411,6 @@ object LabFeatureManager {
         SUPER_ISLAND_STYLE_ADVANCED_LYRICS_DUAL
     )
 
-    private val allSuperIslandStyles = advancedSuperIslandStyles + SUPER_ISLAND_STYLE_STANDARD
+    private val allSuperIslandStyles =
+        advancedSuperIslandStyles + SUPER_ISLAND_STYLE_STANDARD
 }
