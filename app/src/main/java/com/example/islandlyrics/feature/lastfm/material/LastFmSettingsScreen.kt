@@ -171,6 +171,10 @@ fun LastFmSettingsScreen(
     targetItemKey: String? = null,
 ) {
     val sync = rememberListeningSyncSettingsState(targetItemKey)
+    if (sync.isDevice && sync.overlay == ListeningSyncOverlay.LOCAL_MERGE_MANAGER) {
+        MaterialLocalListeningMergeScreen(merge = sync.mergeState, onBack = sync::closeOverlay)
+        return
+    }
     val history by sync.dashboard.collectAsState()
     val dashboard = sync.dashboardFor(history)
     val footprintState by sync.footprint.collectAsState()
@@ -278,9 +282,24 @@ fun LastFmSettingsScreen(
                     val ranks = chart?.value.orEmpty().take(sync.chartLimit)
                     val max = ranks.maxOfOrNull(ListeningRank::count) ?: 1L
                     items(ranks.size) { index ->
-                        MaterialRankRow(ranks[index], index, max,
-                            Modifier.clip(listeningRowShape(first = index == 0, last = index == ranks.lastIndex)),
-                            divider = index < ranks.lastIndex)
+                        val rank = ranks[index]
+                        MaterialRankRow(
+                            rank = rank,
+                            index = index,
+                            max = max,
+                            modifier = Modifier.clip(listeningRowShape(first = index == 0, last = index == ranks.lastIndex)),
+                            divider = index < ranks.lastIndex,
+                            actions = if (sync.isDevice && sync.canDeleteRecord && rank.canonicalKey != null) {
+                                {
+                                    MaterialLocalRankMenu(
+                                        hasVariantsOrGroup = rank.groupId != null || rank.variantCount > 1,
+                                        onMerge = { sync.mergeState.openPickerForRank(sync.chartDimension, rank) },
+                                        onRename = { sync.mergeState.openRenameForRank(sync.chartDimension, rank) },
+                                        onShowVariants = { sync.mergeState.openVariantsForRank(sync.chartDimension, rank) },
+                                    )
+                                }
+                            } else null,
+                        )
                     }
                     if (ranks.isEmpty() && !dashboard.refreshing && dashboard.issue == null) item {
                         MaterialMessage(stringResource(if (sync.isDevice && dashboard.localRevision != null && !sync.hasDeviceHistory) sync.deviceEmptyLabel
@@ -471,7 +490,21 @@ private fun MaterialChartHeader(sync: ListeningSyncSettingsState, updatedAt: Lon
             onSelect = { sync.chartLimit = LISTENING_CHART_SIZES[it] },
         )
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            if (updatedAt != null) {
+            if (sync.isDevice) {
+                val count = sync.mergeState.summary.suggestionCount
+                TextButton(
+                    onClick = { sync.openLocalMergeManager() },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text(
+                        if (count > 0) stringResource(R.string.local_merge_manage_badge, count)
+                        else stringResource(R.string.local_merge_manage_short),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else if (updatedAt != null) {
                 val relative = relativeListeningTime(now, updatedAt)
                 val description = stringResource(R.string.listening_sync_updated, relative)
                 Text(relative, Modifier.clearAndSetSemantics { contentDescription = description },
@@ -619,7 +652,14 @@ private fun MaterialTrackRow(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ) { Text(stringResource(badge), maxLines = 1) }
-                else if (row != null && sync.canDeleteRecord) MaterialLocalRecordMenu { sync.requestLocalDelete(row.record) }
+                else if (row != null && sync.canDeleteRecord) MaterialLocalRecordMenu(
+                    hasVariantsOrRaw = track.groupId != null || track.variantCount > 1 ||
+                        track.rawTitle != null || track.rawArtist != null || track.playerPackage != null,
+                    onMerge = { sync.mergeState.openPickerForTrack(track) },
+                    onRename = { sync.mergeState.openRenameForTrack(track) },
+                    onShowVariants = { sync.mergeState.openVariantsForRecord(row.record) },
+                    onDelete = { sync.requestLocalDelete(row.record) },
+                )
                 else if (row != null && !sync.isDevice) Text(relativeListeningTime(now, row.record.listenedAt),
                     style = MaterialTheme.typography.labelSmall, maxLines = 1)
             },
@@ -635,7 +675,14 @@ private fun MaterialTrackRow(
 }
 
 @Composable
-private fun MaterialRankRow(rank: ListeningRank, index: Int, max: Long, modifier: Modifier, divider: Boolean) {
+private fun MaterialRankRow(
+    rank: ListeningRank,
+    index: Int,
+    max: Long,
+    modifier: Modifier,
+    divider: Boolean,
+    actions: (@Composable () -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
     val numberStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
     Column(modifier.fillMaxWidth().background(colors.surfaceContainerLow)) {
@@ -649,8 +696,11 @@ private fun MaterialRankRow(rank: ListeningRank, index: Int, max: Long, modifier
                     style = numberStyle, textAlign = TextAlign.Center, maxLines = 1)
             },
             trailingContent = {
-                Text(stringResource(R.string.listening_sync_play_count, listeningCount(rank.count)),
-                    style = numberStyle, color = colors.onSurfaceVariant, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.listening_sync_play_count, listeningCount(rank.count)),
+                        style = numberStyle, color = colors.onSurfaceVariant, maxLines = 1)
+                    actions?.invoke()
+                }
             },
             colors = listeningRowColors(),
         )

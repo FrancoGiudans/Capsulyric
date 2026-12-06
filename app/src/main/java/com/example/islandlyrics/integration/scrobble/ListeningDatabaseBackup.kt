@@ -41,7 +41,7 @@ internal enum class ListeningDatabaseKind(
     val appId: Int,
     val maxBytes: Long,
 ) {
-    HISTORY("listening/history.db", HISTORY_VERSION, 0x434C4849, 256L * 1024L * 1024L),
+    HISTORY("listening/history.db", LOCAL_HISTORY_VERSION, 0x434C4849, 256L * 1024L * 1024L),
     COVERS("listening/covers.db", COVER_VERSION, 0x434C4341, 32L * 1024L * 1024L),
 }
 
@@ -106,12 +106,13 @@ internal suspend fun prepareListeningDatabase(
     require(file.sha256(checkActive) == entry.sha256)
     verifyListeningDatabase(file, entry.kind, entry.schema, entry.count, checkActive)
     if (entry.schema < entry.kind.version) {
-        require(entry.kind == ListeningDatabaseKind.HISTORY && entry.schema == 2)
+        require(entry.kind == ListeningDatabaseKind.HISTORY && entry.schema in 2 until LOCAL_HISTORY_VERSION)
         onMigration()
         openListeningDatabaseWritable(file).use { db ->
             db.transaction {
-                migrateListeningHistoryV2()
-                version = HISTORY_VERSION
+                if (entry.schema < 3) migrateListeningHistoryV2()
+                if (entry.schema < LOCAL_HISTORY_VERSION) migrateLocalHistoryV3ToV4()
+                version = LOCAL_HISTORY_VERSION
             }
         }
         verifyListeningDatabase(file, entry.kind, entry.kind.version, entry.count, checkActive)
@@ -126,7 +127,7 @@ private fun verifyListeningDatabase(
     checkActive: () -> Unit,
 ) {
     if (schema > kind.version) throw ListeningBackupUpgradeRequired()
-    require(schema == kind.version || kind == ListeningDatabaseKind.HISTORY && schema == 2)
+    require(schema == kind.version || kind == ListeningDatabaseKind.HISTORY && schema in 2 until LOCAL_HISTORY_VERSION)
     openListeningDatabaseReadOnly(file).use { db ->
         db.execPerConnectionSQL("PRAGMA trusted_schema=OFF", emptyArray())
         require(db.version == schema && db.pragmaNumber("application_id") == kind.appId.toLong())
@@ -189,8 +190,12 @@ private fun SQLiteDatabase.validateLocalHistoryValues(schema: Int) {
         SELECT 1 FROM history_credit_artists ca WHERE ca.credit = c.id) LIMIT 1""")
     requireNoRows("""SELECT 1 FROM history_credit_artists ca LEFT JOIN history_credits c ON c.id = ca.credit
         LEFT JOIN history_artists a ON a.id = ca.artist WHERE c.id IS NULL OR a.id IS NULL LIMIT 1""")
-    requireNoRows("""SELECT 1 FROM metadata WHERE name NOT IN ('summary', 'history_revision')
+    val allowedMeta = if (schema >= LOCAL_HISTORY_VERSION) {
+        "('summary', 'history_revision', '$CANONICAL_CONFIG_META_KEY')"
+    } else "('summary', 'history_revision')"
+    requireNoRows("""SELECT 1 FROM metadata WHERE name NOT IN $allowedMeta
         OR length(CAST(value AS BLOB)) > 524288 LIMIT 1""")
+    if (schema >= LOCAL_HISTORY_VERSION) validateLocalMergeTables()
 }
 
 private fun invalidText(column: String) =
@@ -204,6 +209,7 @@ internal fun SQLiteDatabase.pragmaNumber(name: String): Long =
 internal fun openListeningDatabase(
     file: File,
     kind: ListeningDatabaseKind,
+    migrate: (SQLiteDatabase, Int) -> Unit = { _, _ -> },
     create: (SQLiteDatabase) -> Unit,
 ): SQLiteDatabase {
     val db = openListeningDatabaseWritable(file)
@@ -213,6 +219,12 @@ internal fun openListeningDatabase(
             db.transaction {
                 create(db)
                 execSQL("PRAGMA application_id=${kind.appId}")
+                version = kind.version
+            }
+        } else if (db.pragmaNumber("application_id") == kind.appId.toLong() && db.version in 1 until kind.version) {
+            val from = db.version
+            db.transaction {
+                migrate(db, from)
                 version = kind.version
             }
         }

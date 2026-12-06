@@ -16,6 +16,8 @@ import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzUploads
 import com.example.islandlyrics.integration.listenbrainz.PendingListenBrainzListen
+import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
+import com.example.islandlyrics.lyrics.cache.TrackIdentityCacheStore
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
@@ -89,7 +91,12 @@ internal class ListeningSyncManager private constructor(private val context: Con
             }
             if (cloud && active.cloudStartedAt == null) bindCloud(active, rule, wallTimeMs / 1_000)
             active.play.advance(sample, cloud, localAllowed)
-            local.publishPlaying(if (localAllowed) sample.toTrack() else null)
+            local.publishPlaying(
+                if (localAllowed) sample.toTrack().copy(
+                    durationMs = sample.durationMs.takeIf { it > 0L },
+                    playerPackage = sample.packageName,
+                ) else null
+            )
 
             val artwork by lazy(LazyThreadSafetyMode.NONE) { captureCover(sample, coverMetadata) }
             if (localAllowed && active.play.reserveLocalListen()) {
@@ -152,7 +159,8 @@ internal class ListeningSyncManager private constructor(private val context: Con
         val generation = local.captureGeneration
         val listenedMs = active.play.localListenedMs
         scope.launch {
-            val event = sample.localEvent(wallTimeMs, elapsedTimeMs, listenedMs) ?: return@launch
+            val (isrc, providerRef) = runCatching { peekPassiveIdentity(sample) }.getOrDefault(null to null)
+            val event = sample.localEvent(wallTimeMs, elapsedTimeMs, listenedMs, isrc, providerRef) ?: return@launch
             val added = runCatching { local.append(event, generation, policy) }.getOrElse {
                 AppLogger.getInstance().e("LocalListening", "Could not save a local listen")
                 return@launch
@@ -161,6 +169,38 @@ internal class ListeningSyncManager private constructor(private val context: Con
                 generation == local.captureGeneration && policy == local.policyVersion && local.enabled
             }
         }
+    }
+
+    /** Strictly read-only passive lookup from existing local lyric/alias caches (zero network). */
+    private fun peekPassiveIdentity(sample: ListeningSample): Pair<String?, String?> {
+        val aliases = TrackIdentityCacheStore(context).getAliases(
+            packageName = sample.packageName,
+            title = sample.title,
+            artist = sample.artist,
+            album = sample.album.orEmpty(),
+            durationMs = sample.durationMs,
+            mediaId = sample.mediaId,
+            mediaUri = sample.mediaUri,
+        )
+        val aliasIsrc = aliases.firstOrNull {
+            LocalListeningCanonicalizer.isSafePassiveSignal(
+                sample.title, sample.album, sample.durationMs, it.title, it.album, it.durationMs
+            )
+        }?.isrc?.let(LocalListeningCanonicalizer::normalizeIsrc)
+        val cached = OnlineLyricCacheStore(context).peekTrackIdentity(
+            packageName = sample.packageName,
+            title = sample.title,
+            artist = sample.artist,
+            durationMs = sample.durationMs,
+        )?.takeIf {
+            LocalListeningCanonicalizer.isSafePassiveSignal(
+                sample.title, sample.album, sample.durationMs,
+                it.matchedTitle, it.matchedAlbum, it.matchedDurationMs,
+            )
+        }
+        val isrc = aliasIsrc ?: LocalListeningCanonicalizer.normalizeIsrc(cached?.isrc)
+        val providerRef = LocalListeningCanonicalizer.normalizeProviderRef(cached?.providerId, cached?.providerTrackId)
+        return isrc to providerRef
     }
 
     private fun captureCover(sample: ListeningSample, metadata: MediaMetadata?): CoverCandidate? {
@@ -348,7 +388,13 @@ internal data class ListeningSample(
 ) {
     fun toTrack() = ListeningTrack(title, artist, album)
 
-    fun localEvent(wallTimeMs: Long, elapsedTimeMs: Long, listenedMs: Long): LocalListeningEvent? {
+    fun localEvent(
+        wallTimeMs: Long,
+        elapsedTimeMs: Long,
+        listenedMs: Long,
+        isrc: String? = null,
+        providerTrackRef: String? = null,
+    ): LocalListeningEvent? {
         val at = wallTimeMs / 1_000
         if (at !in 0..MAX_LISTENING_EPOCH_SECONDS || durationMs < LOCAL_MIN_DURATION_MS ||
             packageName.toByteArray().size > 255 ||
@@ -358,7 +404,7 @@ internal data class ListeningSample(
             title.normalized(), artist.normalized(), album.orEmpty().normalized())
             .joinToString("") { "${it.length}:$it" }
         val event = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8)).copyOf(16)
-        return LocalListeningEvent(at, event, toTrack(), packageName, durationMs, listenedMs)
+        return LocalListeningEvent(at, event, toTrack(), packageName, durationMs, listenedMs, isrc, providerTrackRef)
     }
 }
 

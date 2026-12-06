@@ -41,10 +41,24 @@ internal fun ListeningSyncCover(
     val context = LocalContext.current.applicationContext
     val store = remember(context) { ListeningCoverStore.of(context) }
     val revision by store.revision.collectAsStateWithLifecycle()
-    val localKey = remember(track.title, track.artist, track.album) { listeningCoverKey(track) }
+    val localKeys = remember(
+        track.title, track.artist, track.album,
+        track.primaryCoverTitle, track.primaryCoverArtist, track.primaryCoverAlbum,
+        track.rawTitle, track.rawArtist, track.rawAlbum,
+    ) {
+        buildList {
+            if (!track.primaryCoverTitle.isNullOrBlank() && !track.primaryCoverArtist.isNullOrBlank()) {
+                listeningCoverKey(ListeningTrack(track.primaryCoverTitle, track.primaryCoverArtist, track.primaryCoverAlbum))?.let(::add)
+            }
+            listeningCoverKey(track)?.let(::add)
+            if (track.rawTitle != null || track.rawArtist != null || track.rawAlbum != null) {
+                listeningCoverKey(ListeningTrack(track.effectiveRawTitle, track.effectiveRawArtist, track.effectiveRawAlbum))?.let(::add)
+            }
+        }.distinct()
+    }
     val url = track.coverUrl.takeIf { allowNetwork }
     Box(modifier, contentAlignment = Alignment.Center) {
-        key(url, localKey, revision) {
+        key(url, localKeys, revision) {
             val cover by produceState<ImageBitmap?>(null) {
                 val official = url?.let {
                     val loader = AppImageCacheManager.getImageLoader(context)
@@ -58,7 +72,10 @@ internal fun ListeningSyncCover(
                         .build()
                     (loader.execute(request) as? SuccessResult)?.image?.asDrawable(context.resources)?.toBitmap()
                 }
-                value = (official ?: localKey?.let { store.load(it) })?.asImageBitmap()
+                val localBitmap = if (official == null) {
+                    localKeys.firstNotNullOfOrNull { store.load(it) }
+                } else null
+                value = (official ?: localBitmap)?.asImageBitmap()
             }
             val artwork = cover ?: if (playingNow) playingArtwork(track) else null
             artwork?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -83,6 +100,11 @@ internal fun ListeningTrack.matchesPlayingArtwork(
     artworkKey: LyricRepository.AlbumArtKey,
 ): Boolean {
     if (current == null || current.albumArtKey != artworkKey || title.isBlank() || artist.isBlank()) return false
-    if (title.normalized() != current.title.normalized() || artist.normalized() != current.artist.normalized()) return false
-    return album.isNullOrBlank() || current.album.isBlank() || album.normalized() == current.album.normalized()
+    fun matchesFields(t: String, a: String, alb: String?): Boolean {
+        if (t.normalized() != current.title.normalized() || a.normalized() != current.artist.normalized()) return false
+        return alb.isNullOrBlank() || current.album.isBlank() || alb.normalized() == current.album.normalized()
+    }
+    return matchesFields(title, artist, album) ||
+        ((rawTitle != null || rawArtist != null || rawAlbum != null) &&
+            matchesFields(effectiveRawTitle, effectiveRawArtist, effectiveRawAlbum))
 }

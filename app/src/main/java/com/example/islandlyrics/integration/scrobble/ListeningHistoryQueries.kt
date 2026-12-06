@@ -18,6 +18,8 @@ internal data class LocalListeningEvent(
     val playerPackage: String?,
     val durationMs: Long?,
     val listenedMs: Long?,
+    val isrc: String? = null,
+    val providerTrackRef: String? = null,
 )
 
 internal data class LocalHistoryRequest(
@@ -53,8 +55,12 @@ internal fun SQLiteDatabase.createListeningHistory(version: Int = HISTORY_VERSIO
     execSQL("""CREATE TABLE IF NOT EXISTS history_credits (
         id INTEGER PRIMARY KEY, signature BLOB NOT NULL UNIQUE, label TEXT NOT NULL
     )""")
+    val v4 = version >= LOCAL_HISTORY_VERSION
+    val artistExtra = if (v4) ", canonical_key BLOB, group_id INTEGER" else ""
+    val releaseExtra = if (v4) ", raw_artist TEXT, group_id INTEGER" else ""
+    val trackExtra = if (v4) ", group_id INTEGER, isrc TEXT, provider_track_ref TEXT" else ""
     execSQL("""CREATE TABLE IF NOT EXISTS history_artists (
-        id INTEGER PRIMARY KEY, identity BLOB NOT NULL UNIQUE, name TEXT NOT NULL, mbid TEXT
+        id INTEGER PRIMARY KEY, identity BLOB NOT NULL UNIQUE, name TEXT NOT NULL, mbid TEXT$artistExtra
     )""")
     execSQL("""CREATE TABLE IF NOT EXISTS history_credit_artists (
         credit INTEGER NOT NULL, artist INTEGER NOT NULL, position INTEGER NOT NULL,
@@ -62,11 +68,11 @@ internal fun SQLiteDatabase.createListeningHistory(version: Int = HISTORY_VERSIO
     ) WITHOUT ROWID""")
     execSQL("""CREATE TABLE IF NOT EXISTS history_releases (
         id INTEGER PRIMARY KEY, signature BLOB NOT NULL UNIQUE, album_key BLOB NOT NULL, title TEXT,
-        mbid TEXT, group_mbid TEXT, cover_release TEXT, cover_id INTEGER
+        mbid TEXT, group_mbid TEXT, cover_release TEXT, cover_id INTEGER$releaseExtra
     )""")
     execSQL("""CREATE TABLE IF NOT EXISTS history_tracks (
         id INTEGER PRIMARY KEY, signature BLOB NOT NULL UNIQUE, song_key BLOB NOT NULL, text_key BLOB NOT NULL,
-        title TEXT NOT NULL, credit INTEGER NOT NULL, release INTEGER, mbid TEXT
+        title TEXT NOT NULL, credit INTEGER NOT NULL, release INTEGER, mbid TEXT$trackExtra
     )""")
     val localColumns = if (version >= 3) "player_package TEXT, duration_ms INTEGER, listened_ms INTEGER," else ""
     execSQL("""CREATE TABLE IF NOT EXISTS history_plays (
@@ -119,11 +125,29 @@ internal fun SQLiteDatabase.replaceListeningHistory(
     rebuildRuns(bounds, checkActive)
 }
 
-internal fun SQLiteDatabase.appendLocalListen(event: LocalListeningEvent): Boolean {
+internal fun SQLiteDatabase.appendLocalListen(
+    event: LocalListeningEvent,
+    config: LocalCanonicalConfig = readLocalCanonicalConfig(),
+): Boolean {
     val bounds = historyRunBounds(event.at, event.at)
-    val inserted = HistoryWriter(this).use { it.add(event) }
-    if (inserted) rebuildRuns(bounds) {}
-    return inserted
+    var inserted = false
+    var createdNewTrack = false
+    HistoryWriter(this).use { writer ->
+        inserted = writer.add(event)
+        createdNewTrack = writer.createdNewTrack
+    }
+    if (!inserted) return false
+    if (hasLocalMergeSchema()) {
+        if (createdNewTrack || readLocalCanonicalConfig() != config) {
+            rebuildLocalCanonical(config)
+            rebuildRuns("") {}
+        } else {
+            rebuildRuns(bounds) {}
+        }
+    } else {
+        rebuildRuns(bounds) {}
+    }
+    return true
 }
 
 internal fun SQLiteDatabase.appendConfirmedListen(listen: FootprintListen): Boolean {
@@ -133,7 +157,11 @@ internal fun SQLiteDatabase.appendConfirmedListen(listen: FootprintListen): Bool
     return inserted
 }
 
-internal fun SQLiteDatabase.mergeLocalListens(source: SQLiteDatabase, checkActive: () -> Unit): Long {
+internal fun SQLiteDatabase.mergeLocalListens(
+    source: SQLiteDatabase,
+    checkActive: () -> Unit,
+    config: LocalCanonicalConfig = readLocalCanonicalConfig(),
+): Long {
     var first = Long.MAX_VALUE
     var last = Long.MIN_VALUE
     var inserted = 0L
@@ -147,7 +175,13 @@ internal fun SQLiteDatabase.mergeLocalListens(source: SQLiteDatabase, checkActiv
             }
         }
     }
-    if (inserted > 0) rebuildRuns(historyRunBounds(first, last), checkActive)
+    if (hasLocalMergeSchema()) {
+        mergeLocalRulesFrom(source, checkActive)
+        rebuildLocalCanonical(config, checkActive)
+        rebuildRuns("", checkActive)
+    } else if (inserted > 0) {
+        rebuildRuns(historyRunBounds(first, last), checkActive)
+    }
     return inserted
 }
 
@@ -199,13 +233,17 @@ private fun SQLiteDatabase.historyRunBounds(from: Long, through: Long): String {
 }
 
 private fun SQLiteDatabase.visitLocalListens(consume: (LocalListeningEvent) -> Unit) {
-    rawQuery("""SELECT p.at, p.event, t.title, c.label, r.title, p.player_package, p.duration_ms, p.listened_ms
+    val extra = if (hasLocalMergeSchema()) ", t.isrc, t.provider_track_ref" else ""
+    rawQuery("""SELECT p.at, p.event, t.title, c.label, r.title, p.player_package, p.duration_ms, p.listened_ms$extra
         FROM history_plays p JOIN history_tracks t ON t.id = p.track JOIN history_credits c ON c.id = t.credit
         LEFT JOIN history_releases r ON r.id = t.release ORDER BY p.at, p.event""", null).use { rows ->
+        val hasExtra = hasLocalMergeSchema()
         while (rows.moveToNext()) {
             consume(LocalListeningEvent(rows.getLong(0), rows.getBlob(1),
                 ListeningTrack(rows.getString(2), rows.getString(3), rows.getString(4)), rows.getString(5),
-                rows.takeUnless { it.isNull(6) }?.getLong(6), rows.takeUnless { it.isNull(7) }?.getLong(7)))
+                rows.takeUnless { it.isNull(6) }?.getLong(6), rows.takeUnless { it.isNull(7) }?.getLong(7),
+                if (hasExtra) rows.getString(8) else null,
+                if (hasExtra) rows.getString(9) else null))
         }
     }
 }
@@ -261,6 +299,9 @@ private fun SQLiteDatabase.rebuildRuns(bounds: String, checkActive: () -> Unit) 
 }
 
 private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
+    private val isLocalV4 = db.hasLocalMergeSchema()
+    var createdNewTrack = false
+        private set
     private val statements = mutableListOf<SQLiteStatement>()
     private fun statement(sql: String) = db.compileStatement(sql).also(statements::add)
     private val play = statement("""INSERT OR IGNORE INTO history_plays
@@ -277,6 +318,8 @@ private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
     private val releaseId = statement("SELECT id FROM history_releases WHERE signature = ?")
     private val creditId = statement("SELECT id FROM history_credits WHERE signature = ?")
     private val artistId = statement("SELECT id FROM history_artists WHERE identity = ?")
+    private val setReleaseArtist = if (isLocalV4) statement("UPDATE history_releases SET raw_artist = COALESCE(raw_artist, ?) WHERE id = ?") else null
+    private val setTrackSignals = if (isLocalV4) statement("UPDATE history_tracks SET isrc = COALESCE(isrc, ?), provider_track_ref = COALESCE(provider_track_ref, ?) WHERE id = ?") else null
     private val tracks = LruCache<ListeningTrack, Long>(1024)
     private val digest = MessageDigest.getInstance("SHA-256")
 
@@ -286,8 +329,15 @@ private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
     fun add(event: LocalListeningEvent): Boolean {
         playExists.bindLong(1, event.at)
         playExists.bindBlob(2, event.event)
-        if (playExists.simpleQueryForLong() != 0L) return false
-        return add(event.at, event.event, event.track, event.playerPackage, event.durationMs, event.listenedMs)
+        if (playExists.simpleQueryForLong() != 0L) {
+            if (isLocalV4 && (event.isrc != null || event.providerTrackRef != null)) {
+                val id = tracks.get(event.track) ?: saveTrack(event.track).also { tracks.put(event.track, it) }
+                backfillSignals(id, event.isrc, event.providerTrackRef)
+            }
+            return false
+        }
+        return add(event.at, event.event, event.track, event.playerPackage, event.durationMs, event.listenedMs,
+            event.isrc, event.providerTrackRef)
     }
 
     private fun add(
@@ -297,8 +347,11 @@ private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
         playerPackage: String? = null,
         durationMs: Long? = null,
         listenedMs: Long? = null,
+        isrc: String? = null,
+        providerTrackRef: String? = null,
     ): Boolean {
         val id = tracks.get(metadata) ?: saveTrack(metadata).also { tracks.put(metadata, it) }
+        if (isLocalV4 && (isrc != null || providerTrackRef != null)) backfillSignals(id, isrc, providerTrackRef)
         play.bindLong(1, at)
         play.bindBlob(2, event)
         play.bindLong(3, id)
@@ -306,6 +359,18 @@ private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
         if (durationMs == null) play.bindNull(5) else play.bindLong(5, durationMs)
         if (listenedMs == null) play.bindNull(6) else play.bindLong(6, listenedMs)
         return play.executeUpdateDelete() != 0
+    }
+
+    private fun backfillSignals(id: Long, isrc: String?, providerTrackRef: String?) {
+        val normalizedIsrc = LocalListeningCanonicalizer.normalizeIsrc(isrc)
+        val cleanRef = providerTrackRef?.trim()?.takeIf { it.isNotEmpty() && it.toByteArray(Charsets.UTF_8).size <= 255 }
+        if (normalizedIsrc == null && cleanRef == null) return
+        setTrackSignals?.let { stmt ->
+            stmt.bindText(1, normalizedIsrc)
+            stmt.bindText(2, cleanRef)
+            stmt.bindLong(3, id)
+            stmt.executeUpdateDelete()
+        }
     }
 
     private fun saveTrack(value: ListeningTrack): Long {
@@ -320,7 +385,13 @@ private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
             release.bindText(6, value.coverReleaseMbid)
             if (value.coverId == null) release.bindNull(7) else release.bindLong(7, value.coverId)
             ensure(release, releaseId, signature(releaseKey, value.album, value.releaseMbid, value.releaseGroupMbid,
-                value.coverReleaseMbid, value.coverId))
+                value.coverReleaseMbid, value.coverId)).also { relId ->
+                setReleaseArtist?.let { stmt ->
+                    stmt.bindString(1, value.artist)
+                    stmt.bindLong(2, relId)
+                    stmt.executeUpdateDelete()
+                }
+            }
         } else null
         val credits = value.artistCredits.ifEmpty { listOf(ListeningArtist(value.artist)) }
             .filter { it.name.isNotBlank() }
@@ -331,10 +402,10 @@ private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
         credit.bindBlob(1, creditKey)
         val creditRow = credit.executeInsert()
         val creditReference = if (creditRow >= 0L) {
-            credits.forEachIndexed { index, value ->
-                artist.bindString(2, value.name)
-                artist.bindText(3, value.mbid)
-                val key = hash(value.mbid?.normalized() ?: value.name.normalized())
+            credits.forEachIndexed { index, artistValue ->
+                artist.bindString(2, artistValue.name)
+                artist.bindText(3, artistValue.mbid)
+                val key = hash(artistValue.mbid?.normalized() ?: artistValue.name.normalized())
                 link.bindLong(1, creditRow)
                 link.bindLong(2, ensure(artist, artistId, key))
                 link.bindLong(3, index.toLong())
@@ -342,13 +413,19 @@ private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
             }
             creditRow
         } else creditId.find(creditKey)
-        track.bindBlob(2, hash(value.identity))
+        track.bindBlob(2, if (isLocalV4) LocalListeningCanonicalizer.rawSongKey(value.title, value.artist) else hash(value.identity))
         track.bindBlob(3, hash(recordingIdentity(value.title, value.artist, null)))
         track.bindString(4, value.title)
         track.bindLong(5, creditReference)
         if (album == null) track.bindNull(6) else track.bindLong(6, album)
         track.bindText(7, value.recordingMbid)
-        return ensure(track, trackId, signature(value.title, creditReference, album, value.recordingMbid))
+        val sig = signature(value.title, creditReference, album, value.recordingMbid)
+        track.bindBlob(1, sig)
+        val insertedId = track.executeInsert()
+        return if (insertedId >= 0L) {
+            createdNewTrack = true
+            insertedId
+        } else trackId.find(sig)
     }
 
     private fun ensure(insert: SQLiteStatement, select: SQLiteStatement, key: ByteArray): Long {
@@ -412,6 +489,7 @@ internal fun SQLiteDatabase.listeningPage(
 private data class HistoryRow(val record: ListeningRecord, val run: Long)
 
 private fun SQLiteDatabase.historyRows(where: String, limit: String): List<HistoryRow> {
+    if (hasLocalMergeSchema()) return localHistoryRows(where, limit)
     val credits = mutableSetOf<Long>()
     val rows = rawQuery("""SELECT p.at, hex(p.event), p.run_size, t.title, c.label, r.title, t.mbid,
         r.group_mbid, r.mbid, r.cover_release, r.cover_id, c.id
@@ -451,7 +529,165 @@ private fun SQLiteDatabase.historyRows(where: String, limit: String): List<Histo
 private fun SQLiteDatabase.historyCount(where: String): Long =
     compileStatement("SELECT COUNT(*) FROM history_plays p WHERE $where").use(SQLiteStatement::simpleQueryForLong)
 
-internal fun SQLiteDatabase.listeningSongCount(track: ListeningTrack, resolveText: Boolean = false): Long {
+private data class LocalSongDisplay(
+    val title: String,
+    val artist: String,
+    val album: String?,
+    val groupId: Long?,
+    val variantCount: Int,
+    val coverTitle: String?,
+    val coverArtist: String?,
+    val coverAlbum: String?,
+)
+
+private fun SQLiteDatabase.localHistoryRows(where: String, limit: String): List<HistoryRow> {
+    data class RawPlayRow(
+        val at: Long,
+        val eventHex: String,
+        val runSize: Long,
+        val rawTitle: String,
+        val rawArtist: String,
+        val rawAlbum: String?,
+        val songKeyHex: String,
+        val groupId: Long?,
+        val playerPackage: String?,
+        val durationMs: Long?,
+    )
+    val rawRows = rawQuery(
+        """SELECT p.at, hex(p.event), p.run_size, t.title, c.label, r.title,
+        lower(hex(t.song_key)), t.group_id, p.player_package, p.duration_ms
+        FROM history_plays p JOIN history_tracks t ON t.id = p.track JOIN history_credits c ON c.id = t.credit
+        LEFT JOIN history_releases r ON r.id = t.release
+        WHERE $where ORDER BY p.at DESC, p.event DESC $limit""",
+        null,
+    ).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) {
+                add(
+                    RawPlayRow(
+                        at = cursor.getLong(0),
+                        eventHex = cursor.getString(1),
+                        runSize = if (cursor.isNull(2)) 1L else cursor.getLong(2),
+                        rawTitle = cursor.getString(3),
+                        rawArtist = cursor.getString(4),
+                        rawAlbum = cursor.getString(5),
+                        songKeyHex = cursor.getString(6),
+                        groupId = cursor.takeUnless { it.isNull(7) }?.getLong(7),
+                        playerPackage = cursor.getString(8),
+                        durationMs = cursor.takeUnless { it.isNull(9) }?.getLong(9),
+                    )
+                )
+            }
+        }
+    }
+    if (rawRows.isEmpty()) return emptyList()
+    val songKeys = rawRows.map { it.songKeyHex }.distinct()
+    val displayByKey = mutableMapOf<String, LocalSongDisplay>()
+    val groupIds = rawRows.mapNotNull { it.groupId }.distinct()
+    val primaryRuleByGroup = mutableMapOf<Long, Triple<String, String?, String?>>()
+    if (groupIds.isNotEmpty()) {
+        rawQuery(
+            """SELECT group_id, raw_name, raw_artist, raw_album FROM local_merge_rules
+            WHERE group_id IN (${groupIds.joinToString()}) ORDER BY is_primary DESC, created_at ASC""",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                primaryRuleByGroup.putIfAbsent(c.getLong(0), Triple(c.getString(1), c.getString(2), c.getString(3)))
+            }
+        }
+    }
+    songKeys.chunked(80).forEach { batch ->
+        val inClause = batch.joinToString(",") { "X'$it'" }
+        data class VariantAcc(val title: String, val artist: String, val album: String?, val count: Long, val latest: Long)
+        val variantsByKey = mutableMapOf<String, MutableMap<String, VariantAcc>>()
+        val groupByKey = mutableMapOf<String, Triple<Long, String, Pair<String?, String?>>>()
+        rawQuery(
+            """SELECT lower(hex(t.song_key)), t.title, c.label, r.title, COUNT(*), MAX(p.at),
+            g.id, g.display_name, g.display_artist, g.display_album
+            FROM history_plays p JOIN history_tracks t ON t.id = p.track
+            JOIN history_credits c ON c.id = t.credit
+            LEFT JOIN history_releases r ON r.id = t.release
+            LEFT JOIN local_merge_groups g ON g.id = t.group_id
+            WHERE t.song_key IN ($inClause)
+            GROUP BY t.id""",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val sk = c.getString(0)
+                val title = c.getString(1)
+                val artist = c.getString(2)
+                val album = c.getString(3)
+                val cnt = c.getLong(4)
+                val latest = c.getLong(5)
+                if (!c.isNull(6)) {
+                    groupByKey[sk] = Triple(c.getLong(6), c.getString(7), c.getString(8) to c.getString(9))
+                }
+                val rk = LocalListeningCanonicalizer.rawSongKey(title, artist).toHexLower()
+                val map = variantsByKey.getOrPut(sk) { linkedMapOf() }
+                val prev = map[rk]
+                map[rk] = if (prev == null || cnt > prev.count) {
+                    VariantAcc(title, artist, album ?: prev?.album, (prev?.count ?: 0L) + cnt, maxOf(prev?.latest ?: 0L, latest))
+                } else prev.copy(count = prev.count + cnt, latest = maxOf(prev.latest, latest), album = prev.album ?: album)
+            }
+        }
+        batch.forEach { sk ->
+            val variants = variantsByKey[sk]?.values.orEmpty()
+            val best = variants.maxWithOrNull(compareBy<VariantAcc> { it.count }.thenBy { it.latest })
+            val grp = groupByKey[sk]
+            val primary = grp?.first?.let(primaryRuleByGroup::get)
+            val dispTitle = grp?.second ?: best?.title.orEmpty()
+            val dispArtist = grp?.third?.first ?: best?.artist.orEmpty()
+            val dispAlbum = grp?.third?.second ?: best?.album
+            displayByKey[sk] = LocalSongDisplay(
+                title = dispTitle,
+                artist = dispArtist,
+                album = dispAlbum,
+                groupId = grp?.first,
+                variantCount = variants.size.coerceAtLeast(1),
+                coverTitle = primary?.first ?: best?.title,
+                coverArtist = primary?.second ?: best?.artist,
+                coverAlbum = primary?.third ?: best?.album,
+            )
+        }
+    }
+    return rawRows.map { r ->
+        val disp = displayByKey[r.songKeyHex]
+        val shownTitle = disp?.title?.ifBlank { r.rawTitle } ?: r.rawTitle
+        val shownArtist = disp?.artist?.ifBlank { r.rawArtist } ?: r.rawArtist
+        val shownAlbum = disp?.album ?: r.rawAlbum
+        val track = ListeningTrack(
+            title = shownTitle,
+            artist = shownArtist,
+            album = shownAlbum,
+            rawTitle = r.rawTitle.takeIf { it != shownTitle || r.rawArtist != shownArtist || r.rawAlbum != shownAlbum },
+            rawArtist = r.rawArtist.takeIf { it != shownArtist || r.rawTitle != shownTitle || r.rawAlbum != shownAlbum },
+            rawAlbum = r.rawAlbum.takeIf { r.rawTitle != shownTitle || r.rawArtist != shownArtist || it != shownAlbum },
+            canonicalKey = r.songKeyHex,
+            groupId = disp?.groupId ?: r.groupId,
+            variantCount = disp?.variantCount ?: 1,
+            durationMs = r.durationMs,
+            playerPackage = r.playerPackage,
+            primaryCoverTitle = disp?.coverTitle,
+            primaryCoverArtist = disp?.coverArtist,
+            primaryCoverAlbum = disp?.coverAlbum,
+        )
+        HistoryRow(ListeningRecord(track, r.at, localKey = r.eventHex), r.runSize)
+    }
+}
+
+internal fun SQLiteDatabase.listeningSongCount(
+    track: ListeningTrack,
+    resolveText: Boolean = false,
+    config: LocalCanonicalConfig = readLocalCanonicalConfig(),
+): Long {
+    if (hasLocalMergeSchema()) {
+        val keyBytes = track.canonicalKey?.let { hex ->
+            if (hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) hex.hexToBytes() else null
+        } ?: resolveLocalPlayingSongKey(track, config) ?: return 0L
+        return compileStatement(
+            "SELECT COUNT(*) FROM history_tracks t JOIN history_plays p ON p.track = t.id WHERE t.song_key = ?"
+        ).use { it.bindBlob(1, keyBytes); it.simpleQueryForLong() }
+    }
     val song = hashLiteral(track.identity)
     val where = if (resolveText && track.recordingMbid == null) {
         rawQuery("""SELECT DISTINCT hex(t.song_key) FROM history_tracks t WHERE t.text_key = $song
@@ -494,6 +730,7 @@ internal fun SQLiteDatabase.listeningMemoryTracks(stats: FootprintStats): Map<In
     }
 
 private fun SQLiteDatabase.historyRanks(dimension: ListeningChartDimension, where: String, limit: Int): List<ListeningRank> {
+    if (hasLocalMergeSchema()) return localHistoryRanks(dimension, where, limit)
     val plays = "FROM history_plays p JOIN history_tracks t ON t.id = p.track"
     val aggregation = when (dimension) {
         ListeningChartDimension.ARTIST -> """SELECT MIN(a.id) id, COUNT(*) count $plays
@@ -518,3 +755,125 @@ private fun SQLiteDatabase.historyRanks(dimension: ListeningChartDimension, wher
 }
 
 private fun Cursor.rank() = ListeningRank(getString(1), getLong(0), getString(2), getString(3))
+
+private fun SQLiteDatabase.localHistoryRanks(
+    dimension: ListeningChartDimension,
+    where: String,
+    limit: Int,
+): List<ListeningRank> {
+    val sql = when (dimension) {
+        ListeningChartDimension.ARTIST -> """
+            WITH credit_canon AS (
+                SELECT DISTINCT ca.credit, a.canonical_key
+                FROM history_credit_artists ca
+                JOIN history_artists a ON a.id = ca.artist
+                WHERE a.name <> ''
+            ),
+            counts AS (
+                SELECT cc.canonical_key AS ck, COUNT(*) AS count
+                FROM history_plays p
+                JOIN history_tracks t ON t.id = p.track
+                JOIN credit_canon cc ON cc.credit = t.credit
+                WHERE $where
+                GROUP BY cc.canonical_key
+            ),
+            rep AS (
+                SELECT a.canonical_key AS ck, a.name AS disp_name, a.group_id AS gid,
+                    ROW_NUMBER() OVER (PARTITION BY a.canonical_key ORDER BY COUNT(p.at) DESC, MAX(p.at) DESC, a.id ASC) AS rn,
+                    COUNT(*) OVER (PARTITION BY a.canonical_key) AS variants
+                FROM history_artists a
+                JOIN history_credit_artists ca ON ca.artist = a.id
+                JOIN history_tracks t ON t.credit = ca.credit
+                JOIN history_plays p ON p.track = t.id
+                WHERE a.name <> ''
+                GROUP BY a.id
+            )
+            SELECT c.count, COALESCE(g.display_name, rep.disp_name), NULL, NULL, lower(hex(c.ck)), g.id, rep.variants
+            FROM counts c
+            JOIN rep ON rep.ck = c.ck AND rep.rn = 1
+            LEFT JOIN local_merge_groups g ON g.id = rep.gid
+            ORDER BY c.count DESC, 2 COLLATE NOCASE, c.ck
+            LIMIT $limit
+        """
+        ListeningChartDimension.ALBUM -> """
+            WITH counts AS (
+                SELECT r.album_key AS ck, COUNT(*) AS count
+                FROM history_plays p
+                JOIN history_tracks t ON t.id = p.track
+                JOIN history_releases r ON r.id = t.release
+                WHERE $where AND r.title IS NOT NULL AND r.title <> ''
+                GROUP BY r.album_key
+            ),
+            by_raw AS (
+                SELECT r.album_key AS ck, lower(r.title) || char(0) || lower(COALESCE(r.raw_artist, cr.label)) AS rk,
+                    r.title AS disp_name, COALESCE(r.raw_artist, cr.label) AS disp_artist, r.group_id AS gid,
+                    COUNT(p.at) AS cnt, MAX(p.at) AS latest, MIN(r.id) AS min_id
+                FROM history_releases r
+                JOIN history_tracks t ON t.release = r.id
+                JOIN history_credits cr ON cr.id = t.credit
+                JOIN history_plays p ON p.track = t.id
+                WHERE r.title IS NOT NULL AND r.title <> ''
+                GROUP BY r.album_key, rk
+            ),
+            rep AS (
+                SELECT ck, disp_name, disp_artist, gid,
+                    ROW_NUMBER() OVER (PARTITION BY ck ORDER BY cnt DESC, latest DESC, min_id ASC) AS rn,
+                    COUNT(*) OVER (PARTITION BY ck) AS variants
+                FROM by_raw
+            )
+            SELECT c.count, COALESCE(g.display_name, rep.disp_name), COALESCE(g.display_artist, rep.disp_artist), NULL, lower(hex(c.ck)), g.id, rep.variants
+            FROM counts c
+            JOIN rep ON rep.ck = c.ck AND rep.rn = 1
+            LEFT JOIN local_merge_groups g ON g.id = rep.gid
+            ORDER BY c.count DESC, 2 COLLATE NOCASE, 3 COLLATE NOCASE, c.ck
+            LIMIT $limit
+        """
+        ListeningChartDimension.SONG -> """
+            WITH counts AS (
+                SELECT t.song_key AS ck, COUNT(*) AS count
+                FROM history_plays p
+                JOIN history_tracks t ON t.id = p.track
+                WHERE $where AND t.title <> ''
+                GROUP BY t.song_key
+            ),
+            by_raw AS (
+                SELECT t.song_key AS ck, t.text_key AS rk, t.title AS disp_name, cr.label AS disp_artist, t.group_id AS gid,
+                    COUNT(p.at) AS cnt, MAX(p.at) AS latest, MIN(t.id) AS min_id
+                FROM history_tracks t
+                JOIN history_credits cr ON cr.id = t.credit
+                JOIN history_plays p ON p.track = t.id
+                WHERE t.title <> ''
+                GROUP BY t.song_key, t.text_key
+            ),
+            rep AS (
+                SELECT ck, disp_name, disp_artist, gid,
+                    ROW_NUMBER() OVER (PARTITION BY ck ORDER BY cnt DESC, latest DESC, min_id ASC) AS rn,
+                    COUNT(*) OVER (PARTITION BY ck) AS variants
+                FROM by_raw
+            )
+            SELECT c.count, COALESCE(g.display_name, rep.disp_name), COALESCE(g.display_artist, rep.disp_artist), NULL, lower(hex(c.ck)), g.id, rep.variants
+            FROM counts c
+            JOIN rep ON rep.ck = c.ck AND rep.rn = 1
+            LEFT JOIN local_merge_groups g ON g.id = rep.gid
+            ORDER BY c.count DESC, 2 COLLATE NOCASE, 3 COLLATE NOCASE, c.ck
+            LIMIT $limit
+        """
+    }
+    return rawQuery(sql, null).use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) {
+                add(
+                    ListeningRank(
+                        name = cursor.getString(1),
+                        count = cursor.getLong(0),
+                        artist = cursor.getString(2),
+                        recordingMbid = cursor.getString(3),
+                        canonicalKey = cursor.getString(4),
+                        groupId = cursor.takeUnless { it.isNull(5) }?.getLong(5),
+                        variantCount = cursor.getInt(6).coerceAtLeast(1),
+                    )
+                )
+            }
+        }
+    }
+}

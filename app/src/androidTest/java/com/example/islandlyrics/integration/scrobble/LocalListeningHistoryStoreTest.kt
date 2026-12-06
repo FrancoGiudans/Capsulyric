@@ -56,14 +56,15 @@ class LocalListeningHistoryStoreTest {
     }
 
     @Test fun insertingIntoAMiddleRunAndDeletingTheInterruptionKeepsStatsAndReferencesConsistent() {
+        val noSplit = LocalCanonicalConfig(autoNormalize = true, splitArtists = false)
         val original = event(100, 1, first)
-        assertTrue(append(original))
-        assertTrue(append(event(300, 2, first)))
-        assertFalse(append(original))
+        assertTrue(append(original, noSplit))
+        assertTrue(append(event(300, 2, first), noSplit))
+        assertFalse(append(original, noSplit))
         assertEquals(2L, store.localRevision.value)
         assertEquals(listOf(2L), groups())
 
-        assertTrue(append(event(200, 3, second)))
+        assertTrue(append(event(200, 3, second), noSplit))
         assertEquals(listOf(1L, 1L, 1L), groups())
         val footprint = checkNotNull(store.deviceFootprint(calendar) {})
         assertEquals(3L, footprint.stats.todayCount)
@@ -86,6 +87,73 @@ class LocalListeningHistoryStoreTest {
             val artists = db.listeningChart(ListeningChartKey(ListeningChartRange.ALL_TIME, ListeningChartDimension.ARTIST), calendar)
             assertEquals(listOf("Band & A / B, C"), artists.map(ListeningRank::name))
         }
+    }
+
+    @Test fun conservativeNormalizationManualMergesSplitAutoAndKeepRulesClearWorkAcrossAllDimensions() {
+        val defaultCfg = LocalCanonicalConfig(autoNormalize = true, splitArtists = true)
+        // Traditional vs Simplified Chinese artist & fullwidth quotes auto-group and collapse runs.
+        assertTrue(append(event(100, 1, ListeningTrack("It’s My Life", "米津玄師", "Album A"), 210_000L), defaultCfg))
+        assertTrue(append(event(120, 2, ListeningTrack("It's My Life", "米津玄师", "Album A"), 212_000L), defaultCfg))
+        assertTrue(append(event(140, 3, ListeningTrack("It's My Life", "米津玄师", "Album A"), 211_000L), defaultCfg))
+        // Different version tag or large duration delta must NOT auto-group.
+        assertTrue(append(event(200, 4, ListeningTrack("It's My Life (Live)", "米津玄师", "Album A"), 212_000L), defaultCfg))
+        assertTrue(append(event(260, 5, ListeningTrack("It's My Life", "米津玄师", "Single"), 90_000L), defaultCfg))
+        // Collaborating artists split while deduplicating when merged into the same group.
+        assertTrue(append(event(300, 6, ListeningTrack("Duet", "G.E.M. / 邓紫棋", "启示录"), 200_000L), defaultCfg))
+        assertEquals(listOf(1L, 1L, 1L, 3L), groups())
+
+        // Representative display name picks the highest-play-count variant ("It's My Life" 2 vs 1).
+        val songRanks = store.readDevice { db, _ ->
+            checkNotNull(db).listeningChart(ListeningChartKey(ListeningChartRange.ALL_TIME, ListeningChartDimension.SONG), calendar)
+        }
+        assertEquals("It's My Life", songRanks.first().name)
+        assertEquals(3L, songRanks.first().count)
+
+        // Live playing count resolves through canonical rules + duration guard.
+        val liveCount = store.readDevice { db, _ ->
+            checkNotNull(db).listeningSongCount(ListeningTrack("It’s My Life", "米津玄師", durationMs = 211_000L), config = defaultCfg)
+        }
+        assertEquals(3L, liveCount)
+
+        // Merging "G.E.M." and "邓紫棋" must count the single duet play ONCE (not twice!).
+        val gemKey = LocalListeningCanonicalizer.rawArtistKey("G.E.M.").toHexLower()
+        val dzqKey = LocalListeningCanonicalizer.rawArtistKey("邓紫棋").toHexLower()
+        assertTrue(store.mutateDeviceRules(calendar, defaultCfg) {
+            upsertLocalMergeGroup(
+                LocalMergeKind.ARTIST,
+                listOf(
+                    LocalMergeMemberInput(gemKey, "G.E.M.", isPrimary = true),
+                    LocalMergeMemberInput(dzqKey, "邓紫棋"),
+                ),
+                displayName = "G.E.M. 邓紫棋",
+                displayArtist = null,
+                displayAlbum = null,
+                customDisplay = true,
+            )
+            true
+        })
+        val artistRanks = store.readDevice { db, _ ->
+            checkNotNull(db).listeningChart(ListeningChartKey(ListeningChartRange.ALL_TIME, ListeningChartDimension.ARTIST), calendar)
+        }
+        assertEquals(1L, artistRanks.first { it.name == "G.E.M. 邓紫棋" }.count)
+
+        // SPLIT_AUTO separates auto-grouped variants deterministically.
+        val leftKey = LocalListeningCanonicalizer.rawSongKey("It’s My Life", "米津玄師").toHexLower()
+        val rightKey = LocalListeningCanonicalizer.rawSongKey("It's My Life", "米津玄师").toHexLower()
+        assertTrue(store.mutateDeviceRules(calendar, defaultCfg) {
+            addLocalMergeExclusion(LocalMergeKind.SONG, leftKey, "It’s My Life", rightKey, "It's My Life", LocalExclusionReason.SPLIT_AUTO)
+        })
+        assertEquals(listOf(1L, 1L, 1L, 2L, 1L), groups())
+
+        // Clearing plays with keepMergeRules = true preserves manual rules for future plays.
+        store.clearDevice(keepMergeRules = true)
+        assertNull(store.deviceFootprint(calendar) {})
+        assertEquals(1, store.readDevice { db, _ -> checkNotNull(db).readLocalMergeSummary().manualGroupCount })
+        assertTrue(append(event(500, 9, ListeningTrack("New Song", "邓紫棋", "Album B"), 180_000L), defaultCfg))
+        val afterClearArtists = store.readDevice { db, _ ->
+            checkNotNull(db).listeningChart(ListeningChartKey(ListeningChartRange.ALL_TIME, ListeningChartDimension.ARTIST), calendar)
+        }
+        assertEquals(listOf("G.E.M. 邓紫棋"), afterClearArtists.map(ListeningRank::name))
     }
 
     @Test fun eachHistoryScopeHasItsOwnFileAndClearRejectsQueuedLocalWrites() {
@@ -136,11 +204,13 @@ class LocalListeningHistoryStoreTest {
         holding.await()
     }
 
-    private fun append(event: LocalListeningEvent) =
-        store.appendDevice(event, store.localCaptureGeneration, calendar) { true }
+    private fun append(
+        event: LocalListeningEvent,
+        config: LocalCanonicalConfig = LocalCanonicalConfig(),
+    ) = store.appendDevice(event, store.localCaptureGeneration, calendar, config) { true }
 
-    private fun event(at: Long, key: Byte, track: ListeningTrack) =
-        LocalListeningEvent(at, ByteArray(16) { key }, track, "com.example.player", 60_000L, 30_000L)
+    private fun event(at: Long, key: Byte, track: ListeningTrack, durationMs: Long = 60_000L) =
+        LocalListeningEvent(at, ByteArray(16) { key }, track, "com.example.player", durationMs, 30_000L)
 
     private fun groups(): List<Long> = store.readDevice { db, revision ->
         checkNotNull(db).listeningPage(revision, LocalHistoryRequest(), null, false).groups.map(LocalHistoryGroup::count)

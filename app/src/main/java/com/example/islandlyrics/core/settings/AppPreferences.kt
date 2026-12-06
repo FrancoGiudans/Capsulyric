@@ -153,6 +153,8 @@ object AppPreferences {
         const val LISTENING_SYNC_ENABLED = "listening_sync_enabled"
         const val LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
         const val LOCAL_LISTENING_ENABLED = "local_listening_enabled"
+        const val LOCAL_LISTENING_AUTO_NORMALIZE = "local_listening_auto_normalize"
+        const val LOCAL_LISTENING_SPLIT_ARTISTS = "local_listening_split_artists"
         const val APPLE_MUSIC_STOREFRONT = "apple_music_storefront"
         const val APPLE_MUSIC_LANGUAGE = "apple_music_language"
         const val NOTIFICATION_LOCK_SCREEN_HIDDEN = "notification_lock_screen_hidden"
@@ -308,6 +310,12 @@ object AppPreferences {
 
     fun isLocalListeningEnabled(prefs: SharedPreferences): Boolean =
         prefs.getBoolean(Keys.LOCAL_LISTENING_ENABLED, false)
+
+    fun isLocalListeningAutoNormalizeEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.LOCAL_LISTENING_AUTO_NORMALIZE, true)
+
+    fun isLocalListeningSplitArtistsEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.LOCAL_LISTENING_SPLIT_ARTISTS, true)
 
     fun setListeningSyncTarget(prefs: SharedPreferences, key: String, enabled: Boolean) {
         prefs.edit()

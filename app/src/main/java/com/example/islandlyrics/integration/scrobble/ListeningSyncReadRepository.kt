@@ -39,9 +39,24 @@ internal data class ListeningTrack(
     val releaseMbid: String? = null,
     val coverReleaseMbid: String? = null,
     val coverId: Long? = null,
+    val rawTitle: String? = null,
+    val rawArtist: String? = null,
+    val rawAlbum: String? = null,
+    val canonicalKey: String? = null,
+    val groupId: Long? = null,
+    val variantCount: Int = 1,
+    val durationMs: Long? = null,
+    val playerPackage: String? = null,
+    val primaryCoverTitle: String? = null,
+    val primaryCoverArtist: String? = null,
+    val primaryCoverAlbum: String? = null,
 ) {
     val identity: String
-        get() = recordingIdentity(title, artist, recordingMbid)
+        get() = canonicalKey ?: recordingIdentity(title, artist, recordingMbid)
+
+    val effectiveRawTitle: String get() = rawTitle ?: title
+    val effectiveRawArtist: String get() = rawArtist ?: artist
+    val effectiveRawAlbum: String? get() = if (rawTitle != null || rawArtist != null || rawAlbum != null) rawAlbum else album
 }
 
 internal data class ListeningArtist(val name: String, val mbid: String? = null)
@@ -68,8 +83,11 @@ internal data class ListeningRank(
     val count: Long,
     val artist: String? = null,
     val recordingMbid: String? = null,
+    val canonicalKey: String? = null,
+    val groupId: Long? = null,
+    val variantCount: Int = 1,
 ) {
-    val recordingKey: String? get() = artist?.let { recordingIdentity(name, it, recordingMbid) }
+    val recordingKey: String? get() = canonicalKey ?: artist?.let { recordingIdentity(name, it, recordingMbid) }
 }
 internal data class ListeningTotals(val today: Long, val week: Long, val localDate: String, val localZone: String? = null)
 internal data class ListeningSnapshotValue<T>(val value: T, val updatedAt: Long)

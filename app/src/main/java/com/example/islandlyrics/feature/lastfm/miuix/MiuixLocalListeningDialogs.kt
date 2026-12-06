@@ -47,16 +47,28 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-internal fun MiuixLocalRecordMenu(onDelete: () -> Unit) {
+internal fun MiuixLocalRecordMenu(
+    hasVariantsOrRaw: Boolean,
+    onMerge: () -> Unit,
+    onRename: () -> Unit,
+    onShowVariants: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val items = buildList {
+        add(DropdownItem(text = stringResource(R.string.local_merge_action_merge_song), onClick = onMerge))
+        add(DropdownItem(text = stringResource(R.string.local_merge_action_rename), onClick = onRename))
+        if (hasVariantsOrRaw) {
+            add(DropdownItem(text = stringResource(R.string.local_merge_action_variants), onClick = onShowVariants))
+        }
+        add(DropdownItem(text = stringResource(R.string.local_listening_delete), onClick = onDelete))
+    }
     BlurOverlayIconDropdownMenu(
-        entry = DropdownEntry(items = listOf(DropdownItem(
-            text = stringResource(R.string.local_listening_delete),
-            onClick = onDelete,
-        ))),
+        entry = DropdownEntry(items = items),
         minWidth = 48.dp,
         minHeight = 48.dp,
     ) {
@@ -65,11 +77,42 @@ internal fun MiuixLocalRecordMenu(onDelete: () -> Unit) {
 }
 
 @Composable
+internal fun MiuixLocalRankMenu(
+    hasVariantsOrGroup: Boolean,
+    onMerge: () -> Unit,
+    onRename: () -> Unit,
+    onShowVariants: () -> Unit,
+) {
+    val items = buildList {
+        add(DropdownItem(text = stringResource(R.string.local_merge_action_merge_entity), onClick = onMerge))
+        add(DropdownItem(text = stringResource(R.string.local_merge_action_rename), onClick = onRename))
+        if (hasVariantsOrGroup) {
+            add(DropdownItem(text = stringResource(R.string.local_merge_action_variants), onClick = onShowVariants))
+        }
+    }
+    BlurOverlayIconDropdownMenu(
+        entry = DropdownEntry(items = items),
+        minWidth = 40.dp,
+        minHeight = 40.dp,
+    ) {
+        Icon(MiuixIcons.More, stringResource(R.string.local_listening_record_actions))
+    }
+}
+
+@Composable
 internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
+    if (state.mergeState.hasActiveDialog) {
+        MiuixLocalMergeModals(state.mergeState)
+        return
+    }
     val overlay = state.overlay ?: return
     if (overlay == ListeningSyncOverlay.LOCAL_SETTINGS) {
         val context = LocalContext.current
         val related = LocalRelatedSettingsNavigator.current
+        val summary = state.mergeState.summary
+        val mergeSubtitle = if (summary.manualGroupCount > 0 || summary.suggestionCount > 0) {
+            stringResource(R.string.local_merge_summary, summary.manualGroupCount, summary.suggestionCount)
+        } else stringResource(R.string.local_merge_summary_empty)
         MiuixBlurBottomSheet(
             show = true,
             title = stringResource(R.string.local_listening_settings),
@@ -82,6 +125,25 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
                     summary = state.deviceHint?.let { stringResource(it) },
                     checked = state.localSelected,
                     onCheckedChange = state::setLocalRecording,
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.local_listening_auto_normalize),
+                    summary = stringResource(R.string.local_listening_auto_normalize_summary),
+                    checked = state.localAutoNormalize,
+                    enabled = !state.busy,
+                    onCheckedChange = state::updateLocalAutoNormalize,
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.local_listening_split_artists),
+                    summary = stringResource(R.string.local_listening_split_artists_summary),
+                    checked = state.localSplitArtists,
+                    enabled = !state.busy,
+                    onCheckedChange = state::updateLocalSplitArtists,
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.local_merge_manage),
+                    summary = mergeSubtitle,
+                    onClick = { state.openLocalMergeManager() },
                 )
                 ArrowPreference(
                     title = stringResource(R.string.listening_sync_player_permissions),
@@ -103,6 +165,7 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
     }
 
     val confirm = state.localConfirmation ?: return
+    val showKeepRules = overlay == ListeningSyncOverlay.LOCAL_CLEAR_CONFIRM
     MiuixBlurDialog(
         show = true,
         title = stringResource(confirm.title),
@@ -110,6 +173,13 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
         onDismissRequest = state::closeOverlay,
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showKeepRules) {
+                CheckboxPreference(
+                    title = stringResource(R.string.local_listening_keep_merge_rules),
+                    checked = state.keepMergeRulesOnClear,
+                    onCheckedChange = { state.keepMergeRulesOnClear = it },
+                )
+            }
             TextButton(
                 text = stringResource(confirm.action),
                 onClick = confirm.onConfirm,

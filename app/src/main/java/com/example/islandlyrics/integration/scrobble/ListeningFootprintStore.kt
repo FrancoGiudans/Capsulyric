@@ -3,6 +3,7 @@ package com.example.islandlyrics.integration.scrobble
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.core.database.sqlite.transaction
+import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.integration.listenbrainz.toFootprintListen
 import java.io.File
 import java.time.LocalDate
@@ -203,10 +204,18 @@ internal class ListeningFootprintStore private constructor(private val context: 
         }
     }
 
+    private fun currentLocalConfig(): LocalCanonicalConfig {
+        val prefs = AppPreferences.localListening(context)
+        return LocalCanonicalConfig(
+            autoNormalize = AppPreferences.isLocalListeningAutoNormalizeEnabled(prefs),
+            splitArtists = AppPreferences.isLocalListeningSplitArtistsEnabled(prefs),
+        )
+    }
+
     fun <T> readDevice(read: (SQLiteDatabase?, Long) -> T): T = locked(device) {
         val revision = localRevision.value
         if (!deviceFile.isFile) return@locked read(null, revision)
-        openLocalHistory(deviceFile).use { read(it, revision) }
+        openLocalHistory(deviceFile, currentLocalConfig()).use { read(it, revision) }
     }
 
     fun deviceFootprint(calendar: FootprintCalendar, checkActive: () -> Unit): StoredFootprint? =
@@ -225,10 +234,11 @@ internal class ListeningFootprintStore private constructor(private val context: 
         event: LocalListeningEvent,
         generation: Long,
         calendar: FootprintCalendar,
+        config: LocalCanonicalConfig = currentLocalConfig(),
         allowed: () -> Boolean,
     ): Boolean = locked(device) {
         if (generation != localCaptureGeneration || !allowed()) return@locked false
-        mutateDevice(event.at, calendar) { appendLocalListen(event) }
+        mutateDevice(event.at, calendar, config) { appendLocalListen(event, config) }
     }
 
     fun deleteDevice(at: Long, event: String, calendar: FootprintCalendar): Boolean = locked(device) {
@@ -236,8 +246,52 @@ internal class ListeningFootprintStore private constructor(private val context: 
         mutateDevice(at, calendar) { deleteLocalListen(at, event) }
     }
 
-    private fun mutateDevice(at: Long, calendar: FootprintCalendar, mutate: SQLiteDatabase.() -> Boolean): Boolean {
-        val changed = openLocalHistory(deviceFile).use { db ->
+    fun mutateDeviceRules(
+        calendar: FootprintCalendar,
+        config: LocalCanonicalConfig = currentLocalConfig(),
+        rebuildAll: Boolean = true,
+        mutate: SQLiteDatabase.() -> Boolean,
+    ): Boolean = locked(device) {
+        if (!deviceFile.isFile && !rebuildAll) return@locked false
+        val changed = openLocalHistory(deviceFile, config).use { db ->
+            db.transaction {
+                if (!mutate()) return@transaction false
+                if (rebuildAll) {
+                    rebuildLocalCanonical(config)
+                    rebuildLocalRuns {}
+                }
+                val stats = cachedStats(calendar) ?: aggregate(calendar, {})
+                saveStats(stats)
+                true
+            }
+        }
+        if (changed) mutableLocalRevision.value++
+        changed
+    }
+
+    fun rebuildDeviceCanonical(
+        calendar: FootprintCalendar,
+        config: LocalCanonicalConfig = currentLocalConfig(),
+    ) = locked(device) {
+        if (!deviceFile.isFile) return@locked
+        openLocalHistory(deviceFile, config).use { db ->
+            db.transaction {
+                rebuildLocalCanonical(config)
+                rebuildLocalRuns {}
+                val stats = cachedStats(calendar) ?: aggregate(calendar, {})
+                saveStats(stats)
+            }
+        }
+        mutableLocalRevision.value++
+    }
+
+    private fun mutateDevice(
+        at: Long,
+        calendar: FootprintCalendar,
+        config: LocalCanonicalConfig = currentLocalConfig(),
+        mutate: SQLiteDatabase.() -> Boolean,
+    ): Boolean {
+        val changed = openLocalHistory(deviceFile, config).use { db ->
             db.transaction {
                 val cached = cachedStats(calendar)
                 val before = cached?.let { aggregate(calendar, {}, at, at) }
@@ -252,41 +306,64 @@ internal class ListeningFootprintStore private constructor(private val context: 
         return changed
     }
 
-    fun clearDevice(): Long = locked(device) {
-        deleteListeningDatabase(deviceFile)
+    fun clearDevice(keepMergeRules: Boolean = false): Long = locked(device) {
+        if (keepMergeRules && deviceFile.isFile) {
+            openLocalHistory(deviceFile, currentLocalConfig()).use { db ->
+                db.transaction { clearLocalPlaysKeepingRules() }
+                db.execSQL("VACUUM")
+            }
+        } else {
+            deleteListeningDatabase(deviceFile)
+        }
         captureGeneration.incrementAndGet()
         (++mutableLocalRevision.value)
     }
 
     fun snapshotDevice(destination: File): Long = locked(device) {
         if (!deviceFile.isFile) {
-            return@locked openLocalHistory(destination).use { 0L }
+            return@locked openLocalHistory(destination, currentLocalConfig()).use { 0L }
         }
-        openLocalHistory(deviceFile).use {
+        openLocalHistory(deviceFile, currentLocalConfig()).use {
             it.writeListeningSnapshot(destination)
             it.listeningTotalCount()
         }
     }
 
-    fun mergeDevice(source: File, calendar: FootprintCalendar, checkActive: () -> Unit): Long = locked(device) {
-        val added = openLocalHistory(deviceFile).use { db ->
+    fun mergeDevice(
+        source: File,
+        calendar: FootprintCalendar,
+        checkActive: () -> Unit,
+        config: LocalCanonicalConfig = currentLocalConfig(),
+    ): Long = locked(device) {
+        var sourceHasRules = false
+        val added = openLocalHistory(deviceFile, config).use { db ->
             openListeningDatabaseReadOnly(source).use { incoming ->
+                sourceHasRules = incoming.hasLocalMergeSchema() && incoming.rawQuery(
+                    "SELECT EXISTS(SELECT 1 FROM local_merge_groups) OR EXISTS(SELECT 1 FROM local_merge_exclusions)",
+                    null,
+                ).use { c -> c.moveToFirst() && c.getLong(0) != 0L }
                 db.transaction {
-                    mergeLocalListens(incoming, checkActive).also {
-                        if (it > 0) saveStats(aggregate(calendar, checkActive))
+                    mergeLocalListens(incoming, checkActive, config).also {
+                        if (it > 0 || sourceHasRules) saveStats(aggregate(calendar, checkActive))
                         checkActive()
                     }
                 }
             }
         }
-        if (added > 0L) mutableLocalRevision.value++
+        if (added > 0L || sourceHasRules) mutableLocalRevision.value++
         added
     }
 
-    fun replaceDevice(source: File, calendar: FootprintCalendar, checkActive: () -> Unit): Long {
+    fun replaceDevice(
+        source: File,
+        calendar: FootprintCalendar,
+        checkActive: () -> Unit,
+        config: LocalCanonicalConfig = currentLocalConfig(),
+    ): Long {
         // Rebuild derived values on the validated temporary copy before swapping the live file.
-        val count = openLocalHistory(source).use { db ->
+        val count = openLocalHistory(source, config).use { db ->
             db.transaction {
+                rebuildLocalCanonical(config, checkActive)
                 rebuildLocalRuns(checkActive)
                 saveStats(aggregate(calendar, checkActive))
                 listeningTotalCount()
@@ -295,7 +372,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
         return locked(device) {
             checkActive()
             replaceListeningDatabase(deviceFile, source, { rollback -> snapshotDeviceFile(rollback) }) {
-                openLocalHistory(deviceFile).use { check(it.listeningTotalCount() == count) }
+                openLocalHistory(deviceFile, config).use { check(it.listeningTotalCount() == count) }
             }
             captureGeneration.incrementAndGet()
             mutableLocalRevision.value++
@@ -304,7 +381,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
     }
 
     private fun snapshotDeviceFile(rollback: File) =
-        openLocalHistory(deviceFile).use { it.writeListeningSnapshot(rollback) }
+        openLocalHistory(deviceFile, currentLocalConfig()).use { it.writeListeningSnapshot(rollback) }
 
     private fun SQLiteDatabase.saveStats(stats: FootprintStats) {
         meta("summary", stats.toJson().toString())
@@ -372,13 +449,25 @@ internal class ListeningFootprintStore private constructor(private val context: 
     }
 }
 
-internal fun openLocalHistory(file: File): SQLiteDatabase = openListeningDatabase(file, ListeningDatabaseKind.HISTORY) { db ->
-    db.createLocalHistorySchema()
+internal fun openLocalHistory(
+    file: File,
+    config: LocalCanonicalConfig = LocalCanonicalConfig(),
+): SQLiteDatabase = openListeningDatabase(
+    file = file,
+    kind = ListeningDatabaseKind.HISTORY,
+    migrate = { db, from ->
+        check(from in 2 until LOCAL_HISTORY_VERSION) { "Unsupported local history schema version: $from" }
+        if (from < 3) db.migrateListeningHistoryV2()
+        if (from < LOCAL_HISTORY_VERSION) db.migrateLocalHistoryV3ToV4(config)
+    },
+) { db ->
+    db.createLocalHistorySchema(LOCAL_HISTORY_VERSION)
 }
 
-internal fun SQLiteDatabase.createLocalHistorySchema(version: Int = HISTORY_VERSION) {
+internal fun SQLiteDatabase.createLocalHistorySchema(version: Int = LOCAL_HISTORY_VERSION) {
     execSQL("CREATE TABLE metadata (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
     createListeningHistory(version)
+    if (version >= LOCAL_HISTORY_VERSION) createLocalMergeSchema()
 }
 internal fun readFootprintArchive(file: File, user: String, consume: (FootprintListen) -> Unit) {
     ZipFile(file).use { zip ->

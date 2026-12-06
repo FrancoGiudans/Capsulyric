@@ -26,7 +26,7 @@ Eligible ListenBrainz uploads are queued in private storage for the authorized a
 
 ### On-device listening history
 
-On-device history is off by default. You can enable it in Listening Sync and choose which players may record. Eligible listens are stored in a separate private database with track and album details, the playback time, player package name, and playback and listening durations. Recording and browsing work in Full Offline Mode, with or without a connected account. On-device history is never sent to listening services. You can delete individual listens or clear the entire history from the app.
+On-device history is off by default. You can enable it in Listening Sync and choose which players may record. Eligible listens are stored in a separate private database with track and album details, the playback time, player package name, and playback and listening durations. Recording and browsing work in Full Offline Mode, with or without a connected account. On-device history is never sent to listening services. Optional conservative normalization, duplicate suggestions, and manual merge/alias rules for songs, artists, and albums run strictly on your device without making network requests; original playback metadata stays intact so merges can be split back anytime. When you already have matching local lyric or track-alias cache entries, Capsulyric may passively reuse cached recording identifiers (such as ISRC or provider track IDs) inside the private on-device database to improve offline duplicate suggestions. You can delete individual listens or clear the entire history (optionally keeping merge rules) from the app.
 
 After an eligible listen is saved on-device or accepted by ListenBrainz, Capsulyric can store a small thumbnail from that player's media session. The shared thumbnail database is used for on-device history and as a local fallback for ListenBrainz. Thumbnail images are never uploaded, including during ListenBrainz reporting. The cache automatically evicts older unused entries when it reaches its limit. You can clear it from Cache Management. Clearing on-device history also clears thumbnails when no verified ListenBrainz account is connected. Clearing the ListenBrainz cache or disconnecting automatically clears thumbnails when on-device recording is off and the on-device history is empty.
 
@@ -63,7 +63,7 @@ Capsulyric 在本机加密保存已验证的 ListenBrainz 令牌，用于上报�
 
 ### 本机听歌记录
 
-本机记录默认关闭。你可以在「听歌同步」开启记录，并选择允许记录的播放器。达标的收听写入独立的应用私有数据库，包含歌曲和专辑信息、播放时间、播放器包名、曲目时长及实际收听时长。完全离线模式下也可记录和查看，无需连接账号。本机听歌历史不会发送给听歌服务。你可以在应用中删除单条记录或清空全部本机记录。
+本机记录默认关闭。你可以在「听歌同步」开启记录，并选择允许记录的播放器。达标的收听写入独立的应用私有数据库，包含歌曲和专辑信息、播放时间、播放器包名、曲目时长及实际收听时长。完全离线模式下也可记录和查看，无需连接账号。本机听歌历史不会发送给听歌服务。歌曲、歌手与专辑的保守自动归并、重复项建议及手动合并/别名规则全部仅在本机离线运行，不会发起网络请求；原始播放元数据始终保留，合并随时可拆分还原。若本机已有对应的歌词或曲目标识缓存，应用仅以只读方式被动复用已缓存的录音标识（如 ISRC 或曲库曲目 ID）存入本机私有库，以提升离线重复建议准确度；合并与别名规则也会随手动导出的本机听歌记录 ZIP 备份一并迁移。你可以在应用中删除单条记录或清空全部本机记录（二次确认时可选择是否保留合并规则）。
 
 本机记录成功保存，或 ListenBrainz 接受达标的收听后，Capsulyric 可以从播放器的媒体会话保存小尺寸封面。共享缩略图库用于展示本机记录，也为 ListenBrainz 提供本机封面兜底。封面图片不会上传，ListenBrainz 上报也不包含图片。缓存达到上限时会淘汰最久未使用的条目，你也可以在「缓存管理」中清空。清空本机记录时，若没有已验证的 ListenBrainz 账号，应用会一并清理缩略图。清理 ListenBrainz 缓存或断开连接时，若本机记录关闭且本机历史为空，应用会自动清理缩略图。
 

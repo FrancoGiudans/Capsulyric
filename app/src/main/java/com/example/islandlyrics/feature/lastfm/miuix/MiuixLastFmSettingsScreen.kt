@@ -155,6 +155,10 @@ fun MiuixLastFmSettingsScreen(
     targetItemKey: String? = null,
 ) {
     val sync = rememberListeningSyncSettingsState(targetItemKey)
+    if (sync.isDevice && sync.overlay == ListeningSyncOverlay.LOCAL_MERGE_MANAGER) {
+        MiuixLocalListeningMergeScreen(merge = sync.mergeState, onBack = sync::closeOverlay)
+        return
+    }
     val history by sync.dashboard.collectAsState()
     val dashboard = sync.dashboardFor(history)
     val footprintState by sync.footprint.collectAsState()
@@ -256,9 +260,24 @@ fun MiuixLastFmSettingsScreen(
                     val ranks = chart?.value.orEmpty().take(sync.chartLimit)
                     val max = ranks.maxOfOrNull(ListeningRank::count) ?: 1L
                     items(ranks.size) { index ->
-                        MiuixRankRow(ranks[index], index, max,
-                            Modifier.clip(listeningRowShape(first = index == 0, last = index == ranks.lastIndex)),
-                            divider = index < ranks.lastIndex)
+                        val rank = ranks[index]
+                        MiuixRankRow(
+                            rank = rank,
+                            index = index,
+                            max = max,
+                            modifier = Modifier.clip(listeningRowShape(first = index == 0, last = index == ranks.lastIndex)),
+                            divider = index < ranks.lastIndex,
+                            actions = if (sync.isDevice && sync.canDeleteRecord && rank.canonicalKey != null) {
+                                {
+                                    MiuixLocalRankMenu(
+                                        hasVariantsOrGroup = rank.groupId != null || rank.variantCount > 1,
+                                        onMerge = { sync.mergeState.openPickerForRank(sync.chartDimension, rank) },
+                                        onRename = { sync.mergeState.openRenameForRank(sync.chartDimension, rank) },
+                                        onShowVariants = { sync.mergeState.openVariantsForRank(sync.chartDimension, rank) },
+                                    )
+                                }
+                            } else null,
+                        )
                     }
                     if (ranks.isEmpty() && !dashboard.refreshing && dashboard.issue == null) item {
                         MiuixMessage(stringResource(if (sync.isDevice && dashboard.localRevision != null && !sync.hasDeviceHistory) sync.deviceEmptyLabel
@@ -424,7 +443,19 @@ private fun MiuixChartHeader(sync: ListeningSyncSettingsState, updatedAt: Long?,
             onSelect = { sync.chartLimit = LISTENING_CHART_SIZES[it] },
         )
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            if (updatedAt != null) {
+            if (sync.isDevice) {
+                val count = sync.mergeState.summary.suggestionCount
+                TextButton(
+                    text = if (count > 0) stringResource(R.string.local_merge_manage_badge, count)
+                    else stringResource(R.string.local_merge_manage_short),
+                    onClick = { sync.openLocalMergeManager() },
+                    minWidth = 0.dp,
+                    minHeight = 36.dp,
+                    insideMargin = PaddingValues(horizontal = 8.dp),
+                    textStyle = MiuixTheme.textStyles.footnote2,
+                    colors = ButtonDefaults.textButtonColors(color = Color.Transparent, textColor = MiuixTheme.colorScheme.primary),
+                )
+            } else if (updatedAt != null) {
                 val relative = relativeListeningTime(now, updatedAt)
                 val description = stringResource(R.string.listening_sync_updated, relative)
                 Text(relative, Modifier.clearAndSetSemantics { contentDescription = description },
@@ -555,7 +586,14 @@ private fun MiuixTrackRow(
             endActions = {
                 if (badge != null) Badge(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
                     Text(stringResource(badge), maxLines = 1)
-                } else if (row != null && sync.canDeleteRecord) MiuixLocalRecordMenu { sync.requestLocalDelete(row.record) }
+                } else if (row != null && sync.canDeleteRecord) MiuixLocalRecordMenu(
+                    hasVariantsOrRaw = track.groupId != null || track.variantCount > 1 ||
+                        track.rawTitle != null || track.rawArtist != null || track.playerPackage != null,
+                    onMerge = { sync.mergeState.openPickerForTrack(track) },
+                    onRename = { sync.mergeState.openRenameForTrack(track) },
+                    onShowVariants = { sync.mergeState.openVariantsForRecord(row.record) },
+                    onDelete = { sync.requestLocalDelete(row.record) },
+                )
                 else if (row != null && !sync.isDevice) Text(relativeListeningTime(now, row.record.listenedAt),
                     style = theme.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1)
             },
@@ -586,7 +624,14 @@ private fun MiuixTrackRow(
 }
 
 @Composable
-private fun MiuixRankRow(rank: ListeningRank, index: Int, max: Long, modifier: Modifier, divider: Boolean) {
+private fun MiuixRankRow(
+    rank: ListeningRank,
+    index: Int,
+    max: Long,
+    modifier: Modifier,
+    divider: Boolean,
+    actions: (@Composable () -> Unit)? = null,
+) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
     val numberStyle = styles.footnote1.copy(fontFeatureSettings = "tnum")
@@ -597,8 +642,11 @@ private fun MiuixRankRow(rank: ListeningRank, index: Int, max: Long, modifier: M
                     style = numberStyle, textAlign = TextAlign.Center, maxLines = 1)
             },
             endActions = {
-                Text(stringResource(R.string.listening_sync_play_count, listeningCount(rank.count)),
-                    color = colors.onSurfaceVariantSummary, style = numberStyle, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.listening_sync_play_count, listeningCount(rank.count)),
+                        color = colors.onSurfaceVariantSummary, style = numberStyle, maxLines = 1)
+                    actions?.invoke()
+                }
             },
             insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
         ) {

@@ -25,9 +25,16 @@ import com.example.islandlyrics.integration.scrobble.ListeningDashboard
 import com.example.islandlyrics.integration.scrobble.ListeningHistoryScope
 import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
+import com.example.islandlyrics.integration.scrobble.LocalExclusionReason
 import com.example.islandlyrics.integration.scrobble.LocalHistoryRequest
+import com.example.islandlyrics.integration.scrobble.LocalListeningCanonicalizer
 import com.example.islandlyrics.integration.scrobble.LocalListeningEvent
 import com.example.islandlyrics.integration.scrobble.LocalListeningHistoryRepository
+import com.example.islandlyrics.integration.scrobble.LocalMergeKind
+import com.example.islandlyrics.integration.scrobble.LocalMergeMemberInput
+import com.example.islandlyrics.integration.scrobble.addLocalMergeExclusion
+import com.example.islandlyrics.integration.scrobble.appendLocalListen
+import com.example.islandlyrics.integration.scrobble.createLocalHistorySchema
 import com.example.islandlyrics.integration.scrobble.footprintCalendar
 import com.example.islandlyrics.integration.scrobble.listeningCoverKey
 import com.example.islandlyrics.integration.scrobble.listeningDatabaseEntry
@@ -35,7 +42,10 @@ import com.example.islandlyrics.integration.scrobble.listeningManifest
 import com.example.islandlyrics.integration.scrobble.listeningTotalCount
 import com.example.islandlyrics.integration.scrobble.openLocalHistory
 import com.example.islandlyrics.integration.scrobble.readListeningSample
+import com.example.islandlyrics.integration.scrobble.readLocalMergeOverview
 import com.example.islandlyrics.integration.scrobble.replaceListeningDatabase
+import com.example.islandlyrics.integration.scrobble.toHexLower
+import com.example.islandlyrics.integration.scrobble.upsertLocalMergeGroup
 import com.example.islandlyrics.integration.scrobble.writeListeningSnapshot
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
@@ -368,7 +378,10 @@ class ListeningSyncBackupTest {
         val dashboard = device.dashboard(ListeningDashboard(), calendar, now, true, null, LocalHistoryRequest(), track)
         assertEquals(ListeningHistoryScope.Device, dashboard.historyScope)
         assertEquals(1L, dashboard.localPlayingCount)
-        assertEquals(track, dashboard.localPage?.groups?.single()?.records?.single()?.track)
+        val storedTrack = dashboard.localPage?.groups?.single()?.records?.single()?.track
+        assertEquals(track.title, storedTrack?.title)
+        assertEquals(track.artist, storedTrack?.artist)
+        assertEquals(track.album, storedTrack?.album)
         assertEquals(1L, device.footprint(calendar).history?.stats?.total)
     }
 
@@ -413,10 +426,12 @@ class ListeningSyncBackupTest {
 
     @Test fun oldLocalStructureMigratesBeforeReplaceAndAResumedImportDeduplicates() = runBlocking {
         val history = ListeningFootprintStore.of(context)
-        appendListen(history, ListeningTrack("From backup", "Artist"), 1)
         val snapshot = File(files, "old.db")
-        history.snapshotDevice(snapshot)
-        openLocalHistory(snapshot).use { db ->
+        SQLiteDatabase.openOrCreateDatabase(snapshot, null).use { db ->
+            db.createLocalHistorySchema(3)
+            db.execSQL("PRAGMA application_id=${ListeningDatabaseKind.HISTORY.appId}")
+            db.version = 3
+            db.appendLocalListen(LocalListeningEvent(101L, ByteArray(16) { 1 }, ListeningTrack("From backup", "Artist"), null, null, null))
             for (index in listOf("history_track_credit", "history_track_release", "history_artist_credit")) {
                 db.execSQL("DROP INDEX $index")
             }
@@ -446,6 +461,87 @@ class ListeningSyncBackupTest {
                 assertFalse(row.moveToNext())
             }
         }
+
+        // Also verify schema v3 -> v4 backup migration and raw_artist backfill.
+        val v3Db = File(files, "v3.db")
+        SQLiteDatabase.openOrCreateDatabase(v3Db, null).use { db ->
+            db.createLocalHistorySchema(3)
+            db.execSQL("PRAGMA application_id=${ListeningDatabaseKind.HISTORY.appId}")
+            db.version = 3
+            db.appendLocalListen(LocalListeningEvent(105L, ByteArray(16) { 5 }, ListeningTrack("V3 Song", "V3 Artist", "V3 Album"), firstPlayer, 90_000L, 45_000L))
+        }
+        val v3Uri = Uri.fromFile(File(files, "v3.zip"))
+        writeListeningZip(checkNotNull(v3Uri.path), v3Db,
+            listeningDatabaseEntry(ListeningDatabaseKind.HISTORY, v3Db, 1).copy(schema = 3))
+        val v3Merged = SettingsBackupManager.importFromZip(context, v3Uri, selected)
+        assertTrue(v3Merged.error ?: v3Merged.listeningErrors.toString(), v3Merged.success)
+        assertEquals(1L, v3Merged.listeningHistoryCount)
+    }
+
+    @Test fun mergeImportUnionsRulesPreservingDestinationNameAndRejectsTamperedMergeRows() = runBlocking {
+        val history = ListeningFootprintStore.of(context)
+        val calendar = footprintCalendar()
+        val k1 = LocalListeningCanonicalizer.rawSongKey("Song A", "Artist").toHexLower()
+        val k2 = LocalListeningCanonicalizer.rawSongKey("Song B", "Artist").toHexLower()
+        val k3 = LocalListeningCanonicalizer.rawSongKey("Song C", "Artist").toHexLower()
+        appendListen(history, ListeningTrack("Song A", "Artist"), 1)
+        appendListen(history, ListeningTrack("Song B", "Artist"), 2)
+        history.mutateDeviceRules(calendar) {
+            upsertLocalMergeGroup(
+                LocalMergeKind.SONG,
+                listOf(LocalMergeMemberInput(k1, "Song A", "Artist", isPrimary = true), LocalMergeMemberInput(k2, "Song B", "Artist")),
+                displayName = "Backup Name",
+                displayArtist = "Artist",
+                displayAlbum = null,
+                customDisplay = true,
+            )
+            addLocalMergeExclusion(LocalMergeKind.SONG, k2, "Song B", k3, "Song C", LocalExclusionReason.DISMISSED_SUGGESTION)
+            true
+        }
+        val backupZip = File(files, "merged_rules.zip")
+        val uri = Uri.fromFile(backupZip)
+        val selected = setOf(BackupCategories.LISTENING_HISTORY_LEAF_ID)
+        assertTrue(SettingsBackupManager.exportToZip(context, uri, selected, false).success)
+
+        // Destination already merged k2 + k3 under "Local Preferred Name"; manual merge must override incoming exclusion.
+        history.clearDevice()
+        appendListen(history, ListeningTrack("Song C", "Artist"), 3)
+        history.mutateDeviceRules(calendar) {
+            upsertLocalMergeGroup(
+                LocalMergeKind.SONG,
+                listOf(LocalMergeMemberInput(k2, "Song B", "Artist"), LocalMergeMemberInput(k3, "Song C", "Artist", isPrimary = true)),
+                displayName = "Local Preferred Name",
+                displayArtist = "Artist",
+                displayAlbum = null,
+                customDisplay = true,
+            )
+            true
+        }
+        val merged = SettingsBackupManager.importFromZip(context, uri, selected)
+        assertTrue(merged.error ?: merged.listeningErrors.toString(), merged.success)
+        history.readDevice { db, _ ->
+            val overview = checkNotNull(db).readLocalMergeOverview(LocalMergeKind.SONG)
+            val group = overview.manualGroups.single()
+            assertEquals("Local Preferred Name", group.displayName)
+            assertEquals(setOf(k1, k2, k3), group.rules.map { it.sourceKeyHex }.toSet())
+            assertTrue(overview.exclusions.isEmpty())
+        }
+
+        // Tampered exclusion (left_key >= right_key) must be rejected before restore.
+        val tampered = File(files, "tampered.db")
+        history.snapshotDevice(tampered)
+        openLocalHistory(tampered).use { db ->
+            val key = ByteArray(32) { 1 }
+            db.execSQL(
+                "INSERT INTO local_merge_exclusions VALUES (3, ?, ?, 1, 'a', 'a', 100)",
+                arrayOf(key, key),
+            )
+        }
+        val badUri = Uri.fromFile(File(files, "tampered.zip"))
+        writeListeningZip(checkNotNull(badUri.path), tampered, listeningDatabaseEntry(ListeningDatabaseKind.HISTORY, tampered, 3))
+        val bad = SettingsBackupManager.importFromZip(context, badUri, selected)
+        assertFalse(bad.success)
+        assertEquals(setOf(SettingsBackupManager.ListeningImportError.INVALID_DATABASE), bad.listeningErrors)
     }
 
     @Test fun failedReplacementVerificationRestoresThePreviousDatabase() {

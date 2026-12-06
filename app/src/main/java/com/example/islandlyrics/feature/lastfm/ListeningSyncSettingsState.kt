@@ -66,6 +66,7 @@ import com.example.islandlyrics.integration.scrobble.LOCAL_HISTORY_PAGE_SIZE
 import com.example.islandlyrics.integration.scrobble.LocalHistoryPage
 import com.example.islandlyrics.integration.scrobble.LocalHistoryRequest
 import com.example.islandlyrics.integration.scrobble.LocalListeningHistoryRepository
+import com.example.islandlyrics.integration.scrobble.LocalMergeKind
 import com.example.islandlyrics.integration.scrobble.footprintCalendar
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.groupListeningRecords
@@ -130,7 +131,7 @@ internal enum class ListeningSyncTab(@StringRes val label: Int) {
 
 internal enum class ListeningSyncOverlay {
     ACCOUNT, CREDENTIALS, DISCONNECT, HISTORY_CONSENT,
-    LOCAL_SETTINGS, LOCAL_DELETE, LOCAL_CLEAR, LOCAL_CLEAR_CONFIRM,
+    LOCAL_SETTINGS, LOCAL_DELETE, LOCAL_CLEAR, LOCAL_CLEAR_CONFIRM, LOCAL_MERGE_MANAGER,
 }
 
 internal data class LocalListeningConfirmation(
@@ -181,6 +182,7 @@ internal fun rememberListeningSyncSettingsState(targetItemKey: String? = null): 
             if (key == null || key == AppPreferences.Keys.LISTENING_SYNC_ENABLED ||
                 key == AppPreferences.Keys.LASTFM_ENABLED || key == AppPreferences.Keys.LISTENBRAINZ_ENABLED ||
                 key == OfflineModeManager.KEY_FULLY_OFFLINE_MODE || key == AppPreferences.Keys.LOCAL_LISTENING_ENABLED ||
+                key == AppPreferences.Keys.LOCAL_LISTENING_AUTO_NORMALIZE || key == AppPreferences.Keys.LOCAL_LISTENING_SPLIT_ARTISTS ||
                 key == AppPreferences.Keys.PARSER_RULES_JSON || key == "service_enabled"
             ) state.refreshPreferences()
         }
@@ -233,6 +235,16 @@ internal fun rememberListeningSyncSettingsState(targetItemKey: String? = null): 
     LaunchedEffect(state, state.isDevice, started, state.visibleTab, deviceRevision, calendar) {
         if (state.isDevice && started && state.visibleTab == ListeningSyncTab.OVERVIEW) {
             state.loadDeviceFootprint(calendar)
+        }
+    }
+    LaunchedEffect(state, state.isDevice, started, state.visibleTab, deviceRevision, state.overlay) {
+        if (state.isDevice && started && (
+                state.visibleTab == ListeningSyncTab.CHARTS ||
+                    state.overlay == ListeningSyncOverlay.LOCAL_SETTINGS ||
+                    state.overlay == ListeningSyncOverlay.LOCAL_MERGE_MANAGER
+                )
+        ) {
+            state.mergeState.ensureSummary(deviceRevision)
         }
     }
     LaunchedEffect(state, started, state.platform, state.listenBrainzAccount, state.historyOffline) {
@@ -288,6 +300,14 @@ internal class ListeningSyncSettingsState(
         private set
     var localSelected by mutableStateOf(device.enabled)
         private set
+    var localAutoNormalize by mutableStateOf(device.autoNormalizeEnabled)
+        private set
+    var localSplitArtists by mutableStateOf(device.splitArtistsEnabled)
+        private set
+    var keepMergeRulesOnClear by mutableStateOf(false)
+    val mergeState = LocalListeningMergeState(device, scope) { message ->
+        notices[ListeningSyncPlatform.DEVICE] = message
+    }
     private var devicePauseReason by mutableStateOf<Int?>(null)
     private var pendingLocalRecord by mutableStateOf<ListeningRecord?>(null)
 
@@ -428,6 +448,8 @@ internal class ListeningSyncSettingsState(
         lastFmSelected = AppPreferences.isLastFmEnabled(prefs)
         listenBrainzSelected = AppPreferences.isListenBrainzEnabled(prefs)
         localSelected = device.enabled
+        localAutoNormalize = device.autoNormalizeEnabled
+        localSplitArtists = device.splitArtistsEnabled
         localPreferenceRevision++
     }
 
@@ -502,6 +524,41 @@ internal class ListeningSyncSettingsState(
     fun setLocalRecording(value: Boolean) {
         device.setEnabled(value)
         refreshPreferences()
+    }
+
+    fun updateLocalAutoNormalize(value: Boolean) {
+        if (localAutoNormalize == value) return
+        localAutoNormalize = value
+        accountAction(ListeningSyncPlatform.DEVICE, R.string.local_merge_action_failed) {
+            try {
+                device.setAutoNormalize(value)
+            } catch (failure: Exception) {
+                localAutoNormalize = device.autoNormalizeEnabled
+                throw failure
+            }
+        }
+    }
+
+    fun updateLocalSplitArtists(value: Boolean) {
+        if (localSplitArtists == value) return
+        localSplitArtists = value
+        accountAction(ListeningSyncPlatform.DEVICE, R.string.local_merge_action_failed) {
+            try {
+                device.setSplitArtists(value)
+            } catch (failure: Exception) {
+                localSplitArtists = device.splitArtistsEnabled
+                throw failure
+            }
+        }
+    }
+
+    fun openLocalMergeManager(initialKind: LocalMergeKind? = null) {
+        if (!isDevice) return
+        val target = initialKind ?: if (visibleTab == ListeningSyncTab.CHARTS) {
+            LocalMergeKind.fromDimension(chartDimension)
+        } else LocalMergeKind.SONG
+        overlay = ListeningSyncOverlay.LOCAL_MERGE_MANAGER
+        mergeState.openManager(target)
     }
 
     suspend fun loadDeviceHistory(
@@ -786,17 +843,21 @@ internal class ListeningSyncSettingsState(
     }
 
     private fun confirmLocalClear() {
-        if (overlay == ListeningSyncOverlay.LOCAL_CLEAR) overlay = ListeningSyncOverlay.LOCAL_CLEAR_CONFIRM
+        if (overlay == ListeningSyncOverlay.LOCAL_CLEAR) {
+            keepMergeRulesOnClear = false
+            overlay = ListeningSyncOverlay.LOCAL_CLEAR_CONFIRM
+        }
     }
 
     private fun clearLocalRecords() {
         if (!isDevice || overlay != ListeningSyncOverlay.LOCAL_CLEAR_CONFIRM) return
+        val keepRules = keepMergeRulesOnClear
         closeOverlay()
         resetHistoryPage()
         accountAction(ListeningSyncPlatform.DEVICE, R.string.local_listening_clear_failed) {
             cleaningHistory = true
             try {
-                withContext(NonCancellable) { device.clear() }
+                withContext(NonCancellable) { device.clear(keepMergeRules = keepRules) }
                 notices[ListeningSyncPlatform.DEVICE] = R.string.local_listening_cleared
             } finally {
                 cleaningHistory = false
@@ -827,6 +888,8 @@ internal class ListeningSyncSettingsState(
             apiSecret = lastFmCredentials.apiSecret
         }
         pendingLocalRecord = null
+        keepMergeRulesOnClear = false
+        mergeState.dismissDialogs()
         overlay = null
     }
 

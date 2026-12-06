@@ -45,6 +45,9 @@ internal class LocalListeningHistoryRepository private constructor(private val c
     }
 
     val enabled get() = AppPreferences.isLocalListeningEnabled(recordingPreferences)
+    val autoNormalizeEnabled get() = AppPreferences.isLocalListeningAutoNormalizeEnabled(recordingPreferences)
+    val splitArtistsEnabled get() = AppPreferences.isLocalListeningSplitArtistsEnabled(recordingPreferences)
+    val canonicalConfig get() = LocalCanonicalConfig(autoNormalizeEnabled, splitArtistsEnabled)
     val playbackAvailable get() = preferences.getBoolean("service_enabled", true)
     val policyVersion get() = policy.get()
     val captureGeneration get() = store.localCaptureGeneration
@@ -65,6 +68,18 @@ internal class LocalListeningHistoryRepository private constructor(private val c
         if (!value) publishPlaying(null)
     }
 
+    suspend fun setAutoNormalize(value: Boolean) {
+        if (autoNormalizeEnabled == value) return
+        recordingPreferences.edit { putBoolean(AppPreferences.Keys.LOCAL_LISTENING_AUTO_NORMALIZE, value) }
+        withContext(Dispatchers.IO) { store.rebuildDeviceCanonical(footprintCalendar(), canonicalConfig) }
+    }
+
+    suspend fun setSplitArtists(value: Boolean) {
+        if (splitArtistsEnabled == value) return
+        recordingPreferences.edit { putBoolean(AppPreferences.Keys.LOCAL_LISTENING_SPLIT_ARTISTS, value) }
+        withContext(Dispatchers.IO) { store.rebuildDeviceCanonical(footprintCalendar(), canonicalConfig) }
+    }
+
     fun canRecord(rule: ParserRule?): Boolean =
         enabled && playbackAvailable && rule?.enabled == true && rule.useLocalListening
 
@@ -73,7 +88,7 @@ internal class LocalListeningHistoryRepository private constructor(private val c
     }
 
     fun append(event: LocalListeningEvent, generation: Long, policyVersion: Long): Boolean =
-        store.appendDevice(event, generation, footprintCalendar()) {
+        store.appendDevice(event, generation, footprintCalendar(), canonicalConfig) {
             policyVersion == this.policyVersion && event.playerPackage?.let {
                 canRecord(ParserRuleHelper.getRuleForPackage(context, it))
             } == true
@@ -107,7 +122,7 @@ internal class LocalListeningHistoryRepository private constructor(private val c
                     issue = null,
                 )
             } else db.readStoredListeningDashboard(current, revision, calendar, now, tabShowsHistory, chart, request)
-                .copy(localPlayingCount = playing?.let { db.listeningSongCount(it) }, issue = null)
+                .copy(localPlayingCount = playing?.let { db.listeningSongCount(it, config = canonicalConfig) }, issue = null)
         }
     }
 
@@ -120,8 +135,8 @@ internal class LocalListeningHistoryRepository private constructor(private val c
         store.deleteDevice(record.listenedAt, requireNotNull(record.localKey), footprintCalendar())
     }
 
-    suspend fun clear() = withContext(Dispatchers.IO) {
-        val cleared = store.clearDevice()
+    suspend fun clear(keepMergeRules: Boolean = false) = withContext(Dispatchers.IO) {
+        val cleared = store.clearDevice(keepMergeRules)
         val repository = ListeningSyncReadRepository.of(context)
         val cloudGeneration = repository.cloudCoverGeneration
         val cloud = ListenBrainzSecureStore(context)
@@ -129,6 +144,130 @@ internal class LocalListeningHistoryRepository private constructor(private val c
             ListeningCoverStore.of(context).clear {
                 revision.value == cleared && repository.cloudCoverGeneration == cloudGeneration
             }
+        }
+    }
+
+    suspend fun mergeSummary(): LocalMergeSummary = withContext(Dispatchers.IO) {
+        store.readDevice { db, _ -> db?.readLocalMergeSummary() ?: LocalMergeSummary() }
+    }
+
+    suspend fun mergeOverview(kind: LocalMergeKind): LocalMergeOverview = withContext(Dispatchers.IO) {
+        store.readDevice { db, _ ->
+            db?.readLocalMergeOverview(kind) ?: LocalMergeOverview(kind, emptyList(), emptyList(), emptyList(), emptyList())
+        }
+    }
+
+    suspend fun searchMergeCandidates(
+        kind: LocalMergeKind,
+        query: String,
+        excludeCanonicalKeyHex: String? = null,
+        referenceName: String? = null,
+    ): List<LocalMergeCandidateItem> = withContext(Dispatchers.IO) {
+        store.readDevice { db, _ ->
+            db?.searchLocalMergeCandidates(kind, query, excludeCanonicalKeyHex, referenceName).orEmpty()
+        }
+    }
+
+    suspend fun entityVariants(kind: LocalMergeKind, canonicalKeyHex: String): LocalEntityVariantsDetail? =
+        withContext(Dispatchers.IO) {
+            store.readDevice { db, _ -> db?.readLocalEntityVariants(kind, canonicalKeyHex) }
+        }
+
+    suspend fun mergeEntities(
+        kind: LocalMergeKind,
+        members: List<LocalMergeMemberInput>,
+        displayName: String,
+        displayArtist: String? = null,
+        displayAlbum: String? = null,
+        customDisplay: Boolean = false,
+        linkedArtistMerge: Pair<List<LocalMergeMemberInput>, String>? = null,
+        linkedAlbumMerge: Triple<List<LocalMergeMemberInput>, String, String?>? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
+        store.mutateDeviceRules(footprintCalendar(), canonicalConfig) {
+            upsertLocalMergeGroup(kind, members, displayName, displayArtist, displayAlbum, customDisplay)
+            linkedArtistMerge?.let { (artistMembers, artistName) ->
+                if (artistMembers.size >= 2 && artistName.isNotBlank()) {
+                    upsertLocalMergeGroup(LocalMergeKind.ARTIST, artistMembers, artistName, null, null, false)
+                }
+            }
+            linkedAlbumMerge?.let { (albumMembers, albumName, albumArtist) ->
+                if (albumMembers.size >= 2 && albumName.isNotBlank()) {
+                    upsertLocalMergeGroup(LocalMergeKind.ALBUM, albumMembers, albumName, albumArtist, null, false)
+                }
+            }
+            true
+        }
+    }
+
+    suspend fun renameEntity(
+        kind: LocalMergeKind,
+        groupId: Long?,
+        members: List<LocalMergeMemberInput>,
+        displayName: String,
+        displayArtist: String? = null,
+        displayAlbum: String? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
+        store.mutateDeviceRules(footprintCalendar(), canonicalConfig) {
+            if (groupId != null) {
+                renameLocalMergeGroup(groupId, displayName, displayArtist, displayAlbum)
+            } else {
+                upsertLocalMergeGroup(kind, members, displayName, displayArtist, displayAlbum, customDisplay = true)
+                true
+            }
+        }
+    }
+
+    suspend fun removeRule(kind: LocalMergeKind, sourceKeyHex: String): Boolean = withContext(Dispatchers.IO) {
+        store.mutateDeviceRules(footprintCalendar(), canonicalConfig) {
+            removeLocalMergeRule(kind, sourceKeyHex)
+        }
+    }
+
+    suspend fun dissolveGroup(groupId: Long): Boolean = withContext(Dispatchers.IO) {
+        store.mutateDeviceRules(footprintCalendar(), canonicalConfig) {
+            dissolveLocalMergeGroup(groupId)
+        }
+    }
+
+    suspend fun splitAutoVariant(
+        kind: LocalMergeKind,
+        targetKeyHex: String,
+        targetLabel: String,
+        peers: List<Pair<String, String>>,
+    ): Boolean = withContext(Dispatchers.IO) {
+        store.mutateDeviceRules(footprintCalendar(), canonicalConfig) {
+            var changed = false
+            for ((peerKey, peerLabel) in peers) {
+                if (addLocalMergeExclusion(kind, targetKeyHex, targetLabel, peerKey, peerLabel, LocalExclusionReason.SPLIT_AUTO)) {
+                    changed = true
+                }
+            }
+            changed
+        }
+    }
+
+    suspend fun dismissSuggestion(suggestion: LocalMergeSuggestion): Boolean = withContext(Dispatchers.IO) {
+        store.mutateDeviceRules(footprintCalendar(), canonicalConfig, rebuildAll = false) {
+            val leftLabel = suggestion.left.displayArtist?.let { "${suggestion.left.displayName} · $it" } ?: suggestion.left.displayName
+            val rightLabel = suggestion.right.displayArtist?.let { "${suggestion.right.displayName} · $it" } ?: suggestion.right.displayName
+            addLocalMergeExclusion(
+                suggestion.kind,
+                suggestion.left.primaryRawKeyHex,
+                leftLabel,
+                suggestion.right.primaryRawKeyHex,
+                rightLabel,
+                LocalExclusionReason.DISMISSED_SUGGESTION,
+            )
+        }
+    }
+
+    suspend fun restoreExclusion(item: LocalMergeExclusionItem): Boolean = withContext(Dispatchers.IO) {
+        store.mutateDeviceRules(
+            footprintCalendar(),
+            canonicalConfig,
+            rebuildAll = item.reason == LocalExclusionReason.SPLIT_AUTO,
+        ) {
+            removeLocalMergeExclusion(item.kind, item.leftKeyHex, item.rightKeyHex)
         }
     }
 
