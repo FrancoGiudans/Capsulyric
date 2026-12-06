@@ -439,6 +439,7 @@
     <string name="listenbrainz_account_failed">Could not update the ListenBrainz account</string>
     <string name="listening_sync_page_title">Listening Sync</string>
     <string name="listening_sync_overview">Overview</string>
+    <string name="listening_sync_history">History</string>
     <string name="listening_sync_charts">Charts</string>
     <string name="listening_sync_rules">Rules</string>
     <string name="listening_sync_account_settings">Account settings</string>
@@ -457,8 +458,6 @@
     <string name="listening_sync_platform_active">Automatically report eligible plays</string>
     <string name="listening_sync_platform_paused">Reporting to this service is paused</string>
     <string name="listening_sync_master_switch">Listening sync</string>
-    <string name="listening_sync_today">Today</string>
-    <string name="listening_sync_previous_today">Last daily count</string>
     <string name="listening_sync_week">7 days</string>
     <string name="listening_sync_month">30 days</string>
     <string name="listening_sync_all_time">All time</string>
@@ -473,12 +472,13 @@
     <string name="listening_sync_rules_section">Sync switches and rules</string>
     <string name="listening_sync_account_section">Current account and data</string>
     <string name="listening_sync_platform_enable_master">Turn on listening sync to change this switch.</string>
-    <string name="listening_footprint">Footprint</string>
-    <string name="footprint_intro">Sync listening history</string>
+    <string name="footprint_intro">Sync full listening history</string>
+    <string name="footprint_reconfirm">Confirm history sync</string>
+    <string name="footprint_reconfirm_body">History sync is paused because an earlier version mislabeled the buttons. Saved history is still available. The synced history stays on this device, and ListenBrainz may email you when an export is ready.</string>
     <string name="listening_sync_history_consent_title">Sync your full listening history?</string>
     <string name="footprint_intro_body">Your full ListenBrainz history stays on this device and is never uploaded to another server. It powers your listening footprint, up-to-date charts, and full history browsing. ListenBrainz may email you when an export is ready.</string>
-    <string name="listening_sync_history_allow">Not now</string>
-    <string name="listening_sync_history_defer">Sync now</string>
+    <string name="listening_sync_history_allow">Sync now</string>
+    <string name="listening_sync_history_defer">Not now</string>
     <string name="listening_sync_history_choice_failed">Couldn’t save your history sync choice.</string>
     <string name="listening_sync_history_upgrade">Sync your full history to browse all listens, see up-to-date charts, and view tracks in your memories. ListenBrainz may email you when an export is ready.</string>
     <string name="listening_sync_history_more_repeats">Show more plays</string>
@@ -544,9 +544,8 @@
     <string name="listening_sync_chart_albums">Albums</string>
     <string name="listening_sync_chart_songs">Songs</string>
     <string name="listening_sync_chart_top">Top %1$d</string>
-    <string name="listening_sync_total">Total</string>
     <string name="listening_sync_no_count">—</string>
-    <string name="listening_sync_recent">Recent listens</string>
+    <string name="listening_sync_recent">Listening history</string>
     <string name="listening_sync_updated">Updated %1$s</string>
     <string name="listening_sync_refresh">Refresh data</string>
     <string name="listening_sync_show_all">Show all</string>
@@ -956,7 +955,7 @@ Within the log interface, select the share/export icon. You can specify a timefr
     <string name="faq_q_no_pinyin_translation">Q: Why am I not receiving romanization/translation lyrics?</string>
     <string name="faq_a_no_pinyin_translation">A: Translation and romanization can be received through <b>Online Lyrics</b>, <b>SuperLyric API</b>, and <b>Lyricon API</b>.\n\n1. Open <b>Parser Rules</b> and select your music app.\n\n2. Enable the source you use, then tap its right arrow to open source settings.\n\n3. Enable <b>Accept Translation</b> and/or <b>Accept Romanization</b> for that source.\n\n4. The source must provide these fields; enabling a switch does not generate missing content. SuperLyric legacy callbacks can also carry translation, romanization, and line or word timing. Timing support follows the received data.</string>
     <string name="faq_q_lyricon_core_service">Q: Why can\'t Capsulyric receive Lyricon provider lyrics without enabling Lyricon?</string>
-    <string name="faq_a_lyricon_core_service">A: Lyricon providers and subscribers exchange data through a central service running inside <b>System UI</b>. If you do not want to enable the main Lyricon app (or its status-bar lyric UI), install the official standalone <a href="https://github.com/tomakino/lyricon/releases/tag/core">Lyricon Core Service (core-service)</a> module in LSPosed and add <b>System UI</b> to its scope.</string>
+    <string name="faq_a_lyricon_core_service">A: Lyricon providers and subscribers exchange data through a central service running inside &lt;b&gt;System UI&lt;/b&gt;. If you do not want to enable the main Lyricon app (or its status-bar lyric UI), install the official standalone &lt;a href=\"https://github.com/tomakino/lyricon/releases/tag/core\"&gt;Lyricon Core Service (core-service)&lt;/a&gt; module in LSPosed and add &lt;b&gt;System UI&lt;/b&gt; to its scope.</string>
 
     <!-- Notification Action Buttons -->
     <string name="action_pause">Pause</string>

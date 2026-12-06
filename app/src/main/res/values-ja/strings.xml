@@ -394,7 +394,8 @@
     <string name="listenbrainz_account_failed">ListenBrainz アカウントを更新できませんでした</string>
     <string name="listening_sync_page_title">再生履歴の同期</string>
     <string name="listening_sync_overview">概要</string>
-    <string name="listening_sync_charts">ランキング</string>
+    <string name="listening_sync_history">履歴</string>
+    <string name="listening_sync_charts">チャート</string>
     <string name="listening_sync_rules">ルールと設定</string>
     <string name="listening_sync_account_settings">アカウント設定</string>
     <string name="listening_sync_account_subtitle">%1$s · %2$s</string>
@@ -412,8 +413,6 @@
     <string name="listening_sync_platform_active">条件を満たした再生を自動で送信</string>
     <string name="listening_sync_platform_paused">このサービスへの送信は一時停止中です</string>
     <string name="listening_sync_master_switch">再生履歴を同期</string>
-    <string name="listening_sync_today">今日</string>
-    <string name="listening_sync_previous_today">前回の日別集計</string>
     <string name="listening_sync_week">直近7日</string>
     <string name="listening_sync_month">直近30日</string>
     <string name="listening_sync_all_time">全期間</string>
@@ -428,12 +427,13 @@
     <string name="listening_sync_rules_section">同期スイッチとルール</string>
     <string name="listening_sync_account_section">現在のアカウントとデータ</string>
     <string name="listening_sync_platform_enable_master">この設定を変更するには聴取履歴の同期をオンにします。</string>
-    <string name="listening_footprint">足あと</string>
-    <string name="footprint_intro">再生履歴を同期</string>
+    <string name="footprint_intro">全再生履歴の初回同期</string>
+    <string name="footprint_reconfirm">履歴の同期を再確認</string>
+    <string name="footprint_reconfirm_body">以前のバージョンで確認ボタンの文言に誤りがあったため、履歴の同期を一時停止しました。保存済みの履歴は引き続き閲覧できます。同期した履歴はこの端末にのみ保存されます。エクスポートが完了すると、ListenBrainz からメールが届く場合があります。</string>
     <string name="listening_sync_history_consent_title">すべての再生履歴を同期しますか？</string>
     <string name="footprint_intro_body">取得した再生履歴はこの端末にのみ保存し、ほかのサーバーには送信しません。聴取の足あとや最新のランキング、全履歴の閲覧に使います。エクスポートが完了すると、ListenBrainz からメールで通知が届く場合があります。</string>
-    <string name="listening_sync_history_allow">今はしない</string>
-    <string name="listening_sync_history_defer">今すぐ同期</string>
+    <string name="listening_sync_history_allow">今すぐ同期</string>
+    <string name="listening_sync_history_defer">今はしない</string>
     <string name="listening_sync_history_choice_failed">履歴の同期設定を保存できませんでした。</string>
     <string name="listening_sync_history_upgrade">すべての履歴を同期すると、全履歴のオフライン閲覧、最新のランキング、過去に聴いた曲の振り返りができます。エクスポート完了時に ListenBrainz からメールが届く場合があります。</string>
     <string name="listening_sync_history_more_repeats">再生履歴をさらに表示</string>
@@ -499,9 +499,8 @@
     <string name="listening_sync_chart_albums">アルバム</string>
     <string name="listening_sync_chart_songs">楽曲</string>
     <string name="listening_sync_chart_top">Top %1$d</string>
-    <string name="listening_sync_total">合計</string>
     <string name="listening_sync_no_count">—</string>
-    <string name="listening_sync_recent">最近の再生</string>
+    <string name="listening_sync_recent">再生履歴</string>
     <string name="listening_sync_updated">更新 %1$s</string>
     <string name="listening_sync_refresh">データを更新</string>
     <string name="listening_sync_show_all">すべて表示</string>
@@ -891,7 +890,7 @@
     <string name="faq_q_no_pinyin_translation">Q：一部の曲で翻訳やローマ字歌詞が表示されないのはなぜですか？</string>
     <string name="faq_a_no_pinyin_translation">A：翻訳とローマ字・読みは、<b>オンライン歌詞</b>、<b>SuperLyric API</b>、<b>Lyricon API</b>から受信できます。\n\n1. <b>パーサールール</b>で音楽アプリを選択します。\n\n2. 使用する歌詞ソースを有効にし、右側の矢印から設定を開きます。\n\n3. そのソースの<b>翻訳を受信</b>や<b>ローマ字／読みを受信</b>を有効にします。\n\n4. ソースが実際に該当データを送信する必要があります。スイッチだけで不足した内容は生成されません。SuperLyric の旧版インターフェースでも翻訳・ローマ字・行単位や単語単位の時間情報を受信でき、タイムラインは受信したデータに応じて使用されます。</string>
     <string name="faq_q_lyricon_core_service">Q：Lyricon を有効にしないと Lyricon プロバイダーの歌詞を受信できないのはなぜですか？</string>
-    <string name="faq_a_lyricon_core_service">A：Lyricon のプロバイダーとサブスクライバーは、<b>System UI</b> 内で動作する中枢サービス経由でデータをやり取りします。Lyricon 本体を有効にしたくない場合は、LSPosed で公式の独立版 <a href="https://github.com/tomakino/lyricon/releases/tag/core">Lyricon コアサービス（core-service）</a> をインストールして有効化し、スコープに <b>System UI</b> を追加して再起動してください。</string>
+    <string name="faq_a_lyricon_core_service">A：Lyricon のプロバイダーとサブスクライバーは、&lt;b&gt;System UI&lt;/b&gt; 内で動作する中枢サービス経由でデータをやり取りします。Lyricon 本体を有効にしたくない場合は、LSPosed で公式の独立版 &lt;a href=\"https://github.com/tomakino/lyricon/releases/tag/core\"&gt;Lyricon コアサービス（core-service）&lt;/a&gt; をインストールして有効化し、スコープに &lt;b&gt;System UI&lt;/b&gt; を追加して再起動してください。</string>
 
     <!-- 通知设置 -->
     <string name="action_miplay">MiPlay</string>

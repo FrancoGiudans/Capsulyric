@@ -67,7 +67,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +94,6 @@ import com.example.islandlyrics.feature.lastfm.rememberListeningClock
 import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryListState
 import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsState
-import com.example.islandlyrics.feature.lastfm.todayIsCurrent
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.scrobble.LISTENING_CHART_SIZES
@@ -185,9 +183,9 @@ fun MiuixLastFmSettingsScreen(
             } else 0.dp
 
             val notice = sync.notice.takeIf { sync.overlay == null }
-            val pages = if (sync.connected && sync.platform == ListeningSyncPlatform.LISTENBRAINZ &&
-                sync.visibleTab == ListeningSyncTab.OVERVIEW
-            ) rememberListeningHistoryPages(dashboard, sync.collapseRepeats) else null
+            val pages = if (sync.hasTabs && sync.visibleTab == ListeningSyncTab.HISTORY) {
+                rememberListeningHistoryPages(dashboard, sync.collapseRepeats)
+            } else null
             val page = pages?.loadedPage(sync.historyPage) ?: 1
             val expandedGroups = sync.expandedGroups
             val rows = remember(pages, page, expandedGroups) { pages?.rows(page, expandedGroups).orEmpty() }
@@ -213,12 +211,11 @@ fun MiuixLastFmSettingsScreen(
                 }
                 notice?.let { message -> item { MiuixMessage(stringResource(message), Modifier.padding(top = 8.dp)) } }
 
-                if (sync.visibleTab == ListeningSyncTab.FOOTPRINT) {
+                if (sync.hasTabs && sync.visibleTab == ListeningSyncTab.OVERVIEW) {
                     MiuixListeningFootprint(sync, footprint, now)
                 } else if (!sync.initializing && sync.platform == ListeningSyncPlatform.LAST_FM) {
                     item { MiuixLastFmInfo(sync) }
                 } else if (pages != null) {
-                    item { MiuixKpis(dashboard, now) }
                     item { MiuixHistoryHeader(sync, dashboard, now) }
                     dashboard.issue?.let { issue -> item {
                         MiuixMessage(stringResource(issue.label), Modifier.background(MiuixTheme.colorScheme.surfaceContainer))
@@ -240,7 +237,7 @@ fun MiuixLastFmSettingsScreen(
                         } else R.string.listening_sync_no_recent), Modifier.background(MiuixTheme.colorScheme.surfaceContainer))
                     }
                     item { MiuixHistoryPager(sync, dashboard, pages, page) }
-                } else if (sync.connected) {
+                } else if (sync.hasTabs && sync.visibleTab == ListeningSyncTab.CHARTS) {
                     val chart = dashboard.snapshot.chart(sync.selectedChart)
                     item { MiuixChartHeader(sync, chart?.updatedAt, now) }
                     dashboard.issue?.let { issue -> item { MiuixMessage(stringResource(issue.label)) } }
@@ -319,7 +316,7 @@ private fun MiuixAccountCard(
         else -> colors.onSurfaceVariantSummary
     }
     val refreshing = dashboard.refreshing || footprint.phase != null ||
-        sync.visibleTab == ListeningSyncTab.FOOTPRINT && footprint.regions[sync.footprintRange]?.loading == true
+        sync.visibleTab == ListeningSyncTab.OVERVIEW && footprint.regions[sync.footprintRange]?.loading == true
     Card(Modifier.fillMaxWidth()) {
         BasicComponent(
             endActions = {
@@ -357,32 +354,6 @@ private fun MiuixAccountCard(
                 sync.initializing || sync.hasCredentials -> status
                 else -> stringResource(R.string.listening_sync_connect_hint)
             }, style = theme.body2, color = colors.onSurfaceVariantSummary)
-        }
-    }
-}
-
-@Composable
-private fun MiuixKpis(dashboard: ListeningDashboard, now: Long) {
-    val snapshot = dashboard.snapshot
-    val totals = snapshot.totals
-    val theme = MiuixTheme.textStyles
-    Card(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf(
-                (if (totals != null && !dashboard.todayIsCurrent(now)) R.string.listening_sync_previous_today
-                    else R.string.listening_sync_today) to totals?.value?.today,
-                R.string.listening_sync_week to totals?.value?.week,
-                R.string.listening_sync_total to snapshot.allTime?.value,
-            ).forEachIndexed { index, (label, count) ->
-                if (index != 0) VerticalDivider(Modifier.height(32.dp), thickness = 0.5.dp)
-                Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(listeningCount(count), style = theme.title2.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(label), style = theme.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
         }
     }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
+import android.util.Base64
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
@@ -13,6 +14,7 @@ import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListeningHistoryConsent
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
@@ -24,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.crypto.Cipher
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -41,6 +44,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -569,13 +573,19 @@ class ListeningSyncSnapshotStoreTest {
     fun historyOnlyStartsAfterConsentAndClearingRequiresAChoiceAgain() = runBlocking {
         credentials.saveVerified("first-token", "first", null)
         val bound = requireNotNull(credentials.getAccount())
+        val now = Instant.now().epochSecond
+        val listens = """{"payload":{"count":1,"listens":[{"listened_at":${now - 1},
+            "track_metadata":{"track_name":"A song","artist_name":"An artist"}}]}}"""
         val requests = AtomicInteger()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests.incrementAndGet()
             val body = when (request.url.pathSegments.last()) {
-                "listen-count" -> """{"payload":{"count":0}}"""
-                "listens" -> """{"payload":{"count":0,"listens":[]}}"""
+                "listen-count" -> """{"payload":{"count":1}}"""
+                "listens" -> listens
+                "playing-now" -> """{"payload":{"count":0,"listens":[]}}"""
+                "recordings" -> """{"payload":{"range":"all_time","count":1,"recordings":[
+                    {"track_name":"A song","artist_name":"An artist","listen_count":1}]}}"""
                 else -> error("Unexpected request: ${request.url.encodedPath}")
             }
             response(request, 200, body)
@@ -592,6 +602,15 @@ class ListeningSyncSnapshotStoreTest {
         repository.footprint.load(account, online = true, FootprintCommand.OPEN)
         assertEquals(0, requests.get())
 
+        repository.load(account, overview = true, chart = null, force = false, refreshAllowed = true)
+        assertEquals(track.title, repository.dashboard.value.history.single().track.title)
+        val chart = ListeningChartKey(ListeningChartRange.ALL_TIME)
+        repository.load(account, overview = false, chart, force = false, refreshAllowed = true)
+        assertEquals(listOf(ListeningRank(track.title, 1, track.artist)),
+            repository.dashboard.value.snapshot.chart(chart)?.value)
+        assertNull(repository.dashboard.value.localRevision)
+        requests.set(0)
+
         assertTrue(repository.footprint.chooseHistory(account, allow = true, onlyIfOffered = false))
         repository.footprint.load(account, online = false, FootprintCommand.START)
         assertEquals(0, requests.get())
@@ -606,6 +625,52 @@ class ListeningSyncSnapshotStoreTest {
         assertNull(repository.footprint.state.value.history)
         repository.load(account, overview = true, chart = null, force = false, refreshAllowed = false)
         assertNull(repository.dashboard.value.localRevision)
+    }
+
+    @Test
+    fun unversionedPermissionPausesHistoryUntilReconfirmedAndKeepsTheLocalLibrary() = runBlocking {
+        credentials.saveVerified("old-token", "first", null)
+        val previous = requireNotNull(credentials.getAccount())
+        writeLegacyHistoryPermission(previous)
+
+        credentials.saveVerified("updated-token", "first", previous)
+        val account = requireNotNull(credentials.getAccount())
+        assertEquals(ListeningHistoryConsent.RECONFIRMATION_REQUIRED, credentials.historyConsent(account))
+
+        val now = Instant.now().epochSecond
+        val checkpoint = now - 3_600
+        val from = checkpoint - FOOTPRINT_OVERLAP_SECONDS
+        val requests = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request.url.encodedPath
+            check(request.url.queryParameter("min_ts") == (from - 1).toString())
+            response(request, 200, """{"payload":{"count":1,"listens":[{"listened_at":${now - 1},
+                "track_metadata":{"track_name":"New listen","artist_name":"An artist"}}]}}""")
+        }.build()
+        val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
+        val footprint = ListeningFootprintStore(context)
+        val pending = FootprintExportRequest(null, null, now - 60, id = 7)
+        footprint.savePending("first", pending)
+        for (command in FootprintCommand.entries) repository.footprint.load(account, online = true, command)
+        assertTrue(requests.isEmpty())
+        assertTrue(repository.footprint.state.value.needsHistoryConfirmation)
+        assertEquals(pending, footprint.pending("first"))
+
+        footprint.replace("first", null, checkpoint, checkpoint, footprintCalendar(now), {}) { consume ->
+            consume(FootprintListen(from - 1, "cached", track))
+        }
+        repository.footprint.load(account, online = true, FootprintCommand.REFRESH)
+        repository.load(account, overview = true, chart = null, force = false, refreshAllowed = false)
+        assertEquals(track.title, repository.dashboard.value.history.single().track.title)
+        assertTrue(requests.isEmpty())
+
+        assertTrue(repository.footprint.chooseHistory(account, allow = true, onlyIfOffered = false))
+        assertEquals(ListeningHistoryConsent.ALLOWED, ListenBrainzSecureStore(context).historyConsent(account))
+        repository.footprint.load(account, online = true, FootprintCommand.START)
+        assertEquals(listOf("/1/user/first/listens"), requests)
+        assertFalse(repository.footprint.state.value.needsHistoryConfirmation)
+        assertEquals(2L, repository.footprint.state.value.history?.stats?.total)
     }
 
     @Test
@@ -767,6 +832,17 @@ class ListeningSyncSnapshotStoreTest {
         assertEquals(listOf(2L), counts(ListeningChartRange.WEEK, ListeningChartDimension.SONG))
         assertEquals(listOf(3L), counts(ListeningChartRange.MONTH, ListeningChartDimension.ALBUM))
         assertEquals(listOf(4L), counts(ListeningChartRange.ALL_TIME, ListeningChartDimension.SONG))
+    }
+
+    private fun writeLegacyHistoryPermission(account: ListenBrainzSecureStore.Account) {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val key = keyStore.getKey("capsulyric_listenbrainz_credentials", null)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+        val data = JSONObject().put("token", account.token).put("user_name", account.userName)
+            .put("history_consent", "ALLOWED").toString().toByteArray(Charsets.UTF_8)
+        val ciphertext = Base64.encodeToString(cipher.iv + cipher.doFinal(data), Base64.NO_WRAP)
+        val prefs = context.getSharedPreferences("ListenBrainzSecurePrefs", Context.MODE_PRIVATE)
+        assertTrue(prefs.edit().putString("account", ciphertext).commit())
     }
 
     private fun historyZip(user: String, rows: List<JSONObject>): ByteArray {

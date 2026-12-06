@@ -68,23 +68,31 @@ internal fun LazyListScope.MiuixListeningFootprint(
     footprint: ListeningFootprint,
     now: Long,
 ) {
+    if (footprint.account == null) return
     val history = footprint.history
-    if (sync.historyOffline || footprint.phase != null || footprint.failure != null || footprint.pending?.paused == true) {
-        item(key = "footprint-status") { MiuixFootprintStatus(sync, footprint, now) }
-    }
-    if (history?.revision == null) {
-        if (footprint.phase == null) item(key = "footprint-intro") {
-            MiuixFootprintCard {
-                Text(stringResource(R.string.footprint_intro), style = MiuixTheme.textStyles.title4)
-                Text(stringResource(if (history == null) R.string.footprint_intro_body
-                    else R.string.listening_sync_history_upgrade), style = MiuixTheme.textStyles.body2)
-                TextButton(
-                    text = stringResource(if (footprint.pending != null) R.string.footprint_resume else R.string.footprint_intro),
-                    onClick = { sync.startFootprint() },
-                    enabled = !sync.busy,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+    val reconfirm = footprint.needsHistoryConfirmation
+    if (sync.historyOffline || footprint.phase != null ||
+        !reconfirm && (footprint.failure != null || footprint.pending?.paused == true)
+    ) item(key = "footprint-status") { MiuixFootprintStatus(sync, footprint, now) }
+
+    if (footprint.phase == null && (reconfirm || history?.revision == null)) item(key = "footprint-intro") {
+        MiuixFootprintCard {
+            val title = if (reconfirm) R.string.footprint_reconfirm else R.string.footprint_intro
+            val body = when {
+                reconfirm -> R.string.footprint_reconfirm_body
+                history == null -> R.string.footprint_intro_body
+                else -> R.string.listening_sync_history_upgrade
             }
+            val action = if (!reconfirm && footprint.pending != null) R.string.footprint_resume
+                else R.string.listening_sync_history_allow
+            Text(stringResource(title), style = MiuixTheme.textStyles.title4)
+            Text(stringResource(body), style = MiuixTheme.textStyles.body2)
+            TextButton(
+                text = stringResource(action),
+                onClick = { sync.startFootprint() },
+                enabled = !sync.busy,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
         }
     }
     if (history == null) return

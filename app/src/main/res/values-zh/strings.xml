@@ -394,6 +394,7 @@
     <string name="listenbrainz_account_failed">无法更新 ListenBrainz 账号</string>
     <string name="listening_sync_page_title">听歌同步</string>
     <string name="listening_sync_overview">概览</string>
+    <string name="listening_sync_history">记录</string>
     <string name="listening_sync_charts">榜单</string>
     <string name="listening_sync_rules">规则与设置</string>
     <string name="listening_sync_account_settings">账号设置</string>
@@ -412,8 +413,6 @@
     <string name="listening_sync_platform_active">自动上报符合条件的播放</string>
     <string name="listening_sync_platform_paused">已暂停向此平台上报</string>
     <string name="listening_sync_master_switch">全局听歌同步</string>
-    <string name="listening_sync_today">今天</string>
-    <string name="listening_sync_previous_today">上次日统计</string>
     <string name="listening_sync_week">近 7 天</string>
     <string name="listening_sync_month">近 30 天</string>
     <string name="listening_sync_all_time">全部时间</string>
@@ -428,12 +427,13 @@
     <string name="listening_sync_rules_section">同步开关与规则</string>
     <string name="listening_sync_account_section">当前账号与数据</string>
     <string name="listening_sync_platform_enable_master">开启听歌同步总开关后可修改此项。</string>
-    <string name="listening_footprint">足迹</string>
-    <string name="footprint_intro">同步收听历史</string>
+    <string name="footprint_intro">首次同步完整历史</string>
+    <string name="footprint_reconfirm">确认继续同步历史</string>
+    <string name="footprint_reconfirm_body">旧版的授权按钮文案有误，历史同步已暂停。已保存的记录仍可浏览。同步的历史仅保存在本机，ListenBrainz 可能会在导出完成后发送邮件。</string>
     <string name="listening_sync_history_consent_title">是否同步完整听歌历史？</string>
     <string name="footprint_intro_body">完整听歌历史仅保存在这台设备，不会上传到其他服务器，用于展示收听足迹、实时榜单和完整历史翻页。导出完成时，ListenBrainz 可能会向账号邮箱发送通知。</string>
-    <string name="listening_sync_history_allow">暂不同步</string>
-    <string name="listening_sync_history_defer">立即同步</string>
+    <string name="listening_sync_history_allow">立即同步</string>
+    <string name="listening_sync_history_defer">暂不同步</string>
     <string name="listening_sync_history_choice_failed">保存历史同步选择失败。</string>
     <string name="listening_sync_history_upgrade">同步完整历史后，可离线翻阅全部记录、查看实时榜单与往年收听的曲目。导出完成时，ListenBrainz 可能会发邮件通知。</string>
     <string name="listening_sync_history_more_repeats">显示更多播放记录</string>
@@ -499,9 +499,8 @@
     <string name="listening_sync_chart_albums">专辑</string>
     <string name="listening_sync_chart_songs">歌曲</string>
     <string name="listening_sync_chart_top">Top %1$d</string>
-    <string name="listening_sync_total">总计</string>
     <string name="listening_sync_no_count">—</string>
-    <string name="listening_sync_recent">最近记录</string>
+    <string name="listening_sync_recent">听歌记录</string>
     <string name="listening_sync_updated">%1$s更新</string>
     <string name="listening_sync_refresh">刷新数据</string>
     <string name="listening_sync_show_all">展开全部</string>
@@ -891,7 +890,7 @@
     <string name="faq_q_no_pinyin_translation">Q：为什么我接收不到拼音歌词/歌词翻译？</string>
     <string name="faq_a_no_pinyin_translation">A：歌词翻译与拼音／拼音歌词可通过<b>在线歌词</b>、<b>SuperLyric API</b>和<b>词幕（Lyricon）API</b>获取。\n\n1. 打开<b>解析规则</b>，选择对应音乐应用。\n\n2. 启用实际使用的歌词源，点击其右侧箭头进入配置页。\n\n3. 为该歌词源开启<b>接收翻译</b>和／或<b>接收拼音歌词</b>。\n\n4. 歌词源需要实际提供这些字段，开启开关不会自动生成缺失内容。SuperLyric 旧版接口同样可以携带翻译、拼音歌词和逐行／逐字时间数据，时间轴能力按收到的数据启用。</string>
     <string name="faq_q_lyricon_core_service">Q：不启用词幕时为什么收不到词幕歌词提供器的歌词？</string>
-    <string name="faq_a_lyricon_core_service">A：词幕的提供器与订阅端需要通过运行在<b>系统界面（System UI）</b>中的中枢服务转发数据。如果不想启用词幕本体，请在 LSPosed 中安装并启用官方独立的 <a href="https://github.com/tomakino/lyricon/releases/tag/core">Lyricon 核心服务（core-service）</a>，作用域勾选<b>系统界面</b>，再重启系统界面或设备即可。</string>
+    <string name="faq_a_lyricon_core_service">A：词幕的提供器与订阅端需要通过运行在&lt;b&gt;系统界面（System UI）&lt;/b&gt;中的中枢服务转发数据。如果不想启用词幕本体，请在 LSPosed 中安装并启用官方独立的 &lt;a href=\"https://github.com/tomakino/lyricon/releases/tag/core\"&gt;Lyricon 核心服务（core-service）&lt;/a&gt;，作用域勾选&lt;b&gt;系统界面&lt;/b&gt;，再重启系统界面或设备即可。</string>
 
     <!-- 通知设置 -->
     <string name="action_miplay">小米妙播</string>

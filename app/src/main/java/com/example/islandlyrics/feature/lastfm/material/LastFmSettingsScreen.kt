@@ -118,7 +118,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -144,7 +143,6 @@ import com.example.islandlyrics.feature.lastfm.rememberListeningClock
 import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryListState
 import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsState
-import com.example.islandlyrics.feature.lastfm.todayIsCurrent
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.scrobble.LISTENING_CHART_SIZES
@@ -207,9 +205,9 @@ fun LastFmSettingsScreen(
             } else 0.dp
 
             val notice = sync.notice.takeIf { sync.overlay == null }
-            val pages = if (sync.connected && sync.platform == ListeningSyncPlatform.LISTENBRAINZ &&
-                sync.visibleTab == ListeningSyncTab.OVERVIEW
-            ) rememberListeningHistoryPages(dashboard, sync.collapseRepeats) else null
+            val pages = if (sync.hasTabs && sync.visibleTab == ListeningSyncTab.HISTORY) {
+                rememberListeningHistoryPages(dashboard, sync.collapseRepeats)
+            } else null
             val page = pages?.loadedPage(sync.historyPage) ?: 1
             val expandedGroups = sync.expandedGroups
             val rows = remember(pages, page, expandedGroups) { pages?.rows(page, expandedGroups).orEmpty() }
@@ -235,12 +233,11 @@ fun LastFmSettingsScreen(
                 }
                 notice?.let { message -> item { MaterialMessage(stringResource(message), Modifier.padding(top = 8.dp)) } }
 
-                if (sync.visibleTab == ListeningSyncTab.FOOTPRINT) {
+                if (sync.hasTabs && sync.visibleTab == ListeningSyncTab.OVERVIEW) {
                     MaterialListeningFootprint(sync, footprint, now)
                 } else if (!sync.initializing && sync.platform == ListeningSyncPlatform.LAST_FM) {
                     item { MaterialLastFmInfo(sync) }
                 } else if (pages != null) {
-                    item { MaterialKpis(dashboard, now) }
                     item { MaterialHistoryHeader(sync, dashboard, now) }
                     dashboard.issue?.let { issue -> item {
                         MaterialMessage(stringResource(issue.label), Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
@@ -262,7 +259,7 @@ fun LastFmSettingsScreen(
                         } else R.string.listening_sync_no_recent), Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
                     }
                     item { MaterialHistoryPager(sync, dashboard, pages, page) }
-                } else if (sync.connected) {
+                } else if (sync.hasTabs && sync.visibleTab == ListeningSyncTab.CHARTS) {
                     val chart = dashboard.snapshot.chart(sync.selectedChart)
                     item { MaterialChartHeader(sync, chart?.updatedAt, now) }
                     dashboard.issue?.let { issue -> item { MaterialMessage(stringResource(issue.label)) } }
@@ -361,7 +358,7 @@ private fun MaterialAccountCard(
         else -> scheme.outline
     }
     val refreshing = dashboard.refreshing || footprint.phase != null ||
-        sync.visibleTab == ListeningSyncTab.FOOTPRINT && footprint.regions[sync.footprintRange]?.loading == true
+        sync.visibleTab == ListeningSyncTab.OVERVIEW && footprint.regions[sync.footprintRange]?.loading == true
     ListeningCard {
         ListItem(
             headlineContent = {
@@ -413,32 +410,6 @@ private fun MaterialSwitchRow(
         trailingContent = { Switch(checked, onChecked, enabled = enabled) },
         colors = listeningRowColors(),
     )
-}
-
-@Composable
-private fun MaterialKpis(dashboard: ListeningDashboard, now: Long) {
-    val snapshot = dashboard.snapshot
-    val totals = snapshot.totals
-    ListeningCard(Modifier.padding(bottom = 12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf(
-                (if (totals != null && !dashboard.todayIsCurrent(now)) R.string.listening_sync_previous_today
-                    else R.string.listening_sync_today) to totals?.value?.today,
-                R.string.listening_sync_week to totals?.value?.week,
-                R.string.listening_sync_total to snapshot.allTime?.value,
-            ).forEachIndexed { index, (label, count) ->
-                if (index != 0) VerticalDivider(Modifier.height(32.dp), thickness = 0.5.dp)
-                Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(listeningCount(count), style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(label), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
 }
 
 @Composable

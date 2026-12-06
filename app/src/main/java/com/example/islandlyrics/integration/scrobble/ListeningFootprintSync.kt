@@ -43,6 +43,7 @@ internal data class ListeningFootprint(
     val pending: FootprintExportRequest? = null,
     val failure: FootprintFailure? = null,
     val regions: Map<FootprintRange, FootprintRegionState> = emptyMap(),
+    val needsHistoryConfirmation: Boolean = false,
 ) {
     val hasCache get() = history != null || pending != null || phase != null || regions.values.any { it.cache != null }
 }
@@ -67,8 +68,13 @@ internal class ListeningFootprintSync(
     suspend fun chooseHistory(account: ListenBrainzSecureStore.Account, allow: Boolean, onlyIfOffered: Boolean): Boolean =
         withContext(Dispatchers.IO) {
             lock.withLock {
-                isCurrent(account) && accounts.setHistoryConsent(account,
+                val saved = isCurrent(account) && accounts.setHistoryConsent(account,
                     if (allow) ListeningHistoryConsent.ALLOWED else ListeningHistoryConsent.DEFERRED, onlyIfOffered)
+                val current = mutableState.value
+                if (saved && current.account == account) {
+                    mutableState.value = current.copy(needsHistoryConfirmation = false)
+                }
+                saved
             }
         }
 
@@ -85,18 +91,22 @@ internal class ListeningFootprintSync(
         val job = coroutineContext.job
         val task = HistoryTask(account, job)
         try {
-            val initial = lock.withLock {
+            val (initial, consent) = lock.withLock {
                 if (!isCurrent(account) || historyJob?.isActive == true) return@withContext
-                attach(account)
                 historyJob = job
+                val consent = accounts.historyConsent(account)
                 store.removeArchives(task.user)
                 val history = store.history(task.user, footprintCalendar(), job::ensureActive)
                 val pending = store.pending(task.user)?.takeIf { it.from == null || history?.revision != null }
-                val current = mutableState.value.copy(history = history, pending = pending)
+                val current = stateFor(account).copy(
+                    history = history,
+                    pending = pending,
+                    needsHistoryConfirmation = consent == ListeningHistoryConsent.RECONFIRMATION_REQUIRED,
+                )
                 mutableState.value = current
-                current
+                current to consent
             }
-            if (!online || accounts.historyConsent(account) != ListeningHistoryConsent.ALLOWED) return@withContext
+            if (!online || consent != ListeningHistoryConsent.ALLOWED) return@withContext
             val now = epochNow()
             val complete = initial.history?.takeIf { it.revision != null }
             val due = complete?.let { now - it.syncedAt !in 0 until HISTORY_TTL } ?: true
@@ -115,7 +125,7 @@ internal class ListeningFootprintSync(
         } catch (failure: Exception) {
             lock.withLock {
                 if (historyJob === job && isCurrent(account)) {
-                    mutableState.value = mutableState.value.copy(failure = failure.toFootprintFailure())
+                    mutableState.value = stateFor(account).copy(failure = failure.toFootprintFailure())
                 }
             }
         } finally {
@@ -242,9 +252,8 @@ internal class ListeningFootprintSync(
 
     private fun isCurrent(account: ListenBrainzSecureStore.Account) = !invalidating && accounts.getAccount() == account
 
-    private fun attach(account: ListenBrainzSecureStore.Account) {
-        if (mutableState.value.account != account) mutableState.value = ListeningFootprint(account)
-    }
+    private fun stateFor(account: ListenBrainzSecureStore.Account): ListeningFootprint =
+        mutableState.value.takeIf { it.account == account } ?: ListeningFootprint(account)
 
     private fun updateRegion(range: FootprintRange, entry: FootprintRegionState) {
         val current = mutableState.value

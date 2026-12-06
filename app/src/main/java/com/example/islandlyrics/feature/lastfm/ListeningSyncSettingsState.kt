@@ -97,8 +97,8 @@ internal enum class ListeningSyncPlatform(
 
 internal enum class ListeningSyncTab(@StringRes val label: Int) {
     OVERVIEW(R.string.listening_sync_overview),
+    HISTORY(R.string.listening_sync_history),
     CHARTS(R.string.listening_sync_charts),
-    FOOTPRINT(R.string.listening_footprint),
 }
 
 internal enum class ListeningSyncOverlay { ACCOUNT, CREDENTIALS, DISCONNECT, HISTORY_CONSENT }
@@ -144,7 +144,7 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
     LaunchedEffect(state, restoreCount) { state.loadAccount() }
     val localRevision = footprint.takeIf { it.account == state.listenBrainzAccount }?.history?.revision
         ?: dashboard.takeIf { it.account == state.listenBrainzAccount }?.localRevision
-    val localRequest = if (localRevision != null && state.visibleTab == ListeningSyncTab.OVERVIEW) state.localHistoryRequest
+    val localRequest = if (localRevision != null && state.visibleTab == ListeningSyncTab.HISTORY) state.localHistoryRequest
         else LocalHistoryRequest()
     val chart = state.chartLoadKey(local = localRevision != null)
     LaunchedEffect(
@@ -154,7 +154,10 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
     ) {
         if (started) state.loadHistory(chart, localRequest)
     }
-    LaunchedEffect(state, state.platform, state.listenBrainzAccount, state.historyOffline, state.footprintRequest, state.initializing, started) {
+    LaunchedEffect(
+        state, state.platform, state.listenBrainzAccount, state.historyOffline, state.footprintRequest,
+        state.initializing, state.cleaningHistory, started,
+    ) {
         if (started) state.loadFootprint()
     }
     LaunchedEffect(state, state.platform, state.listenBrainzAccount, calendar) {
@@ -166,11 +169,12 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
         }
     }
     val hasFootprint = footprint.account == state.listenBrainzAccount && (footprint.history?.stats?.total ?: 0) > 0L
+    val showingOverview = state.hasTabs && state.visibleTab == ListeningSyncTab.OVERVIEW
     LaunchedEffect(
-        state, state.visibleTab, state.listenBrainzAccount, state.footprintRange,
+        state, showingOverview, state.listenBrainzAccount, state.footprintRange,
         state.historyOffline, state.regionRefreshRequest, hasFootprint, started,
     ) {
-        if (hasFootprint && started) state.loadFootprintRegion()
+        if (showingOverview && hasFootprint && started) state.loadFootprintRegion()
     }
     return state
 }
@@ -233,6 +237,7 @@ internal class ListeningSyncSettingsState(
     var historyPage by mutableIntStateOf(1)
         private set
     val loadingHistoryPage: Boolean get() {
+        if (visibleTab != ListeningSyncTab.HISTORY) return false
         val page = dashboard.value.takeIf { it.account == listenBrainzAccount }?.localPage
         return historyPageLoad != null || page != null &&
             (page.request.page != historyPage || page.request.collapse != collapseRepeats)
@@ -378,7 +383,7 @@ internal class ListeningSyncSettingsState(
     }
 
     fun refreshHistory() {
-        if (visibleTab == ListeningSyncTab.FOOTPRINT) regionRefreshRequest++ else refreshRequest++
+        if (visibleTab == ListeningSyncTab.OVERVIEW) regionRefreshRequest++ else refreshRequest++
         requestFootprint(FootprintCommand.REFRESH)
     }
 
@@ -399,7 +404,7 @@ internal class ListeningSyncSettingsState(
             if (platform == ListeningSyncPlatform.LISTENBRAINZ && listenBrainzAccount == account) {
                 closeOverlay()
                 if (allow) {
-                    tab = ListeningSyncTab.FOOTPRINT
+                    tab = ListeningSyncTab.OVERVIEW
                     requestFootprint(command)
                 }
             }
@@ -412,7 +417,7 @@ internal class ListeningSyncSettingsState(
             delay(5_000)
             val current = footprint.value
             if (!cleaningHistory && current.account == account && current.history?.revision != null &&
-                current.phase == null && current.pending == null
+                !current.needsHistoryConfirmation && current.phase == null && current.pending == null
             ) requestFootprint(FootprintCommand.REFRESH)
         }
     }
@@ -442,7 +447,7 @@ internal class ListeningSyncSettingsState(
 
     suspend fun loadFootprintRegion() {
         val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
-        if (visibleTab != ListeningSyncTab.FOOTPRINT || cleaningHistory) return
+        if (!hasTabs || visibleTab != ListeningSyncTab.OVERVIEW || cleaningHistory) return
         val force = handledRegionRequest != regionRefreshRequest
         handledRegionRequest = regionRefreshRequest
         repository.footprint.loadRegion(account, footprintRange, online = !historyOffline, force = force)
@@ -455,7 +460,7 @@ internal class ListeningSyncSettingsState(
         handledRefreshRequest = refreshRequest
         repository.load(
             account = account,
-            overview = visibleTab == ListeningSyncTab.OVERVIEW,
+            overview = visibleTab == ListeningSyncTab.HISTORY,
             chart = chart,
             force = force,
             refreshAllowed = !historyOffline,
@@ -498,7 +503,7 @@ internal class ListeningSyncSettingsState(
                 repository.loadOlder(account)
                 currentCoroutineContext().ensureActive()
                 val updated = dashboard.value
-                if (updated.account == account && visibleTab == ListeningSyncTab.OVERVIEW &&
+                if (updated.account == account && visibleTab == ListeningSyncTab.HISTORY &&
                     ListeningHistoryPages(updated.history, collapseRepeats).hasPage(nextPage)
                 ) historyPage = nextPage
             } finally {
@@ -836,12 +841,6 @@ internal fun rememberListeningClock(): Long {
 internal fun ListeningDashboard.currentTrack(now: Long, offline: Boolean): ListeningTrack? =
     playingNow?.takeIf { !offline && now - it.updatedAt in -30L until ListeningSyncReadRepository.NOW_PLAYING_TTL }?.value
 
-internal fun ListeningDashboard.todayIsCurrent(now: Long): Boolean {
-    val calendar = footprintCalendar(now)
-    val totals = snapshot.totals?.value
-    return totals?.localDate == calendar.today.toString() && totals.localZone == calendar.zone.id
-}
-
 @Composable
 internal fun relativeListeningTime(now: Long, at: Long): String {
     val seconds = now - at
@@ -885,8 +884,8 @@ internal fun rememberListeningHistoryListState(page: Int, showHistory: Boolean, 
         val changed = previousPage != page
         previousPage = page
         if (changed && showHistory) {
-            // The account, tabs and KPI precede the history header, plus the optional notice.
-            state.scrollToItem(if (showNotice) 4 else 3)
+            // The account card, tabs, and optional notice precede the history header.
+            state.scrollToItem(if (showNotice) 3 else 2)
         }
     }
     return state

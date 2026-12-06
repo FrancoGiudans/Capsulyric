@@ -393,8 +393,9 @@
     <string name="listenbrainz_pending_validation">已還原權杖，等待驗證</string>
     <string name="listenbrainz_account_failed">無法更新 ListenBrainz 帳號</string>
     <string name="listening_sync_page_title">聽歌同步</string>
-    <string name="listening_sync_overview">總覽</string>
-    <string name="listening_sync_charts">排行榜</string>
+    <string name="listening_sync_overview">概覽</string>
+    <string name="listening_sync_history">紀錄</string>
+    <string name="listening_sync_charts">榜單</string>
     <string name="listening_sync_rules">規則與設定</string>
     <string name="listening_sync_account_settings">帳號設定</string>
     <string name="listening_sync_account_subtitle">%1$s · %2$s</string>
@@ -412,8 +413,6 @@
     <string name="listening_sync_platform_active">自動回報符合條件的播放</string>
     <string name="listening_sync_platform_paused">已暫停向此平台回報</string>
     <string name="listening_sync_master_switch">全域聽歌同步</string>
-    <string name="listening_sync_today">今天</string>
-    <string name="listening_sync_previous_today">上次單日統計</string>
     <string name="listening_sync_week">近 7 天</string>
     <string name="listening_sync_month">近 30 天</string>
     <string name="listening_sync_all_time">全部時間</string>
@@ -428,12 +427,13 @@
     <string name="listening_sync_rules_section">同步開關與規則</string>
     <string name="listening_sync_account_section">目前帳號與資料</string>
     <string name="listening_sync_platform_enable_master">開啟聽歌同步總開關後即可修改此項。</string>
-    <string name="listening_footprint">足跡</string>
-    <string name="footprint_intro">同步聆聽記錄</string>
+    <string name="footprint_intro">首次同步完整紀錄</string>
+    <string name="footprint_reconfirm">確認繼續同步紀錄</string>
+    <string name="footprint_reconfirm_body">先前版本的授權按鈕標示有誤，已暫停同步紀錄。你仍可瀏覽已儲存的紀錄。同步的紀錄只會儲存在這部裝置，ListenBrainz 可能會在匯出完成後寄信通知你。</string>
     <string name="listening_sync_history_consent_title">要同步完整聆聽記錄嗎？</string>
     <string name="footprint_intro_body">完整聆聽記錄只會儲存在這部裝置，不會上傳到其他伺服器，用來顯示聆聽足跡、即時排行榜，並讓你翻閱全部記錄。匯出完成時，ListenBrainz 可能會寄信通知你。</string>
-    <string name="listening_sync_history_allow">暫不同步</string>
-    <string name="listening_sync_history_defer">立即同步</string>
+    <string name="listening_sync_history_allow">立即同步</string>
+    <string name="listening_sync_history_defer">暫不同步</string>
     <string name="listening_sync_history_choice_failed">無法儲存歷史同步設定。</string>
     <string name="listening_sync_history_upgrade">同步完整記錄後，即可離線翻閱全部記錄、查看即時排行榜與往年聆聽的曲目。匯出完成時，ListenBrainz 可能會寄信通知你。</string>
     <string name="listening_sync_history_more_repeats">顯示更多播放記錄</string>
@@ -499,9 +499,8 @@
     <string name="listening_sync_chart_albums">專輯</string>
     <string name="listening_sync_chart_songs">歌曲</string>
     <string name="listening_sync_chart_top">Top %1$d</string>
-    <string name="listening_sync_total">總計</string>
     <string name="listening_sync_no_count">—</string>
-    <string name="listening_sync_recent">最近紀錄</string>
+    <string name="listening_sync_recent">聆聽紀錄</string>
     <string name="listening_sync_updated">%1$s更新</string>
     <string name="listening_sync_refresh">重新整理資料</string>
     <string name="listening_sync_show_all">展開全部</string>
@@ -891,7 +890,7 @@
     <string name="faq_q_no_pinyin_translation">Q：為什麼部分歌曲沒有翻譯或羅馬音歌詞？</string>
     <string name="faq_a_no_pinyin_translation">A：歌詞翻譯與拼音／羅馬音可透過<b>線上歌詞</b>、<b>SuperLyric API</b>和<b>詞幕（Lyricon）API</b>取得。\n\n1. 開啟<b>解析規則</b>，選擇對應音樂應用程式。\n\n2. 啟用實際使用的歌詞來源，點擊其右側箭頭進入設定頁。\n\n3. 為該來源開啟<b>接收翻譯</b>和／或<b>接收拼音／羅馬音歌詞</b>。\n\n4. 歌詞來源需要實際提供這些欄位，開啟開關不會自動產生缺少的內容。SuperLyric 舊版介面同樣可以攜帶翻譯、羅馬音和逐行／逐字時間資料，時間軸功能依收到的資料啟用。</string>
     <string name="faq_q_lyricon_core_service">Q：未啟用詞幕時為什麼無法接收詞幕歌詞提供者的歌詞？</string>
-    <string name="faq_a_lyricon_core_service">A：詞幕的提供者與訂閱端需透過執行於<b>系統介面（System UI）</b>中的中樞服務轉發資料。若不想啟用詞幕本體，請在 LSPosed 中安裝並啟用官方獨立的 <a href="https://github.com/tomakino/lyricon/releases/tag/core">Lyricon 核心服務（core-service）</a>，將作用域勾選<b>系統介面</b>後重新啟動系統介面或裝置即可。</string>
+    <string name="faq_a_lyricon_core_service">A：詞幕的提供者與訂閱端需透過執行於&lt;b&gt;系統介面（System UI）&lt;/b&gt;中的中樞服務轉發資料。若不想啟用詞幕本體，請在 LSPosed 中安裝並啟用官方獨立的 &lt;a href=\"https://github.com/tomakino/lyricon/releases/tag/core\"&gt;Lyricon 核心服務（core-service）&lt;/a&gt;，將作用域勾選&lt;b&gt;系統介面&lt;/b&gt;後重新啟動系統介面或裝置即可。</string>
 
     <!-- 通知设置 -->
     <string name="action_miplay">MiPlay</string>

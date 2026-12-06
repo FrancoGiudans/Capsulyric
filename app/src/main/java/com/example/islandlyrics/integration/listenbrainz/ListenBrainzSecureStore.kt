@@ -11,7 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
-internal enum class ListeningHistoryConsent { OFFER, DEFERRED, ALLOWED }
+internal enum class ListeningHistoryConsent { OFFER, DEFERRED, ALLOWED, RECONFIRMATION_REQUIRED }
 
 internal class ListenBrainzSecureStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(
@@ -22,7 +22,16 @@ internal class ListenBrainzSecureStore(context: Context) {
         override fun toString(): String = "ListenBrainz account"
     }
 
-    private data class Binding(val account: Account, val historyConsent: ListeningHistoryConsent?)
+    private data class Binding(
+        val account: Account,
+        val storedConsent: ListeningHistoryConsent?,
+        val consentVersion: Int = HISTORY_CONSENT_VERSION,
+    ) {
+        val historyConsent: ListeningHistoryConsent?
+            get() = if (storedConsent == ListeningHistoryConsent.ALLOWED && consentVersion != HISTORY_CONSENT_VERSION) {
+                ListeningHistoryConsent.RECONFIRMATION_REQUIRED
+            } else storedConsent
+    }
 
     fun getAccount(): Account? = synchronized(lock) { readBinding()?.account }
 
@@ -39,7 +48,9 @@ internal class ListenBrainzSecureStore(context: Context) {
         if (binding?.account != expected || expected.userName == null ||
             onlyIfOffered && binding.historyConsent != ListeningHistoryConsent.OFFER
         ) return@synchronized false
-        if (binding.historyConsent != choice) writeBinding(binding.copy(historyConsent = choice))
+        if (binding.historyConsent != choice) {
+            writeBinding(binding.copy(storedConsent = choice, consentVersion = HISTORY_CONSENT_VERSION))
+        }
         true
     }
 
@@ -52,9 +63,11 @@ internal class ListenBrainzSecureStore(context: Context) {
         val previous = readBinding()
         check(previous?.account == previousAccount) { "The ListenBrainz account changed during validation" }
         require(userName.isNotBlank())
-        val consent = if (previous?.account?.userName == userName) previous.historyConsent else ListeningHistoryConsent.OFFER
+        val account = Account(token, userName)
+        val binding = previous?.takeIf { it.account.userName == userName }?.copy(account = account)
+            ?: Binding(account, ListeningHistoryConsent.OFFER)
         beforeReplace()
-        writeBinding(Binding(Account(token, userName), consent))
+        writeBinding(binding)
     }
 
     fun restoreFromBackup(token: String) = synchronized(lock) {
@@ -83,6 +96,7 @@ internal class ListenBrainzSecureStore(context: Context) {
                     userName = decoded.optString("user_name").takeIf(String::isNotBlank),
                 ),
                 ListeningHistoryConsent.entries.firstOrNull { it.name == decoded.optString("history_consent") },
+                decoded.optInt("history_consent_version"),
             )
         }.getOrNull()
     }
@@ -91,7 +105,8 @@ internal class ListenBrainzSecureStore(context: Context) {
         val account = binding.account
         require(account.token.isNotBlank())
         val data = JSONObject().put("token", account.token).put("user_name", account.userName)
-            .put("history_consent", binding.historyConsent?.name)
+            .put("history_consent", binding.storedConsent?.name)
+            .put("history_consent_version", binding.consentVersion)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getKey())
         val ciphertext = cipher.doFinal(data.toString().toByteArray(Charsets.UTF_8))
@@ -130,5 +145,6 @@ internal class ListenBrainzSecureStore(context: Context) {
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
+        const val HISTORY_CONSENT_VERSION = 1
     }
 }
