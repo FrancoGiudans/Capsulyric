@@ -244,8 +244,16 @@ class SettingsSearchEngineTest {
             itemsById.getValue("page_local_lyrics").breadcrumbResList
         )
         assertEquals(
-            listOf(R.string.settings_players_services_header),
+            listOf(R.string.title_app_settings),
             itemsById.getValue("page_lastfm").breadcrumbResList
+        )
+        assertEquals(
+            listOf(R.string.title_app_settings, R.string.listening_sync_page_title),
+            itemsById.getValue("page_local_listening").breadcrumbResList
+        )
+        assertEquals(
+            listOf(R.string.title_app_settings),
+            itemsById.getValue("page_about").breadcrumbResList
         )
         assertEquals(
             listOf(R.string.settings_data_backup_header),

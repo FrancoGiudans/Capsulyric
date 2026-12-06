@@ -23,6 +23,7 @@
 package com.example.islandlyrics.integration.lastfm
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -47,6 +48,13 @@ class LastFmSecureStore(context: Context) {
 
     internal fun hasBackupData(): Boolean {
         return prefs.contains(KEY_API_KEY) && prefs.contains(KEY_API_SECRET)
+    }
+
+    internal fun registerChangeListener(
+        listener: SharedPreferences.OnSharedPreferenceChangeListener,
+    ): () -> Unit {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     internal fun saveApiCredentials(credentials: LastFmCredentials, expected: LastFmCredentials) = synchronized(lock) {

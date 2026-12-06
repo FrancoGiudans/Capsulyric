@@ -107,6 +107,195 @@ class ListeningHistoryPagesTest {
         assertTrue(currentRow.matchesPlayingArtwork(current, current.albumArtKey))
     }
 
+    @Test
+    fun profileSummaryCoversUnconfiguredOfflineLocalAndPendingStates() {
+        assertEquals(
+            ListeningProfileSummary(null, ListeningProfileSubtitle.Default, ListeningProfileTone.NONE),
+            resolveListeningProfileSummary(ListeningProfileSnapshot()),
+        )
+        assertEquals(
+            ListeningProfileSummary(null, ListeningProfileSubtitle.OfflineUnconfigured, ListeningProfileTone.NONE),
+            resolveListeningProfileSummary(ListeningProfileSnapshot(offlineMode = true)),
+        )
+        assertEquals(
+            ListeningProfileSummary(null, ListeningProfileSubtitle.LocalActive, ListeningProfileTone.ACTIVE),
+            resolveListeningProfileSummary(ListeningProfileSnapshot(localEnabled = true)),
+        )
+        assertEquals(
+            ListeningProfileSummary(
+                null,
+                ListeningProfileSubtitle.Paused(emptyList(), includesLocal = true),
+                ListeningProfileTone.WARNING,
+            ),
+            resolveListeningProfileSummary(ListeningProfileSnapshot(localEnabled = true, localPaused = true)),
+        )
+        assertEquals(
+            ListeningProfileSummary(
+                null,
+                ListeningProfileSubtitle.SinglePending(ListeningSyncPlatform.LISTENBRAINZ),
+                ListeningProfileTone.WARNING,
+            ),
+            resolveListeningProfileSummary(ListeningProfileSnapshot(listenBrainzPending = true)),
+        )
+        assertEquals(
+            ListeningProfileSummary(null, ListeningProfileSubtitle.BothPending, ListeningProfileTone.WARNING),
+            resolveListeningProfileSummary(ListeningProfileSnapshot(listenBrainzPending = true, lastFmPending = true)),
+        )
+        // Active local recording suppresses stale pending cloud credentials on the top settings card.
+        assertEquals(
+            ListeningProfileSummary(null, ListeningProfileSubtitle.LocalActive, ListeningProfileTone.ACTIVE),
+            resolveListeningProfileSummary(ListeningProfileSnapshot(lastFmPending = true, localEnabled = true)),
+        )
+    }
+
+    @Test
+    fun profileSummaryListsOnlyBoundActiveSourcesAndAllThreeWhenAllEnabled() {
+        // Blank Last.fm username falls back cleanly without crashing.
+        val blankUser = resolveListeningProfileSummary(
+            ListeningProfileSnapshot(
+                lastFmConnected = true,
+                lastFmUserName = "   ",
+                lastFmSelected = true,
+                masterSyncEnabled = true,
+            )
+        )
+        assertNull(blankUser.avatarInitial)
+        assertEquals(
+            ListeningProfileSubtitle.CloudSyncing(listOf(ListeningSyncPlatform.LAST_FM)),
+            blankUser.subtitle,
+        )
+        assertEquals(ListeningProfileTone.ACTIVE, blankUser.tone)
+
+        // ListenBrainz + local active ignores pending or unchecked Last.fm completely.
+        val lbAndLocalWithPendingLastFm = resolveListeningProfileSummary(
+            ListeningProfileSnapshot(
+                listenBrainzConnected = true,
+                listenBrainzUserName = "lbUser",
+                listenBrainzSelected = true,
+                lastFmPending = true,
+                masterSyncEnabled = true,
+                localEnabled = true,
+            )
+        )
+        assertEquals("L", lbAndLocalWithPendingLastFm.avatarInitial)
+        assertEquals(
+            ListeningProfileSubtitle.MixedActive(listOf(ListeningSyncPlatform.LISTENBRAINZ)),
+            lbAndLocalWithPendingLastFm.subtitle,
+        )
+        assertEquals(ListeningProfileTone.ACTIVE, lbAndLocalWithPendingLastFm.tone)
+
+        // Connected-but-unchecked Last.fm is omitted and does not hijack avatarInitial.
+        val lbActiveLastFmUnchecked = resolveListeningProfileSummary(
+            ListeningProfileSnapshot(
+                listenBrainzConnected = true,
+                listenBrainzUserName = "nova",
+                listenBrainzSelected = true,
+                lastFmConnected = true,
+                lastFmUserName = "oldUser",
+                lastFmSelected = false,
+                masterSyncEnabled = true,
+                localEnabled = true,
+                lastViewedPlatform = ListeningSyncPlatform.LAST_FM,
+            )
+        )
+        assertEquals("N", lbActiveLastFmUnchecked.avatarInitial)
+        assertEquals(
+            ListeningProfileSubtitle.MixedActive(listOf(ListeningSyncPlatform.LISTENBRAINZ)),
+            lbActiveLastFmUnchecked.subtitle,
+        )
+
+        // All three platforms bound and active -> all three listed.
+        val allThreeActive = resolveListeningProfileSummary(
+            ListeningProfileSnapshot(
+                listenBrainzConnected = true,
+                listenBrainzUserName = "lbUser",
+                listenBrainzSelected = true,
+                lastFmConnected = true,
+                lastFmUserName = "\uD83C\uDFB5nick",
+                lastFmSelected = true,
+                masterSyncEnabled = true,
+                localEnabled = true,
+                lastViewedPlatform = ListeningSyncPlatform.LAST_FM,
+            )
+        )
+        assertEquals("\uD83C\uDFB5", allThreeActive.avatarInitial)
+        assertEquals(
+            ListeningProfileSubtitle.MixedActive(
+                listOf(ListeningSyncPlatform.LISTENBRAINZ, ListeningSyncPlatform.LAST_FM)
+            ),
+            allThreeActive.subtitle,
+        )
+        assertEquals(ListeningProfileTone.ACTIVE, allThreeActive.tone)
+
+        // All three enabled, offline -> local active + cloud offline hint.
+        val offlineWithLocalAndEnabledCloud = resolveListeningProfileSummary(
+            ListeningProfileSnapshot(
+                listenBrainzConnected = true,
+                listenBrainzUserName = "alice",
+                listenBrainzSelected = true,
+                masterSyncEnabled = true,
+                offlineMode = true,
+                localEnabled = true,
+            )
+        )
+        assertEquals(ListeningProfileSubtitle.LocalActiveCloudOffline, offlineWithLocalAndEnabledCloud.subtitle)
+        assertEquals(ListeningProfileTone.ACTIVE, offlineWithLocalAndEnabledCloud.tone)
+
+        // Offline with cloud connected but sync disabled + local active -> just LocalActive (no false cloud offline).
+        val offlineWithUncheckedCloud = resolveListeningProfileSummary(
+            ListeningProfileSnapshot(
+                listenBrainzConnected = true,
+                listenBrainzUserName = "alice",
+                listenBrainzSelected = false,
+                offlineMode = true,
+                localEnabled = true,
+            )
+        )
+        assertEquals(ListeningProfileSubtitle.LocalActive, offlineWithUncheckedCloud.subtitle)
+
+        // Offline with only ListenBrainz selected (Last.fm connected but unchecked) -> only ListenBrainz offline.
+        val offlineCloudOnlySelected = resolveListeningProfileSummary(
+            ListeningProfileSnapshot(
+                listenBrainzConnected = true,
+                listenBrainzUserName = "alice",
+                listenBrainzSelected = true,
+                lastFmConnected = true,
+                lastFmUserName = "bob",
+                lastFmSelected = false,
+                masterSyncEnabled = true,
+                offlineMode = true,
+            )
+        )
+        assertEquals(
+            ListeningProfileSubtitle.CloudOffline(listOf(ListeningSyncPlatform.LISTENBRAINZ)),
+            offlineCloudOnlySelected.subtitle,
+        )
+        assertEquals(ListeningProfileTone.MUTED, offlineCloudOnlySelected.tone)
+
+        // Paused master switch + local paused with both cloud bound & selected -> all three shown as paused.
+        val allThreePaused = resolveListeningProfileSummary(
+            ListeningProfileSnapshot(
+                listenBrainzConnected = true,
+                listenBrainzUserName = "alice",
+                listenBrainzSelected = true,
+                lastFmConnected = true,
+                lastFmUserName = "bob",
+                lastFmSelected = true,
+                masterSyncEnabled = false,
+                localEnabled = true,
+                localPaused = true,
+            )
+        )
+        assertEquals(
+            ListeningProfileSubtitle.Paused(
+                platforms = listOf(ListeningSyncPlatform.LISTENBRAINZ, ListeningSyncPlatform.LAST_FM),
+                includesLocal = true,
+            ),
+            allThreePaused.subtitle,
+        )
+        assertEquals(ListeningProfileTone.WARNING, allThreePaused.tone)
+    }
+
     private fun records(count: Int) = List(count) { index ->
         ListeningRecord(ListeningTrack("Track $index", "Artist"), 1_000L - index)
     }

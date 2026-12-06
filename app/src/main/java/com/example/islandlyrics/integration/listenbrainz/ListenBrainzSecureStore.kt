@@ -1,6 +1,7 @@
 package com.example.islandlyrics.integration.listenbrainz
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -34,6 +35,13 @@ internal class ListenBrainzSecureStore(context: Context) {
     }
 
     fun getAccount(): Account? = synchronized(lock) { readBinding()?.account }
+
+    fun registerChangeListener(
+        listener: SharedPreferences.OnSharedPreferenceChangeListener,
+    ): () -> Unit {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     fun historyConsent(expected: Account): ListeningHistoryConsent? = synchronized(lock) {
         readBinding()?.takeIf { it.account == expected }?.historyConsent

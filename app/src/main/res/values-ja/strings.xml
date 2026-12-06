@@ -175,7 +175,7 @@
     <string name="settings_core_header">コア</string>
     <string name="settings_display_appearance_header">表示と外観</string>
     <string name="settings_lyrics_sources_header">歌詞とソース</string>
-    <string name="settings_players_services_header">プレーヤーとサービス</string>
+    <string name="settings_players_services_header">プレーヤー</string>
     <string name="settings_data_backup_header">データとバックアップ</string>
     <string name="settings_permissions_header">権限</string>
     <string name="settings_capsule_notification">カプセルと通知</string>
@@ -210,7 +210,7 @@
     <string name="tab_app_ui">アプリUI</string>
     <string name="settings_recommend_media_app">現在の再生アプリを推奨</string>
     <string name="settings_recommend_media_app_desc">ルール設定を開いた際に、現在再生中のアプリを自動で推奨します</string>
-    <string name="settings_help_about_header">ヘルプと情報</string>
+    <string name="settings_help_about_header">ヘルプとフィードバック</string>
     <string name="settings_developer_mode_header">デバッグツール</string>
     <string name="community_about_title">コミュニティと情報</string>
     <string name="settings_about_capsulyric">Capsulyric について</string>
@@ -357,7 +357,7 @@
     <!-- 在线歌词设置 -->
     <string name="settings_use_online_lyrics">オンライン歌詞APIを使用</string>
     <string name="settings_use_online_lyrics_desc">複数のオンラインソース (KuGou/NetEase/LrcApi) からタイムスタンプ付き歌詞を取得</string>
-    <string name="lastfm_title">再生履歴の同期</string>
+    <string name="lastfm_title">リスニングプロフィール</string>
     <string name="lastfm_platform">Last.fm</string>
     <string name="listenbrainz_platform">ListenBrainz</string>
     <string name="listening_sync_destinations">同期先</string>
@@ -392,7 +392,7 @@
     <string name="listenbrainz_verify">トークンを確認</string>
     <string name="listenbrainz_pending_validation">復元済みトークンは確認待ちです</string>
     <string name="listenbrainz_account_failed">ListenBrainz アカウントを更新できませんでした</string>
-    <string name="listening_sync_page_title">再生履歴の同期</string>
+    <string name="listening_sync_page_title">リスニングプロフィール</string>
     <string name="listening_sync_overview">概要</string>
     <string name="listening_sync_history">履歴</string>
     <string name="listening_sync_charts">チャート</string>
@@ -534,7 +534,13 @@
     <string name="listening_sync_lastfm_home">Last.fm を開く</string>
     <string name="listening_sync_playback_conditions">曲の長さの半分または4分のうち、先に達した時点で再生履歴を送信します。</string>
     <string name="listening_sync_privacy">認証情報は端末で暗号化されます。ListenBrainz に送信した再生履歴は公開されます。統計キャッシュは端末内でアカウントごとに保存され、接続解除時に消去されます。</string>
-    <string name="lastfm_settings_summary">端末に記録、または Last.fm と ListenBrainz に同期</string>
+    <string name="lastfm_settings_summary">端末の履歴・ListenBrainz・Last.fm</string>
+    <string name="listening_profile_offline_unconfigured">オフライン · 端末の履歴のみ</string>
+    <string name="listening_profile_paused">一時停止中</string>
+    <string name="listening_profile_two_pending">2 件のアカウントが未完了</string>
+    <string name="listening_profile_platform_pair">%1$s・%2$s</string>
+    <string name="listening_profile_syncing">同期中</string>
+    <string name="listening_profile_local_cloud_offline">端末記録中 · クラウド停止中</string>
     <string name="lastfm_description">Capsulyricは、パーサールールでLast.fmが有効になっているアプリのみをスクロブルします。曲名、アーティスト、アルバム、再生時間、タイムスタンプがLast.fmに送信される場合があります。API認証情報とセッションキーは端末内で暗号化され、Androidバックアップから除外されます。通常のデータエクスポートからも除外され、暗号化機密データバックアップを明示的に選択してパスワードを設定した場合にのみ含まれます。</string>
     <string name="lastfm_privacy_title">データとプライバシー</string>
     <string name="lastfm_privacy_body">曲の情報と再生時刻が選択したサービスに送信されます。</string>

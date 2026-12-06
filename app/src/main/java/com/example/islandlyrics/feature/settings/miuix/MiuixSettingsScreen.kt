@@ -37,6 +37,9 @@ import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.feature.faq.FAQActivity
 import com.example.islandlyrics.feature.lastfm.LastFmSettingsActivity
+import com.example.islandlyrics.feature.lastfm.ListeningProfileTone
+import com.example.islandlyrics.feature.lastfm.rememberListeningProfileSummary
+import com.example.islandlyrics.feature.lastfm.resolveSubtitleText
 import com.example.islandlyrics.feature.settings.AboutActivity
 import com.example.islandlyrics.feature.settings.BackupImportCoordinator
 import com.example.islandlyrics.feature.settings.ThirdPartyImportUiState
@@ -77,6 +80,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -105,6 +109,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference as SuperSwitch
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import com.example.islandlyrics.feature.update.miuix.MiuixUpdateDialog
 import com.example.islandlyrics.core.settings.AppPreferences
@@ -195,6 +200,8 @@ internal fun MiuixSettingsScreen(
     val backupImportFailedText = stringResource(R.string.settings_backup_import_failed)
     val sensitivePasswordInvalidText = stringResource(R.string.backup_sensitive_password_invalid)
     val devModeEnabled by LyricRepository.getInstance().devModeEnabled.observeAsState(false)
+    val listeningProfile = rememberListeningProfileSummary()
+    val listeningProfileSubtitle = listeningProfile.resolveSubtitleText()
 
     // 设置页搜索栏状态
     var settingsSearchQuery by remember { mutableStateOf("") }
@@ -232,9 +239,9 @@ internal fun MiuixSettingsScreen(
         val key = mainSettingHighlightKey
         if (key != null) {
             val cardIndex = when (key) {
-                "key_filter_online_lyric_info_lines" -> 3
-                "key_recommend_media_app", "key_new_playing_app_alert" -> 5
-                "key_language", "key_hide_recents", "key_hide_launcher" -> 11
+                "key_filter_online_lyric_info_lines" -> 4
+                "key_recommend_media_app", "key_new_playing_app_alert" -> 6
+                "key_language", "key_hide_recents", "key_hide_launcher" -> 12
                 else -> null
             }
             if (cardIndex != null) {
@@ -914,7 +921,80 @@ internal fun MiuixSettingsScreen(
                     }
                 }
             } else {
-            // ═══ 1. Display & Appearance ═══ (index 0, 1)
+            // ═══ 0. Listening Profile & About ═══ (index 0)
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
+                ) {
+                    val avatarInitial = listeningProfile.avatarInitial
+                    val statusDotColor = when (listeningProfile.tone) {
+                        ListeningProfileTone.ACTIVE -> colorResource(R.color.status_active)
+                        ListeningProfileTone.WARNING -> MiuixTheme.colorScheme.error
+                        ListeningProfileTone.MUTED -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        ListeningProfileTone.NONE -> null
+                    }
+                    SuperArrow(
+                        title = stringResource(R.string.lastfm_title),
+                        summary = listeningProfileSubtitle,
+                        modifier = masterRowModifier(SettingsNavigationTarget.LAST_FM),
+                        startAction = {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (avatarInitial != null) {
+                                            MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        } else {
+                                            MiuixTheme.colorScheme.secondaryContainer
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (avatarInitial != null) {
+                                    Text(
+                                        text = avatarInitial,
+                                        style = MiuixTheme.textStyles.title4,
+                                        color = MiuixTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = MiuixIcons.Music,
+                                        contentDescription = null,
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        },
+                        endActions = {
+                            if (statusDotColor != null) {
+                                Badge(
+                                    containerColor = statusDotColor,
+                                    modifier = Modifier.padding(end = 6.dp),
+                                )
+                            }
+                        },
+                        onClick = {
+                            onOpenLastFm?.invoke()
+                                ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
+                        }
+                    )
+                    SuperArrow(
+                        title = stringResource(R.string.settings_about_capsulyric),
+                        modifier = masterRowModifier(SettingsNavigationTarget.ABOUT),
+                        onClick = {
+                            onOpenAbout?.invoke()
+                                ?: context.startActivity(Intent(context, AboutActivity::class.java))
+                        }
+                    )
+                }
+            }
+
+            // ═══ 1. Display & Appearance ═══ (index 1, 2)
             item { SmallTitle(text = stringResource(R.string.settings_display_appearance_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -939,7 +1019,7 @@ internal fun MiuixSettingsScreen(
                 }
             }
 
-            // ═══ 2. Lyrics & Sources ═══ (index 2, 3)
+            // ═══ 2. Lyrics & Sources ═══ (index 3, 4)
             item { SmallTitle(text = stringResource(R.string.settings_lyrics_sources_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -984,7 +1064,7 @@ internal fun MiuixSettingsScreen(
                 }
             }
 
-            // ═══ 3. Players & Services ═══ (index 4, 5)
+            // ═══ 3. Players ═══ (index 5, 6)
             item { SmallTitle(text = stringResource(R.string.settings_players_services_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -1017,20 +1097,10 @@ internal fun MiuixSettingsScreen(
                             }
                         }
                     )
-
-                    SuperArrow(
-                        title = stringResource(R.string.lastfm_title),
-                        summary = stringResource(R.string.lastfm_settings_summary),
-                        modifier = masterRowModifier(SettingsNavigationTarget.LAST_FM),
-                        onClick = {
-                            onOpenLastFm?.invoke()
-                                ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
-                        }
-                    )
                 }
             }
 
-            // ═══ 4. Data & Backup ═══ (index 6, 7)
+            // ═══ 4. Data & Backup ═══ (index 7, 8)
             item { SmallTitle(text = stringResource(R.string.settings_data_backup_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -1065,7 +1135,7 @@ internal fun MiuixSettingsScreen(
                 }
             }
 
-            // ═══ 5. Permissions ═══ (index 8, 9)
+            // ═══ 5. Permissions ═══ (index 9, 10)
             item { SmallTitle(text = stringResource(R.string.settings_permissions_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -1113,7 +1183,7 @@ internal fun MiuixSettingsScreen(
                 }
             }
 
-            // ═══ 6. General ═══ (index 10, 11)
+            // ═══ 6. General ═══ (index 11, 12)
             item { SmallTitle(text = stringResource(R.string.settings_general_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -1170,7 +1240,7 @@ internal fun MiuixSettingsScreen(
                 }
             }
 
-            // ═══ 7. Help & About ═══ (index 12, 13)
+            // ═══ 7. Help & Feedback ═══ (index 13, 14)
             item { SmallTitle(text = stringResource(R.string.settings_help_about_header)) }
             item {
                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -1192,15 +1262,6 @@ internal fun MiuixSettingsScreen(
                             }
                         )
                     }
-                    SuperArrow(
-                        title = stringResource(R.string.about_title),
-                        summary = stringResource(R.string.settings_about_capsulyric),
-                        modifier = masterRowModifier(SettingsNavigationTarget.ABOUT),
-                        onClick = {
-                            onOpenAbout?.invoke()
-                                ?: context.startActivity(Intent(context, AboutActivity::class.java))
-                        }
-                    )
                 }
             }
 

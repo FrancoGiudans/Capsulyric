@@ -42,6 +42,9 @@ import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.feature.faq.FAQActivity
 import com.example.islandlyrics.feature.lastfm.LastFmSettingsActivity
+import com.example.islandlyrics.feature.lastfm.ListeningProfileTone
+import com.example.islandlyrics.feature.lastfm.rememberListeningProfileSummary
+import com.example.islandlyrics.feature.lastfm.resolveSubtitleText
 import com.example.islandlyrics.feature.settings.AboutActivity
 import com.example.islandlyrics.feature.settings.BackupImportCoordinator
 import com.example.islandlyrics.feature.settings.ThirdPartyImportUiState
@@ -85,13 +88,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
@@ -204,6 +210,8 @@ internal fun SettingsScreen(
     val sensitivePasswordInvalidText = stringResource(R.string.backup_sensitive_password_invalid)
     val devModeEnabled by LyricRepository.getInstance().devModeEnabled.observeAsState(false)
     val offlineModeEnabled = OfflineModeManager.isEnabled(context)
+    val listeningProfile = rememberListeningProfileSummary()
+    val listeningProfileSubtitle = listeningProfile.resolveSubtitleText()
     val mainSettingBringIntoViewRequester = remember { BringIntoViewRequester() }
     var mainSettingHighlightKey by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
@@ -251,9 +259,9 @@ internal fun SettingsScreen(
         val key = mainSettingHighlightKey
         if (key != null) {
             val cardIndex = when (key) {
-                "key_filter_online_lyric_info_lines" -> 3
-                "key_recommend_media_app", "key_new_playing_app_alert" -> 5
-                "key_language", "key_hide_recents", "key_hide_launcher" -> 11
+                "key_filter_online_lyric_info_lines" -> 4
+                "key_recommend_media_app", "key_new_playing_app_alert" -> 6
+                "key_language", "key_hide_recents", "key_hide_launcher" -> 12
                 else -> null
             }
             if (cardIndex != null) {
@@ -874,7 +882,125 @@ internal fun SettingsScreen(
                     }
                 }
             } else {
-            // ═══ 1. Display & Appearance ═══ (index 0, 1)
+            // ═══ 0. Listening Profile & About ═══ (index 0)
+            item {
+                val avatarInitial = listeningProfile.avatarInitial
+                val statusDotColor = when (listeningProfile.tone) {
+                    ListeningProfileTone.ACTIVE -> colorResource(R.color.status_active)
+                    ListeningProfileTone.WARNING -> MaterialTheme.colorScheme.tertiary
+                    ListeningProfileTone.MUTED -> MaterialTheme.colorScheme.outline
+                    ListeningProfileTone.NONE -> null
+                }
+                val profileSelected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LAST_FM
+                val aboutSelected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.ABOUT
+                Spacer(modifier = Modifier.height(4.dp))
+                SettingsCard {
+                    ListItem(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (profileSelected) {
+                                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable {
+                                onOpenLastFm?.invoke()
+                                    ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
+                            },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (avatarInitial != null) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (avatarInitial != null) {
+                                    Text(
+                                        text = avatarInitial,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.MusicNote,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        },
+                        headlineContent = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.lastfm_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (statusDotColor != null) {
+                                    Badge(containerColor = statusDotColor)
+                                }
+                            }
+                        },
+                        supportingContent = {
+                            Text(
+                                text = listeningProfileSubtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                    SettingsCardDivider()
+                    ListItem(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (aboutSelected) {
+                                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable {
+                                onOpenAbout?.invoke()
+                                    ?: context.startActivity(Intent(context, AboutActivity::class.java))
+                            },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = {
+                            Text(
+                                text = stringResource(R.string.settings_about_capsulyric),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+
+            // ═══ 1. Display & Appearance ═══ (index 1, 2)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_display_appearance_header)) }
             item {
                 SettingsCard {
@@ -903,7 +1029,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            // ═══ 2. Lyrics & Sources ═══ (index 2, 3)
+            // ═══ 2. Lyrics & Sources ═══ (index 3, 4)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_lyrics_sources_header)) }
             item {
                 SettingsCard {
@@ -953,7 +1079,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            // ═══ 3. Players & Services ═══ (index 4, 5)
+            // ═══ 3. Players ═══ (index 5, 6)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_players_services_header)) }
             item {
                 SettingsCard {
@@ -987,21 +1113,10 @@ internal fun SettingsScreen(
                         },
                         icon = Icons.Filled.NotificationsActive
                     )
-                    SettingsCardDivider()
-                    SettingsActionItem(
-                        title = stringResource(R.string.lastfm_title),
-                        summary = stringResource(R.string.lastfm_settings_summary),
-                        icon = Icons.Filled.Link,
-                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LAST_FM,
-                        onClick = {
-                            onOpenLastFm?.invoke()
-                                ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
-                        }
-                    )
                 }
             }
 
-            // ═══ 4. Data & Backup ═══ (index 6, 7)
+            // ═══ 4. Data & Backup ═══ (index 7, 8)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_data_backup_header)) }
             item {
                 SettingsCard {
@@ -1043,7 +1158,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            // ═══ 5. Permissions ═══ (index 8, 9)
+            // ═══ 5. Permissions ═══ (index 9, 10)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_permissions_header)) }
             item {
                 SettingsCard {
@@ -1101,7 +1216,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            // ═══ 6. General ═══ (index 10, 11)
+            // ═══ 6. General ═══ (index 11, 12)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_general_header)) }
             item {
                 SettingsCard {
@@ -1169,7 +1284,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            // ═══ 7. Help & About ═══ (index 12, 13)
+            // ═══ 7. Help & Feedback ═══ (index 13, 14)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_help_about_header)) }
             item {
                 SettingsCard {
@@ -1183,8 +1298,8 @@ internal fun SettingsScreen(
                                 ?: context.startActivity(Intent(context, FAQActivity::class.java))
                         }
                     )
-                    SettingsCardDivider()
                     if (!offlineModeEnabled) {
+                        SettingsCardDivider()
                         SettingsActionItem(
                             title = stringResource(R.string.settings_community_header),
                             icon = Icons.Filled.Info,
@@ -1193,18 +1308,7 @@ internal fun SettingsScreen(
                                 onOpenCommunity?.invoke()
                             }
                         )
-                        SettingsCardDivider()
                     }
-                    SettingsActionItem(
-                        title = stringResource(R.string.about_title),
-                        summary = stringResource(R.string.settings_about_capsulyric),
-                        icon = Icons.Filled.Info,
-                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.ABOUT,
-                        onClick = {
-                            onOpenAbout?.invoke()
-                                ?: context.startActivity(Intent(context, AboutActivity::class.java))
-                        }
-                    )
                 }
             }
 

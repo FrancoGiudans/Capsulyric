@@ -175,7 +175,7 @@
     <string name="settings_core_header">核心</string>
     <string name="settings_display_appearance_header">显示与外观</string>
     <string name="settings_lyrics_sources_header">歌词与音源</string>
-    <string name="settings_players_services_header">播放器与服务</string>
+    <string name="settings_players_services_header">播放器</string>
     <string name="settings_data_backup_header">数据与备份</string>
     <string name="settings_permissions_header">权限</string>
     <string name="settings_capsule_notification">胶囊与通知</string>
@@ -210,10 +210,10 @@
     <string name="tab_app_ui">App界面</string>
     <string name="settings_recommend_media_app">推荐当前播放应用</string>
     <string name="settings_recommend_media_app_desc">进入解析规则界面时自动推荐当前播放应用</string>
-    <string name="settings_help_about_header">帮助与关于</string>
+    <string name="settings_help_about_header">帮助与反馈</string>
     <string name="settings_developer_mode_header">调试工具</string>
     <string name="community_about_title">公告与投票与关于</string>
-    <string name="settings_about_capsulyric">关于Capsulyric</string>
+    <string name="settings_about_capsulyric">关于 Capsulyric</string>
     <string name="settings_community_header">公告与投票</string>
     <string name="open_source_licenses_header">引用库</string>
     <string name="open_source_licenses_title">开源许可</string>
@@ -357,7 +357,7 @@
     <!-- 在线歌词设置 -->
     <string name="settings_use_online_lyrics">使用在线歌词 API</string>
     <string name="settings_use_online_lyrics_desc">从多个在线源(酷狗/网易/LrcApi)获取带时间轴的歌词</string>
-    <string name="lastfm_title">听歌记录同步</string>
+    <string name="lastfm_title">听歌档案</string>
     <string name="lastfm_platform">Last.fm</string>
     <string name="listenbrainz_platform">ListenBrainz</string>
     <string name="listening_sync_destinations">同步至</string>
@@ -392,7 +392,7 @@
     <string name="listenbrainz_verify">验证令牌</string>
     <string name="listenbrainz_pending_validation">已恢复令牌，等待验证</string>
     <string name="listenbrainz_account_failed">无法更新 ListenBrainz 账号</string>
-    <string name="listening_sync_page_title">听歌同步</string>
+    <string name="listening_sync_page_title">听歌档案</string>
     <string name="listening_sync_overview">概览</string>
     <string name="listening_sync_history">记录</string>
     <string name="listening_sync_charts">榜单</string>
@@ -534,7 +534,13 @@
     <string name="listening_sync_lastfm_home">打开 Last.fm 主页</string>
     <string name="listening_sync_playback_conditions">实际播放达到曲目时长的一半或 4 分钟时提交，以先达到的条件为准。</string>
     <string name="listening_sync_privacy">凭据加密保存在本机。上传到 ListenBrainz 的播放记录在该平台公开。统计缓存按账号保存在本机，断开时清除。</string>
-    <string name="lastfm_settings_summary">在本机记录收听，或同步到 Last.fm 和 ListenBrainz</string>
+    <string name="lastfm_settings_summary">本机记录、ListenBrainz、Last.fm</string>
+    <string name="listening_profile_offline_unconfigured">离线模式 · 仅支持本机记录</string>
+    <string name="listening_profile_paused">已暂停</string>
+    <string name="listening_profile_two_pending">2 个账号待完成连接</string>
+    <string name="listening_profile_platform_pair">%1$s、%2$s</string>
+    <string name="listening_profile_syncing">同步中</string>
+    <string name="listening_profile_local_cloud_offline">本机记录中 · 云端离线暂停</string>
     <string name="lastfm_description">Capsulyric 只会记录在解析规则中开启了 Last.fm 的播放器。歌名、歌手、专辑、时长和播放时间可能会发送给 Last.fm。API 凭据和 session key 会加密保存在本机，并排除在 Android 备份之外。常规应用导出不会包含这些数据；只有主动选择“敏感数据”并设置备份口令时，才会导出加密后的凭据。</string>
     <string name="lastfm_privacy_title">数据与隐私</string>
     <string name="lastfm_privacy_body">歌曲信息和播放时间会发送至所选平台。</string>

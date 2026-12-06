@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.edit
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.islandlyrics.R
@@ -73,6 +74,7 @@ import com.example.islandlyrics.integration.scrobble.groupListeningRecords
 import com.example.islandlyrics.rules.ParserRuleHelper
 import java.text.NumberFormat
 import java.time.ZoneId
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -510,14 +512,7 @@ internal class ListeningSyncSettingsState(
 
     suspend fun updateDeviceAvailability() {
         devicePauseReason = withContext(Dispatchers.IO) {
-            when {
-                !device.playbackAvailable -> R.string.local_listening_service_paused
-                context.packageName !in NotificationManagerCompat.getEnabledListenerPackages(context) ->
-                    R.string.local_listening_permission_paused
-                ParserRuleHelper.loadRules(context).none { it.enabled && it.useLocalListening } ->
-                    R.string.local_listening_players_paused
-                else -> null
-            }
+            findDevicePauseReason(context, device)
         }
     }
 
@@ -1122,7 +1117,7 @@ internal class ListeningSyncSettingsState(
 
     companion object {
         const val LAST_FM_HOME = "https://www.last.fm/"
-        private const val LAST_PLATFORM = "listening_sync_last_viewed_platform"
+        internal const val LAST_PLATFORM = "listening_sync_last_viewed_platform"
         // Both settings entry points run account operations on the main thread.
         private val accountTasks = mutableMapOf<ListeningSyncPlatform, Job>()
         private val busyPlatforms = mutableStateMapOf<ListeningSyncPlatform, Boolean>()
@@ -1291,3 +1286,318 @@ internal class ListeningHistoryPages(
 
     private fun pageCount(count: Long): Long = (count.coerceAtLeast(1) - 1) / LOCAL_HISTORY_PAGE_SIZE + 1
 }
+
+@StringRes
+private fun findDevicePauseReason(
+    context: Context,
+    device: LocalListeningHistoryRepository,
+): Int? = when {
+    !device.playbackAvailable -> R.string.local_listening_service_paused
+    context.packageName !in NotificationManagerCompat.getEnabledListenerPackages(context) ->
+        R.string.local_listening_permission_paused
+    ParserRuleHelper.loadRules(context).none { it.enabled && it.useLocalListening } ->
+        R.string.local_listening_players_paused
+    else -> null
+}
+
+internal enum class ListeningProfileTone { NONE, ACTIVE, WARNING, MUTED }
+
+internal data class ListeningProfileSnapshot(
+    val listenBrainzConnected: Boolean = false,
+    val listenBrainzPending: Boolean = false,
+    val listenBrainzUserName: String? = null,
+    val listenBrainzSelected: Boolean = false,
+    val lastFmConnected: Boolean = false,
+    val lastFmPending: Boolean = false,
+    val lastFmUserName: String? = null,
+    val lastFmSelected: Boolean = false,
+    val masterSyncEnabled: Boolean = false,
+    val localEnabled: Boolean = false,
+    val localPaused: Boolean = false,
+    val offlineMode: Boolean = false,
+    val lastViewedPlatform: ListeningSyncPlatform? = null,
+)
+
+internal sealed interface ListeningProfileSubtitle {
+    data object Default : ListeningProfileSubtitle
+    data object OfflineUnconfigured : ListeningProfileSubtitle
+    data object LocalActive : ListeningProfileSubtitle
+    data object LocalActiveCloudOffline : ListeningProfileSubtitle
+    data class CloudSyncing(val platforms: List<ListeningSyncPlatform>) : ListeningProfileSubtitle
+    data class MixedActive(val cloudPlatforms: List<ListeningSyncPlatform>) : ListeningProfileSubtitle
+    data class CloudOffline(val platforms: List<ListeningSyncPlatform>) : ListeningProfileSubtitle
+    data class Paused(val platforms: List<ListeningSyncPlatform>, val includesLocal: Boolean) : ListeningProfileSubtitle
+    data class SinglePending(val platform: ListeningSyncPlatform) : ListeningProfileSubtitle
+    data object BothPending : ListeningProfileSubtitle
+}
+
+internal data class ListeningProfileSummary(
+    val avatarInitial: String? = null,
+    val subtitle: ListeningProfileSubtitle = ListeningProfileSubtitle.Default,
+    val tone: ListeningProfileTone = ListeningProfileTone.NONE,
+)
+
+internal fun firstAvatarGlyph(name: String?): String? {
+    val trimmed = name?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    return String(Character.toChars(trimmed.codePointAt(0))).uppercase(Locale.getDefault())
+}
+
+private fun pickAvatarInitial(
+    candidates: List<ListeningSyncPlatform>,
+    lbName: String?,
+    lfmName: String?,
+    lastViewedPlatform: ListeningSyncPlatform?,
+): String? {
+    fun nameOf(platform: ListeningSyncPlatform): String? = when (platform) {
+        ListeningSyncPlatform.LISTENBRAINZ -> lbName
+        ListeningSyncPlatform.LAST_FM -> lfmName
+        ListeningSyncPlatform.DEVICE -> null
+    }
+    val preferred = lastViewedPlatform?.takeIf { it in candidates }?.let(::nameOf)
+    val chosen = preferred ?: candidates.firstNotNullOfOrNull(::nameOf)
+    return firstAvatarGlyph(chosen)
+}
+
+internal fun resolveListeningProfileSummary(snapshot: ListeningProfileSnapshot): ListeningProfileSummary {
+    val lbName = snapshot.listenBrainzUserName?.trim()?.takeIf(String::isNotEmpty)
+        ?.takeIf { snapshot.listenBrainzConnected }
+    val lfmName = snapshot.lastFmUserName?.trim()?.takeIf(String::isNotEmpty)
+        ?.takeIf { snapshot.lastFmConnected }
+    val connected = buildList {
+        if (snapshot.listenBrainzConnected) add(ListeningSyncPlatform.LISTENBRAINZ)
+        if (snapshot.lastFmConnected) add(ListeningSyncPlatform.LAST_FM)
+    }
+    val selectedConnected = buildList {
+        if (snapshot.listenBrainzConnected && snapshot.listenBrainzSelected) add(ListeningSyncPlatform.LISTENBRAINZ)
+        if (snapshot.lastFmConnected && snapshot.lastFmSelected) add(ListeningSyncPlatform.LAST_FM)
+    }
+    val activeCloud = if (snapshot.masterSyncEnabled && !snapshot.offlineMode) selectedConnected else emptyList()
+    val offlineCloud = if (snapshot.masterSyncEnabled && snapshot.offlineMode) selectedConnected else emptyList()
+    val pending = buildList {
+        if (!snapshot.listenBrainzConnected && snapshot.listenBrainzPending) add(ListeningSyncPlatform.LISTENBRAINZ)
+        if (!snapshot.lastFmConnected && snapshot.lastFmPending) add(ListeningSyncPlatform.LAST_FM)
+    }
+    val localActive = snapshot.localEnabled && !snapshot.localPaused
+    val localPaused = snapshot.localEnabled && snapshot.localPaused
+    val avatarInitial = pickAvatarInitial(
+        candidates = activeCloud.ifEmpty { selectedConnected.ifEmpty { connected } },
+        lbName = lbName,
+        lfmName = lfmName,
+        lastViewedPlatform = snapshot.lastViewedPlatform,
+    )
+    return when {
+        activeCloud.isNotEmpty() && localActive -> ListeningProfileSummary(
+            avatarInitial = avatarInitial,
+            subtitle = ListeningProfileSubtitle.MixedActive(activeCloud),
+            tone = ListeningProfileTone.ACTIVE,
+        )
+        activeCloud.isNotEmpty() -> ListeningProfileSummary(
+            avatarInitial = avatarInitial,
+            subtitle = ListeningProfileSubtitle.CloudSyncing(activeCloud),
+            tone = ListeningProfileTone.ACTIVE,
+        )
+        localActive && offlineCloud.isNotEmpty() -> ListeningProfileSummary(
+            avatarInitial = avatarInitial,
+            subtitle = ListeningProfileSubtitle.LocalActiveCloudOffline,
+            tone = ListeningProfileTone.ACTIVE,
+        )
+        localActive -> ListeningProfileSummary(
+            avatarInitial = avatarInitial,
+            subtitle = ListeningProfileSubtitle.LocalActive,
+            tone = ListeningProfileTone.ACTIVE,
+        )
+        localPaused -> ListeningProfileSummary(
+            avatarInitial = avatarInitial,
+            subtitle = ListeningProfileSubtitle.Paused(
+                platforms = if (snapshot.offlineMode) emptyList() else selectedConnected,
+                includesLocal = true,
+            ),
+            tone = ListeningProfileTone.WARNING,
+        )
+        offlineCloud.isNotEmpty() -> ListeningProfileSummary(
+            avatarInitial = avatarInitial,
+            subtitle = ListeningProfileSubtitle.CloudOffline(offlineCloud),
+            tone = ListeningProfileTone.MUTED,
+        )
+        connected.isNotEmpty() -> ListeningProfileSummary(
+            avatarInitial = avatarInitial,
+            subtitle = ListeningProfileSubtitle.Paused(
+                platforms = selectedConnected.ifEmpty { connected },
+                includesLocal = false,
+            ),
+            tone = ListeningProfileTone.WARNING,
+        )
+        pending.size == 2 -> ListeningProfileSummary(
+            subtitle = ListeningProfileSubtitle.BothPending,
+            tone = ListeningProfileTone.WARNING,
+        )
+        pending.size == 1 -> ListeningProfileSummary(
+            subtitle = ListeningProfileSubtitle.SinglePending(pending.first()),
+            tone = ListeningProfileTone.WARNING,
+        )
+        snapshot.offlineMode -> ListeningProfileSummary(
+            subtitle = ListeningProfileSubtitle.OfflineUnconfigured,
+            tone = ListeningProfileTone.NONE,
+        )
+        else -> ListeningProfileSummary()
+    }
+}
+
+@Composable
+internal fun rememberListeningProfileSummary(): ListeningProfileSummary {
+    val appContext = LocalContext.current.applicationContext
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val prefs = remember(appContext) { AppPreferences.of(appContext) }
+    val device = remember(appContext) { LocalListeningHistoryRepository.of(appContext) }
+    val lastFmStore = remember(appContext) { LastFmSecureStore(appContext) }
+    val listenBrainzStore = remember(appContext) { ListenBrainzSecureStore(appContext) }
+    val repository = remember(appContext) { ListeningSyncReadRepository.of(appContext) }
+    val restoreCount by repository.restoredCredentials.collectAsState()
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var summary by remember { mutableStateOf(ListeningProfileSummary()) }
+
+    DisposableEffect(appContext, lifecycleOwner) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val triggerRefresh = {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                refreshTick++
+            } else {
+                mainHandler.post { refreshTick++ }
+            }
+        }
+        val appListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null ||
+                key == AppPreferences.Keys.LISTENING_SYNC_ENABLED ||
+                key == AppPreferences.Keys.LASTFM_ENABLED ||
+                key == AppPreferences.Keys.LISTENBRAINZ_ENABLED ||
+                key == OfflineModeManager.KEY_FULLY_OFFLINE_MODE ||
+                key == AppPreferences.Keys.PARSER_RULES_JSON ||
+                key == "service_enabled" ||
+                key == ListeningSyncSettingsState.LAST_PLATFORM
+            ) {
+                triggerRefresh()
+            }
+        }
+        val localListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == AppPreferences.Keys.LOCAL_LISTENING_ENABLED) {
+                triggerRefresh()
+            }
+        }
+        val secureListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            triggerRefresh()
+        }
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) triggerRefresh()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(appListener)
+        device.recordingPreferences.registerOnSharedPreferenceChangeListener(localListener)
+        val unregisterLastFm = lastFmStore.registerChangeListener(secureListener)
+        val unregisterListenBrainz = listenBrainzStore.registerChangeListener(secureListener)
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            unregisterListenBrainz()
+            unregisterLastFm()
+            device.recordingPreferences.unregisterOnSharedPreferenceChangeListener(localListener)
+            prefs.unregisterOnSharedPreferenceChangeListener(appListener)
+            mainHandler.removeCallbacksAndMessages(null)
+        }
+    }
+
+    LaunchedEffect(appContext, refreshTick, restoreCount) {
+        val snapshot = withContext(Dispatchers.IO) {
+            val listenBrainz = listenBrainzStore.getAccount()
+            val lastFm = lastFmStore.getCredentials()
+            val localEnabled = device.enabled
+            val localPaused = localEnabled && findDevicePauseReason(appContext, device) != null
+            val lastViewed = ListeningSyncPlatform.entries.firstOrNull {
+                it.name == prefs.getString(ListeningSyncSettingsState.LAST_PLATFORM, null)
+            }
+            ListeningProfileSnapshot(
+                listenBrainzConnected = listenBrainz?.userName != null,
+                listenBrainzPending = listenBrainz != null && listenBrainz.userName == null,
+                listenBrainzUserName = listenBrainz?.userName,
+                listenBrainzSelected = AppPreferences.isListenBrainzEnabled(prefs),
+                lastFmConnected = lastFm.isConnected,
+                lastFmPending = lastFm.hasApiCredentials && !lastFm.isConnected,
+                lastFmUserName = lastFm.username,
+                lastFmSelected = AppPreferences.isLastFmEnabled(prefs),
+                masterSyncEnabled = AppPreferences.isListeningSyncEnabled(prefs),
+                localEnabled = localEnabled,
+                localPaused = localPaused,
+                offlineMode = OfflineModeManager.isEnabled(appContext),
+                lastViewedPlatform = lastViewed,
+            )
+        }
+        summary = resolveListeningProfileSummary(snapshot)
+    }
+
+    return summary
+}
+
+@Composable
+internal fun ListeningProfileSummary.resolveSubtitleText(): String = when (val s = subtitle) {
+    ListeningProfileSubtitle.Default -> stringResource(R.string.lastfm_settings_summary)
+    ListeningProfileSubtitle.OfflineUnconfigured ->
+        stringResource(R.string.listening_profile_offline_unconfigured)
+    ListeningProfileSubtitle.LocalActive -> stringResource(
+        R.string.listening_sync_account_subtitle,
+        stringResource(R.string.local_listening_title),
+        stringResource(R.string.local_listening_active),
+    )
+    ListeningProfileSubtitle.LocalActiveCloudOffline ->
+        stringResource(R.string.listening_profile_local_cloud_offline)
+    is ListeningProfileSubtitle.CloudSyncing -> stringResource(
+        R.string.listening_sync_account_subtitle,
+        joinPlatformLabels(s.platforms.map { stringResource(it.label) }),
+        stringResource(R.string.listening_profile_syncing),
+    )
+    is ListeningProfileSubtitle.MixedActive -> stringResource(
+        R.string.listening_sync_account_subtitle,
+        joinPlatformLabels(
+            s.cloudPlatforms.map { stringResource(it.label) } + stringResource(R.string.local_listening_toolbar)
+        ),
+        stringResource(R.string.status_active),
+    )
+    is ListeningProfileSubtitle.CloudOffline -> stringResource(
+        R.string.listening_sync_account_subtitle,
+        joinPlatformLabels(s.platforms.map { stringResource(it.label) }),
+        stringResource(R.string.listening_sync_status_offline),
+    )
+    is ListeningProfileSubtitle.Paused -> if (s.includesLocal) {
+        val labels = if (s.platforms.isEmpty()) {
+            listOf(stringResource(R.string.local_listening_title))
+        } else {
+            s.platforms.map { stringResource(it.label) } + stringResource(R.string.local_listening_toolbar)
+        }
+        stringResource(
+            R.string.listening_sync_account_subtitle,
+            joinPlatformLabels(labels),
+            stringResource(R.string.listening_profile_paused),
+        )
+    } else {
+        stringResource(
+            R.string.listening_sync_account_subtitle,
+            joinPlatformLabels(s.platforms.map { stringResource(it.label) }),
+            stringResource(R.string.listening_sync_status_paused),
+        )
+    }
+    is ListeningProfileSubtitle.SinglePending -> stringResource(
+        R.string.listening_sync_account_subtitle,
+        stringResource(s.platform.label),
+        stringResource(s.platform.pendingStatusRes()),
+    )
+    ListeningProfileSubtitle.BothPending -> stringResource(R.string.listening_profile_two_pending)
+}
+
+@Composable
+private fun joinPlatformLabels(labels: List<String>): String =
+    labels.reduce { acc, item -> stringResource(R.string.listening_profile_platform_pair, acc, item) }
+
+@StringRes
+private fun ListeningSyncPlatform.pendingStatusRes(): Int =
+    if (this == ListeningSyncPlatform.LISTENBRAINZ) {
+        R.string.listening_sync_awaiting_verification
+    } else {
+        R.string.listening_sync_awaiting_authorization
+    }

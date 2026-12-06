@@ -230,9 +230,10 @@ object SettingsSearchRegistry {
             id = "page_lastfm",
             titleRes = R.string.lastfm_title,
             summaryRes = R.string.lastfm_settings_summary,
-            breadcrumbResList = listOf(R.string.settings_players_services_header),
+            breadcrumbResList = listOf(R.string.title_app_settings),
             keywords = listOf(
-                "Last.fm", "ListenBrainz", "听歌记录同步", "记录播放", "Scrobble", "音乐打卡",
+                "听歌档案", "聽歌檔案", "Listening Profile", "リスニングプロフィール",
+                "Last.fm", "ListenBrainz", "听歌同步", "听歌记录同步", "记录播放", "Scrobble", "音乐打卡",
                 "收听足迹", "同步规则", "聆聽足跡", "同步規則", "Footprint", "Sync rules", "足あと", "同期ルール",
             ),
             action = SettingsSearchAction.Navigate(SettingsNavigationTarget.LAST_FM)
@@ -241,7 +242,7 @@ object SettingsSearchRegistry {
             id = "page_local_listening",
             titleRes = R.string.local_listening_title,
             summaryRes = R.string.local_listening_search_summary,
-            breadcrumbResList = listOf(R.string.settings_players_services_header, R.string.listening_sync_page_title),
+            breadcrumbResList = listOf(R.string.title_app_settings, R.string.listening_sync_page_title),
             keywords = listOf("本机听歌记录", "本地听歌历史", "离线听歌记录", "本機聽歌記錄", "本機聆聽紀錄",
                 "離線收聽紀錄", "local listening history", "offline listening history", "ローカル再生履歴", "オフライン再生履歴"),
             action = SettingsSearchAction.Navigate(
@@ -302,7 +303,7 @@ object SettingsSearchRegistry {
             id = "page_about",
             titleRes = R.string.about_title,
             summaryRes = R.string.settings_about_capsulyric,
-            breadcrumbResList = listOf(R.string.settings_help_about_header),
+            breadcrumbResList = listOf(R.string.title_app_settings),
             keywords = listOf("关于", "检查更新", "版本号", "更新日志", "GitHub"),
             action = SettingsSearchAction.Navigate(SettingsNavigationTarget.ABOUT)
         ),

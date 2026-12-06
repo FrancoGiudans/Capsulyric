@@ -163,7 +163,7 @@
     <string name="settings_core_header">Core</string>
     <string name="settings_display_appearance_header">Display &amp; Appearance</string>
     <string name="settings_lyrics_sources_header">Lyrics &amp; Sources</string>
-    <string name="settings_players_services_header">Players &amp; Services</string>
+    <string name="settings_players_services_header">Players</string>
     <string name="settings_data_backup_header">Data &amp; Backup</string>
     <string name="settings_permissions_header">Permissions</string>
     <string name="settings_capsule_notification">Capsule &amp; Notifications</string>
@@ -198,7 +198,7 @@
     <string name="tab_app_ui">App UI</string>
     <string name="settings_recommend_media_app">Recommend current media app</string>
     <string name="settings_recommend_media_app_desc">Automatically recommend the current media app when entering rule settings</string>
-    <string name="settings_help_about_header">Help &amp; About</string>
+    <string name="settings_help_about_header">Help &amp; Feedback</string>
     <string name="settings_developer_mode_header">Debug Tools</string>
     <string name="community_about_title">Community &amp; About</string>
     <string name="settings_about_capsulyric">About Capsulyric</string>
@@ -402,7 +402,7 @@
     <string name="settings_use_online_lyrics_desc">Fetch timestamped lyrics from multiple online sources (Kugou/Netease/LrcApi)</string>
     <string name="settings_use_superlyric_api">Use SuperLyric API</string>
     <string name="settings_use_superlyric_api_desc">(Reserved) Enhanced lyric API integration</string>
-    <string name="lastfm_title">Listening History Sync</string>
+    <string name="lastfm_title">Listening Profile</string>
     <string name="lastfm_platform">Last.fm</string>
     <string name="listenbrainz_platform">ListenBrainz</string>
     <string name="listening_sync_destinations">Sync to</string>
@@ -437,7 +437,7 @@
     <string name="listenbrainz_verify">Verify token</string>
     <string name="listenbrainz_pending_validation">Restored token awaiting verification</string>
     <string name="listenbrainz_account_failed">Could not update the ListenBrainz account</string>
-    <string name="listening_sync_page_title">Listening Sync</string>
+    <string name="listening_sync_page_title">Listening Profile</string>
     <string name="listening_sync_overview">Overview</string>
     <string name="listening_sync_history">History</string>
     <string name="listening_sync_charts">Charts</string>
@@ -579,7 +579,13 @@
     <string name="listening_sync_lastfm_home">Open Last.fm</string>
     <string name="listening_sync_playback_conditions">Qualified playback is reported after half the track or four minutes, whichever comes first.</string>
     <string name="listening_sync_privacy">Credentials are encrypted locally. ListenBrainz listens are public on that service. Cached stats are stored per account on this device and cleared on disconnect.</string>
-    <string name="lastfm_settings_summary">Record on this device or sync to Last.fm and ListenBrainz</string>
+    <string name="lastfm_settings_summary">On-device history, ListenBrainz, Last.fm</string>
+    <string name="listening_profile_offline_unconfigured">Offline · On-device history only</string>
+    <string name="listening_profile_paused">Paused</string>
+    <string name="listening_profile_two_pending">2 accounts need setup</string>
+    <string name="listening_profile_platform_pair">%1$s, %2$s</string>
+    <string name="listening_profile_syncing">Syncing</string>
+    <string name="listening_profile_local_cloud_offline">On-device active · Cloud offline</string>
     <string name="lastfm_description">Capsulyric only scrobbles apps that have Last.fm enabled in parser rules. Track title, artist, album, duration, and timestamp may be sent to Last.fm. API credentials and session keys are encrypted on this device and excluded from Android backups. They are excluded from normal app exports and are included only when you explicitly select encrypted sensitive-data backup and provide a backup password.</string>
     <string name="lastfm_privacy_title">Data &amp; privacy</string>
     <string name="lastfm_privacy_body">The selected services receive track information and playback times.</string>
