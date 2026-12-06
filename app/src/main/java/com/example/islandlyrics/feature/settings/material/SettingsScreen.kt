@@ -882,7 +882,7 @@ internal fun SettingsScreen(
                     }
                 }
             } else {
-            // ═══ 0. Listening Profile & About ═══ (index 0)
+            // ═══ 0. Listening Profile ═══ (index 0)
             item {
                 val avatarInitial = listeningProfile.avatarInitial
                 val statusDotColor = when (listeningProfile.tone) {
@@ -892,7 +892,6 @@ internal fun SettingsScreen(
                     ListeningProfileTone.NONE -> null
                 }
                 val profileSelected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LAST_FM
-                val aboutSelected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.ABOUT
                 Spacer(modifier = Modifier.height(4.dp))
                 SettingsCard {
                     ListItem(
@@ -948,7 +947,7 @@ internal fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text(
-                                    text = stringResource(R.string.lastfm_title),
+                                    text = listeningProfile.accountName ?: stringResource(R.string.lastfm_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -966,32 +965,6 @@ internal fun SettingsScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                    )
-                    SettingsCardDivider()
-                    ListItem(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (aboutSelected) {
-                                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clickable {
-                                onOpenAbout?.invoke()
-                                    ?: context.startActivity(Intent(context, AboutActivity::class.java))
-                            },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = {
-                            Text(
-                                text = stringResource(R.string.settings_about_capsulyric),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         },
@@ -1309,6 +1282,16 @@ internal fun SettingsScreen(
                             }
                         )
                     }
+                    SettingsCardDivider()
+                    SettingsActionItem(
+                        title = stringResource(R.string.settings_about_capsulyric),
+                        icon = Icons.Filled.Info,
+                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.ABOUT,
+                        onClick = {
+                            onOpenAbout?.invoke()
+                                ?: context.startActivity(Intent(context, AboutActivity::class.java))
+                        }
+                    )
                 }
             }
 

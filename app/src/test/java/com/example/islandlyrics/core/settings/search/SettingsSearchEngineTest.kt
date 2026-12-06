@@ -252,7 +252,7 @@ class SettingsSearchEngineTest {
             itemsById.getValue("page_local_listening").breadcrumbResList
         )
         assertEquals(
-            listOf(R.string.title_app_settings),
+            listOf(R.string.settings_help_about_header),
             itemsById.getValue("page_about").breadcrumbResList
         )
         assertEquals(

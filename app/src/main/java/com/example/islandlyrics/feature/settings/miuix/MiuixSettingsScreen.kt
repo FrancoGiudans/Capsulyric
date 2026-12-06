@@ -921,7 +921,7 @@ internal fun MiuixSettingsScreen(
                     }
                 }
             } else {
-            // ═══ 0. Listening Profile & About ═══ (index 0)
+            // ═══ 0. Listening Profile ═══ (index 0)
             item {
                 Card(
                     modifier = Modifier
@@ -936,7 +936,7 @@ internal fun MiuixSettingsScreen(
                         ListeningProfileTone.NONE -> null
                     }
                     SuperArrow(
-                        title = stringResource(R.string.lastfm_title),
+                        title = listeningProfile.accountName ?: stringResource(R.string.lastfm_title),
                         summary = listeningProfileSubtitle,
                         modifier = masterRowModifier(SettingsNavigationTarget.LAST_FM),
                         startAction = {
@@ -981,14 +981,6 @@ internal fun MiuixSettingsScreen(
                         onClick = {
                             onOpenLastFm?.invoke()
                                 ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
-                        }
-                    )
-                    SuperArrow(
-                        title = stringResource(R.string.settings_about_capsulyric),
-                        modifier = masterRowModifier(SettingsNavigationTarget.ABOUT),
-                        onClick = {
-                            onOpenAbout?.invoke()
-                                ?: context.startActivity(Intent(context, AboutActivity::class.java))
                         }
                     )
                 }
@@ -1262,6 +1254,14 @@ internal fun MiuixSettingsScreen(
                             }
                         )
                     }
+                    SuperArrow(
+                        title = stringResource(R.string.settings_about_capsulyric),
+                        modifier = masterRowModifier(SettingsNavigationTarget.ABOUT),
+                        onClick = {
+                            onOpenAbout?.invoke()
+                                ?: context.startActivity(Intent(context, AboutActivity::class.java))
+                        }
+                    )
                 }
             }
 

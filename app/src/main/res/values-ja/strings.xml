@@ -534,7 +534,7 @@
     <string name="listening_sync_lastfm_home">Last.fm を開く</string>
     <string name="listening_sync_playback_conditions">曲の長さの半分または4分のうち、先に達した時点で再生履歴を送信します。</string>
     <string name="listening_sync_privacy">認証情報は端末で暗号化されます。ListenBrainz に送信した再生履歴は公開されます。統計キャッシュは端末内でアカウントごとに保存され、接続解除時に消去されます。</string>
-    <string name="lastfm_settings_summary">端末の履歴・ListenBrainz・Last.fm</string>
+    <string name="lastfm_settings_summary">履歴・チャート・同期設定</string>
     <string name="listening_profile_offline_unconfigured">オフライン · 端末の履歴のみ</string>
     <string name="listening_profile_paused">一時停止中</string>
     <string name="listening_profile_two_pending">2 件のアカウントが未完了</string>

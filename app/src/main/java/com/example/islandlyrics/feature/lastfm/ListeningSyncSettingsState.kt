@@ -1332,17 +1332,20 @@ internal sealed interface ListeningProfileSubtitle {
 }
 
 internal data class ListeningProfileSummary(
-    val avatarInitial: String? = null,
+    val accountName: String? = null,
     val subtitle: ListeningProfileSubtitle = ListeningProfileSubtitle.Default,
     val tone: ListeningProfileTone = ListeningProfileTone.NONE,
-)
+) {
+    val avatarInitial: String?
+        get() = firstAvatarGlyph(accountName)
+}
 
 internal fun firstAvatarGlyph(name: String?): String? {
     val trimmed = name?.trim()?.takeIf(String::isNotEmpty) ?: return null
     return String(Character.toChars(trimmed.codePointAt(0))).uppercase(Locale.getDefault())
 }
 
-private fun pickAvatarInitial(
+private fun pickAccountName(
     candidates: List<ListeningSyncPlatform>,
     lbName: String?,
     lfmName: String?,
@@ -1354,8 +1357,7 @@ private fun pickAvatarInitial(
         ListeningSyncPlatform.DEVICE -> null
     }
     val preferred = lastViewedPlatform?.takeIf { it in candidates }?.let(::nameOf)
-    val chosen = preferred ?: candidates.firstNotNullOfOrNull(::nameOf)
-    return firstAvatarGlyph(chosen)
+    return preferred ?: candidates.firstNotNullOfOrNull(::nameOf)
 }
 
 internal fun resolveListeningProfileSummary(snapshot: ListeningProfileSnapshot): ListeningProfileSummary {
@@ -1379,7 +1381,7 @@ internal fun resolveListeningProfileSummary(snapshot: ListeningProfileSnapshot):
     }
     val localActive = snapshot.localEnabled && !snapshot.localPaused
     val localPaused = snapshot.localEnabled && snapshot.localPaused
-    val avatarInitial = pickAvatarInitial(
+    val accountName = pickAccountName(
         candidates = activeCloud.ifEmpty { selectedConnected.ifEmpty { connected } },
         lbName = lbName,
         lfmName = lfmName,
@@ -1387,27 +1389,27 @@ internal fun resolveListeningProfileSummary(snapshot: ListeningProfileSnapshot):
     )
     return when {
         activeCloud.isNotEmpty() && localActive -> ListeningProfileSummary(
-            avatarInitial = avatarInitial,
+            accountName = accountName,
             subtitle = ListeningProfileSubtitle.MixedActive(activeCloud),
             tone = ListeningProfileTone.ACTIVE,
         )
         activeCloud.isNotEmpty() -> ListeningProfileSummary(
-            avatarInitial = avatarInitial,
+            accountName = accountName,
             subtitle = ListeningProfileSubtitle.CloudSyncing(activeCloud),
             tone = ListeningProfileTone.ACTIVE,
         )
         localActive && offlineCloud.isNotEmpty() -> ListeningProfileSummary(
-            avatarInitial = avatarInitial,
+            accountName = accountName,
             subtitle = ListeningProfileSubtitle.LocalActiveCloudOffline,
             tone = ListeningProfileTone.ACTIVE,
         )
         localActive -> ListeningProfileSummary(
-            avatarInitial = avatarInitial,
+            accountName = accountName,
             subtitle = ListeningProfileSubtitle.LocalActive,
             tone = ListeningProfileTone.ACTIVE,
         )
         localPaused -> ListeningProfileSummary(
-            avatarInitial = avatarInitial,
+            accountName = accountName,
             subtitle = ListeningProfileSubtitle.Paused(
                 platforms = if (snapshot.offlineMode) emptyList() else selectedConnected,
                 includesLocal = true,
@@ -1415,12 +1417,12 @@ internal fun resolveListeningProfileSummary(snapshot: ListeningProfileSnapshot):
             tone = ListeningProfileTone.WARNING,
         )
         offlineCloud.isNotEmpty() -> ListeningProfileSummary(
-            avatarInitial = avatarInitial,
+            accountName = accountName,
             subtitle = ListeningProfileSubtitle.CloudOffline(offlineCloud),
             tone = ListeningProfileTone.MUTED,
         )
         connected.isNotEmpty() -> ListeningProfileSummary(
-            avatarInitial = avatarInitial,
+            accountName = accountName,
             subtitle = ListeningProfileSubtitle.Paused(
                 platforms = selectedConnected.ifEmpty { connected },
                 includesLocal = false,
@@ -1552,12 +1554,8 @@ internal fun ListeningProfileSummary.resolveSubtitleText(): String = when (val s
         joinPlatformLabels(s.platforms.map { stringResource(it.label) }),
         stringResource(R.string.listening_profile_syncing),
     )
-    is ListeningProfileSubtitle.MixedActive -> stringResource(
-        R.string.listening_sync_account_subtitle,
-        joinPlatformLabels(
-            s.cloudPlatforms.map { stringResource(it.label) } + stringResource(R.string.local_listening_toolbar)
-        ),
-        stringResource(R.string.status_active),
+    is ListeningProfileSubtitle.MixedActive -> joinPlatformLabels(
+        s.cloudPlatforms.map { stringResource(it.label) } + stringResource(R.string.local_listening_toolbar)
     )
     is ListeningProfileSubtitle.CloudOffline -> stringResource(
         R.string.listening_sync_account_subtitle,

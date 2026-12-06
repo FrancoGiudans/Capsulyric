@@ -139,7 +139,14 @@ class ListeningHistoryPagesTest {
         )
         assertEquals(
             ListeningProfileSummary(null, ListeningProfileSubtitle.BothPending, ListeningProfileTone.WARNING),
-            resolveListeningProfileSummary(ListeningProfileSnapshot(listenBrainzPending = true, lastFmPending = true)),
+            resolveListeningProfileSummary(
+                ListeningProfileSnapshot(
+                    listenBrainzPending = true,
+                    listenBrainzUserName = "unverifiedListenBrainz",
+                    lastFmPending = true,
+                    lastFmUserName = "unverifiedLastFm",
+                )
+            ),
         )
         // Active local recording suppresses stale pending cloud credentials on the top settings card.
         assertEquals(
@@ -159,6 +166,7 @@ class ListeningHistoryPagesTest {
                 masterSyncEnabled = true,
             )
         )
+        assertNull(blankUser.accountName)
         assertNull(blankUser.avatarInitial)
         assertEquals(
             ListeningProfileSubtitle.CloudSyncing(listOf(ListeningSyncPlatform.LAST_FM)),
@@ -177,6 +185,7 @@ class ListeningHistoryPagesTest {
                 localEnabled = true,
             )
         )
+        assertEquals("lbUser", lbAndLocalWithPendingLastFm.accountName)
         assertEquals("L", lbAndLocalWithPendingLastFm.avatarInitial)
         assertEquals(
             ListeningProfileSubtitle.MixedActive(listOf(ListeningSyncPlatform.LISTENBRAINZ)),
@@ -198,6 +207,7 @@ class ListeningHistoryPagesTest {
                 lastViewedPlatform = ListeningSyncPlatform.LAST_FM,
             )
         )
+        assertEquals("nova", lbActiveLastFmUnchecked.accountName)
         assertEquals("N", lbActiveLastFmUnchecked.avatarInitial)
         assertEquals(
             ListeningProfileSubtitle.MixedActive(listOf(ListeningSyncPlatform.LISTENBRAINZ)),
@@ -211,13 +221,14 @@ class ListeningHistoryPagesTest {
                 listenBrainzUserName = "lbUser",
                 listenBrainzSelected = true,
                 lastFmConnected = true,
-                lastFmUserName = "\uD83C\uDFB5nick",
+                lastFmUserName = " \uD83C\uDFB5Nick ",
                 lastFmSelected = true,
                 masterSyncEnabled = true,
                 localEnabled = true,
                 lastViewedPlatform = ListeningSyncPlatform.LAST_FM,
             )
         )
+        assertEquals("\uD83C\uDFB5Nick", allThreeActive.accountName)
         assertEquals("\uD83C\uDFB5", allThreeActive.avatarInitial)
         assertEquals(
             ListeningProfileSubtitle.MixedActive(
@@ -286,6 +297,8 @@ class ListeningHistoryPagesTest {
                 localPaused = true,
             )
         )
+        assertEquals("alice", allThreePaused.accountName)
+        assertEquals("A", allThreePaused.avatarInitial)
         assertEquals(
             ListeningProfileSubtitle.Paused(
                 platforms = listOf(ListeningSyncPlatform.LISTENBRAINZ, ListeningSyncPlatform.LAST_FM),

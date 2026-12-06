@@ -579,7 +579,7 @@
     <string name="listening_sync_lastfm_home">Open Last.fm</string>
     <string name="listening_sync_playback_conditions">Qualified playback is reported after half the track or four minutes, whichever comes first.</string>
     <string name="listening_sync_privacy">Credentials are encrypted locally. ListenBrainz listens are public on that service. Cached stats are stored per account on this device and cleared on disconnect.</string>
-    <string name="lastfm_settings_summary">On-device history, ListenBrainz, Last.fm</string>
+    <string name="lastfm_settings_summary">View history, charts, and sync settings</string>
     <string name="listening_profile_offline_unconfigured">Offline · On-device history only</string>
     <string name="listening_profile_paused">Paused</string>
     <string name="listening_profile_two_pending">2 accounts need setup</string>

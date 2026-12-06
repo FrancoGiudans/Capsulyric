@@ -303,7 +303,7 @@ object SettingsSearchRegistry {
             id = "page_about",
             titleRes = R.string.about_title,
             summaryRes = R.string.settings_about_capsulyric,
-            breadcrumbResList = listOf(R.string.title_app_settings),
+            breadcrumbResList = listOf(R.string.settings_help_about_header),
             keywords = listOf("关于", "检查更新", "版本号", "更新日志", "GitHub"),
             action = SettingsSearchAction.Navigate(SettingsNavigationTarget.ABOUT)
         ),

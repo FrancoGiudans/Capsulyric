@@ -534,7 +534,7 @@
     <string name="listening_sync_lastfm_home">開啟 Last.fm 首頁</string>
     <string name="listening_sync_playback_conditions">實際播放達到曲目長度的一半或 4 分鐘時提交，以先達到的條件為準。</string>
     <string name="listening_sync_privacy">憑證加密儲存在本機。上傳至 ListenBrainz 的播放紀錄在該平台公開。統計快取按帳號儲存在本機，中斷連線時清除。</string>
-    <string name="lastfm_settings_summary">本機記錄、ListenBrainz、Last.fm</string>
+    <string name="lastfm_settings_summary">查看紀錄、榜單與同步設定</string>
     <string name="listening_profile_offline_unconfigured">離線模式 · 僅支援本機記錄</string>
     <string name="listening_profile_paused">已暫停</string>
     <string name="listening_profile_two_pending">2 個帳號待完成連線</string>

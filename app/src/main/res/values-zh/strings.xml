@@ -534,7 +534,7 @@
     <string name="listening_sync_lastfm_home">打开 Last.fm 主页</string>
     <string name="listening_sync_playback_conditions">实际播放达到曲目时长的一半或 4 分钟时提交，以先达到的条件为准。</string>
     <string name="listening_sync_privacy">凭据加密保存在本机。上传到 ListenBrainz 的播放记录在该平台公开。统计缓存按账号保存在本机，断开时清除。</string>
-    <string name="lastfm_settings_summary">本机记录、ListenBrainz、Last.fm</string>
+    <string name="lastfm_settings_summary">查看记录、榜单与同步设置</string>
     <string name="listening_profile_offline_unconfigured">离线模式 · 仅支持本机记录</string>
     <string name="listening_profile_paused">已暂停</string>
     <string name="listening_profile_two_pending">2 个账号待完成连接</string>
