@@ -60,6 +60,7 @@ import com.example.islandlyrics.integration.scrobble.FootprintRange
 import com.example.islandlyrics.integration.scrobble.FootprintRegionState
 import com.example.islandlyrics.integration.scrobble.FootprintStats
 import com.example.islandlyrics.integration.scrobble.ListeningFootprint
+import com.example.islandlyrics.integration.scrobble.ListeningHistoryScope
 import com.example.islandlyrics.integration.scrobble.StoredFootprint
 import java.time.LocalDate
 
@@ -68,14 +69,18 @@ internal fun LazyListScope.MiuixListeningFootprint(
     footprint: ListeningFootprint,
     now: Long,
 ) {
-    if (footprint.account == null) return
+    if (footprint.historyScope == null) return
+    if (sync.showDeviceFootprintEmpty) {
+        item(key = "device-footprint-empty") { MiuixDeviceFootprintEmpty(sync) }
+        return
+    }
     val history = footprint.history
     val reconfirm = footprint.needsHistoryConfirmation
-    if (sync.historyOffline || footprint.phase != null ||
-        !reconfirm && (footprint.failure != null || footprint.pending?.paused == true)
+    if (sync.platform.requiresAccount && (sync.historyOffline || footprint.phase != null ||
+        !reconfirm && (footprint.failure != null || footprint.pending?.paused == true))
     ) item(key = "footprint-status") { MiuixFootprintStatus(sync, footprint, now) }
 
-    if (footprint.phase == null && (reconfirm || history?.revision == null)) item(key = "footprint-intro") {
+    if (sync.platform.requiresAccount && footprint.phase == null && (reconfirm || history?.revision == null)) item(key = "footprint-intro") {
         MiuixFootprintCard {
             val title = if (reconfirm) R.string.footprint_reconfirm else R.string.footprint_intro
             val body = when {
@@ -110,7 +115,7 @@ internal fun LazyListScope.MiuixListeningFootprint(
 
     item(key = "footprint-streak") { MiuixStreak(stats) }
     item(key = "footprint-totals") { MiuixFootprintTotals(stats) }
-    item(key = "footprint-heatmap") { MiuixHeatmap(history, sync.userName) }
+    item(key = "footprint-heatmap") { MiuixHeatmap(history, sync.historyScope, sync.isDevice) }
     item(key = "footprint-activity-range") {
         Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.footprint_activity_section), style = MiuixTheme.textStyles.title4)
@@ -122,10 +127,19 @@ internal fun LazyListScope.MiuixListeningFootprint(
         }
     }
     item(key = "footprint-activity") { MiuixListeningTimes(stats.activity.getValue(sync.footprintRange)) }
-    item(key = "footprint-regions") {
+    if (sync.platform.hasRegions) item(key = "footprint-regions") {
         MiuixArtistRegions(footprint.regions[sync.footprintRange], sync.footprintRange, sync.historyOffline, now, sync.userName)
     }
     item(key = "footprint-memories") { MiuixMemories(history) }
+}
+
+@Composable
+private fun MiuixDeviceFootprintEmpty(sync: ListeningSyncSettingsState) {
+    MiuixFootprintCard {
+        Text(stringResource(sync.deviceEmptyLabel), style = MiuixTheme.textStyles.title4)
+        if (!sync.localSelected) TextButton(text = stringResource(R.string.local_listening_enable),
+            onClick = sync::openSettings, colors = ButtonDefaults.textButtonColorsPrimary())
+    }
 }
 
 @Composable
@@ -213,12 +227,12 @@ private fun MiuixFootprintMetric(
 }
 
 @Composable
-private fun MiuixHeatmap(history: StoredFootprint, user: String?) {
+private fun MiuixHeatmap(history: StoredFootprint, source: ListeningHistoryScope?, local: Boolean) {
     val stats = history.stats
     val colors = MiuixFootprintColors()
-    var selectedYear by rememberSaveable(user) { mutableStateOf(stats.today.year) }
+    var selectedYear by rememberSaveable(source) { mutableStateOf(stats.today.year) }
     val year = selectedYear.takeIf { it in stats.years } ?: stats.today.year
-    var selectedDay by rememberSaveable(user, year) { mutableStateOf<Long?>(null) }
+    var selectedDay by rememberSaveable(source, year) { mutableStateOf<Long?>(null) }
     val selectedDate = selectedDay?.let(LocalDate::ofEpochDay)?.takeIf { it.year == year && it <= stats.today }
     val axisStyle = MiuixTheme.textStyles.footnote1.copy(color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     MiuixFootprintCard {
@@ -241,7 +255,10 @@ private fun MiuixHeatmap(history: StoredFootprint, user: String?) {
             }
         }
         HorizontalDivider(thickness = 0.5.dp)
-        Text(stringResource(R.string.footprint_synced_at, footprintDateTime(history.syncedAt, stats.calendar.zone)),
+        Text(stringResource(
+            if (local) R.string.local_listening_last_recorded else R.string.footprint_synced_at,
+            footprintDateTime(history.syncedAt, stats.calendar.zone),
+        ),
             style = axisStyle)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.footprint_heatmap_less), style = axisStyle)

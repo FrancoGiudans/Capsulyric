@@ -183,6 +183,7 @@ fun ParserRuleEditorScreen(
                     receiveLyriconRomanization = next.receiveLyriconRomanization,
                     useLastFmScrobble = next.useLastFmScrobble,
                     useListenBrainzScrobble = next.useListenBrainzScrobble,
+                    useLocalListening = next.useLocalListening,
                 )
             }
         }
@@ -306,24 +307,33 @@ fun ParserRuleEditorScreen(
                     onShowOnlineSuggestion = { showOnlineSuggestionDialog = true }
                 )
             }
-            if (!isTemplate) {
-                Spacer(modifier = Modifier.height(16.dp))
-                SettingsSectionHeader(stringResource(R.string.parser_lastfm_header))
-                SourceCard {
-                    SwitchRow(
-                        title = stringResource(R.string.parser_lastfm_scrobble),
-                        subtitle = stringResource(R.string.parser_lastfm_scrobble_desc),
-                        checked = state.useLastFmScrobble,
-                        onCheckedChange = { updateSourceState(state.copy(useLastFmScrobble = it)) }
-                    )
-                    SwitchRow(
-                        title = stringResource(R.string.parser_listenbrainz_scrobble),
-                        subtitle = stringResource(R.string.parser_lastfm_scrobble_desc),
-                        checked = state.useListenBrainzScrobble,
-                        onCheckedChange = { updateSourceState(state.copy(useListenBrainzScrobble = it)) }
-                    )
+            Spacer(modifier = Modifier.height(16.dp))
+            SettingsSectionHeader(stringResource(R.string.parser_lastfm_header))
+            SourceCard {
+                SwitchRow(
+                    title = stringResource(R.string.local_listening_player),
+                    subtitle = stringResource(
+                        if (isTemplate) R.string.local_listening_player_template else R.string.local_listening_player_description
+                    ),
+                    checked = state.useLocalListening,
+                    onCheckedChange = { updateSourceState(state.copy(useLocalListening = it)) }
+                )
+                if (!isTemplate) {
+                        SwitchRow(
+                            title = stringResource(R.string.parser_lastfm_scrobble),
+                            subtitle = stringResource(R.string.parser_lastfm_scrobble_desc),
+                            checked = state.useLastFmScrobble,
+                            onCheckedChange = { updateSourceState(state.copy(useLastFmScrobble = it)) }
+                        )
+                        SwitchRow(
+                            title = stringResource(R.string.parser_listenbrainz_scrobble),
+                            subtitle = stringResource(R.string.parser_lastfm_scrobble_desc),
+                            checked = state.useListenBrainzScrobble,
+                            onCheckedChange = { updateSourceState(state.copy(useListenBrainzScrobble = it)) }
+                        )
                 }
             }
+
             Spacer(modifier = Modifier.height(16.dp))
             Button(
                 onClick = {

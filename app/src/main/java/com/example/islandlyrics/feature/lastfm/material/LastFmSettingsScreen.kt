@@ -125,6 +125,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.example.islandlyrics.R
+import com.example.islandlyrics.feature.lastfm.LOCAL_LISTENING_SEARCH_TARGET
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryRow
 import com.example.islandlyrics.feature.lastfm.ListeningSyncCover
@@ -134,6 +135,7 @@ import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.ListeningSyncTab
 import com.example.islandlyrics.feature.lastfm.compactLabel
 import com.example.islandlyrics.feature.lastfm.currentTrack
+import com.example.islandlyrics.feature.lastfm.historyRow
 import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningChartRangeOptions
 import com.example.islandlyrics.feature.lastfm.listeningCount
@@ -154,6 +156,7 @@ import com.example.islandlyrics.integration.scrobble.ListeningSnapshot
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
+import com.example.islandlyrics.ui.material.search.materialSettingHighlight
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
@@ -165,12 +168,13 @@ import kotlinx.coroutines.launch
 fun LastFmSettingsScreen(
     onBack: () -> Unit,
     showBackButton: Boolean = true,
+    targetItemKey: String? = null,
 ) {
-    val sync = rememberListeningSyncSettingsState()
+    val sync = rememberListeningSyncSettingsState(targetItemKey)
     val history by sync.dashboard.collectAsState()
-    val dashboard = history.takeIf { it.account == sync.listenBrainzAccount } ?: ListeningDashboard()
+    val dashboard = sync.dashboardFor(history)
     val footprintState by sync.footprint.collectAsState()
-    val footprint = footprintState.takeIf { it.account == sync.listenBrainzAccount } ?: ListeningFootprint()
+    val footprint = sync.footprintFor(footprintState)
     val now = rememberListeningClock()
 
     MaterialBlurScaffold(
@@ -211,7 +215,7 @@ fun LastFmSettingsScreen(
             val page = pages?.loadedPage(sync.historyPage) ?: 1
             val expandedGroups = sync.expandedGroups
             val rows = remember(pages, page, expandedGroups) { pages?.rows(page, expandedGroups).orEmpty() }
-            val listState = key(sync.platform, sync.visibleTab, sync.userName) {
+            val listState = key(sync.platform, sync.visibleTab, sync.historyScope) {
                 rememberListeningHistoryListState(page, pages != null, notice != null)
             }
             LazyColumn(
@@ -222,7 +226,10 @@ fun LastFmSettingsScreen(
                     extraTop = 12.dp, extraStart = inset + 16.dp, extraEnd = inset + 16.dp, extraBottom = 24.dp,
                 ),
             ) {
-                item { MaterialAccountCard(sync, dashboard, footprint) }
+                item {
+                    MaterialAccountCard(sync, dashboard, footprint,
+                        Modifier.materialSettingHighlight(targetItemKey, LOCAL_LISTENING_SEARCH_TARGET))
+                }
                 if (sync.hasTabs) item {
                     MaterialSegments(
                         labels = sync.tabs.map { stringResource(it.label) },
@@ -239,30 +246,35 @@ fun LastFmSettingsScreen(
                     item { MaterialLastFmInfo(sync) }
                 } else if (pages != null) {
                     item { MaterialHistoryHeader(sync, dashboard, now) }
-                    dashboard.issue?.let { issue -> item {
+                    dashboard.issue?.takeUnless { sync.isDevice }?.let { issue -> item {
                         MaterialMessage(stringResource(issue.label), Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
                     } }
                     val snapshot = dashboard.snapshot
                     val current = if (page == 1) dashboard.currentTrack(now, sync.historyOffline) else null
                     val totals = snapshot.allTimeSongCounts()
+                    val pending = sync.pendingUploadsFor(page, rows)
                     if (current != null) item {
                         MaterialTrackRow(sync, current, null, now, dashboard.songCount(current, totals, playingNow = true),
-                            divider = rows.isNotEmpty())
+                            divider = pending.isNotEmpty() || rows.isNotEmpty())
+                    }
+                    itemsIndexed(pending, key = { _, entry -> "pending:${entry.id}" }) { index, entry ->
+                        MaterialTrackRow(sync, entry.track, entry.historyRow(), now, null,
+                            divider = index < pending.lastIndex || rows.isNotEmpty(), pendingLabel = entry.phase.label)
                     }
                     itemsIndexed(rows, key = { _, row -> row.record.key.toString() }) { index, row ->
                         MaterialTrackRow(sync, row.record.track, row, now, dashboard.songCount(row.record.track, totals),
                             divider = index < rows.lastIndex)
                     }
-                    if (rows.isEmpty() && current == null && !dashboard.refreshing) item {
-                        MaterialMessage(stringResource(if (snapshot.recent == null) {
+                    if (rows.isEmpty() && pending.isEmpty() && current == null && !dashboard.refreshing) item {
+                        MaterialMessage(stringResource(if (sync.isDevice) sync.deviceEmptyLabel else if (snapshot.recent == null) {
                             R.string.listening_sync_no_cache
                         } else R.string.listening_sync_no_recent), Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
                     }
                     item { MaterialHistoryPager(sync, dashboard, pages, page) }
                 } else if (sync.hasTabs && sync.visibleTab == ListeningSyncTab.CHARTS) {
                     val chart = dashboard.snapshot.chart(sync.selectedChart)
-                    item { MaterialChartHeader(sync, chart?.updatedAt, now) }
-                    dashboard.issue?.let { issue -> item { MaterialMessage(stringResource(issue.label)) } }
+                    item { MaterialChartHeader(sync, chart?.updatedAt?.takeUnless { sync.isDevice }, now) }
+                    dashboard.issue?.takeUnless { sync.isDevice }?.let { issue -> item { MaterialMessage(stringResource(issue.label)) } }
                     val ranks = chart?.value.orEmpty().take(sync.chartLimit)
                     val max = ranks.maxOfOrNull(ListeningRank::count) ?: 1L
                     items(ranks.size) { index ->
@@ -271,13 +283,15 @@ fun LastFmSettingsScreen(
                             divider = index < ranks.lastIndex)
                     }
                     if (ranks.isEmpty() && !dashboard.refreshing && dashboard.issue == null) item {
-                        MaterialMessage(stringResource(if (chart == null) R.string.listening_sync_no_cache
+                        MaterialMessage(stringResource(if (sync.isDevice && dashboard.localRevision != null && !sync.hasDeviceHistory) sync.deviceEmptyLabel
+                            else if (chart == null) R.string.listening_sync_no_cache
                             else R.string.listening_sync_no_chart))
                     }
                 }
             }
         }
-        MaterialAccountOverlay(sync, dashboard, footprint)
+        if (sync.isDevice) MaterialLocalListeningDialogs(sync)
+        else MaterialAccountOverlay(sync, dashboard, footprint)
     }
 }
 
@@ -286,7 +300,7 @@ private fun MaterialPlatformMenu(sync: ListeningSyncSettingsState) {
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.padding(end = 4.dp)) {
         TextButton(onClick = { expanded = true }, enabled = !sync.initializing) {
-            Text(stringResource(sync.platform.label), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(stringResource(sync.platform.toolbarLabel), style = MaterialTheme.typography.labelMedium, maxLines = 1)
             Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
         MaterialBlurDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -349,6 +363,7 @@ private fun MaterialAccountCard(
     sync: ListeningSyncSettingsState,
     dashboard: ListeningDashboard,
     footprint: ListeningFootprint,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val status = stringResource(sync.accountStatus())
@@ -361,6 +376,7 @@ private fun MaterialAccountCard(
         sync.visibleTab == ListeningSyncTab.OVERVIEW && footprint.regions[sync.footprintRange]?.loading == true
     ListeningCard {
         ListItem(
+            modifier = modifier,
             headlineContent = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(sync.userName ?: stringResource(sync.platform.label), Modifier.weight(1f, fill = false),
@@ -370,6 +386,7 @@ private fun MaterialAccountCard(
             },
             supportingContent = {
                 Text(when {
+                    sync.isDevice -> sync.deviceHint?.let { stringResource(it) } ?: status
                     sync.connected -> stringResource(R.string.listening_sync_account_subtitle,
                         stringResource(sync.platform.label), status)
                     sync.initializing || sync.hasCredentials -> status
@@ -378,7 +395,7 @@ private fun MaterialAccountCard(
             },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (sync.hasTabs) IconButton(
+                    if (sync.canRefresh) IconButton(
                         onClick = sync::refreshHistory,
                         enabled = !sync.historyOffline && !refreshing && !dashboard.older.loading &&
                             !sync.loadingHistoryPage && !sync.cleaningHistory,
@@ -386,16 +403,16 @@ private fun MaterialAccountCard(
                         if (refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         else Icon(Icons.Default.Refresh, stringResource(R.string.listening_sync_refresh))
                     }
-                    if (!sync.connected) FilledTonalButton(onClick = sync::login,
+                    if (sync.platform.requiresAccount && !sync.connected) FilledTonalButton(onClick = sync::login,
                         enabled = !sync.initializing && !sync.busy, contentPadding = PaddingValues(horizontal = 10.dp)) {
                         Text(stringResource(R.string.listening_sync_login))
                     }
                     IconButton(onClick = sync::openSettings, enabled = !sync.initializing) {
-                        Icon(Icons.Default.Settings, stringResource(R.string.listening_sync_settings_title))
+                        Icon(Icons.Default.Settings, stringResource(sync.settingsLabel))
                     }
                 }
             },
-            colors = listeningRowColors(),
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
     }
 }
@@ -425,7 +442,7 @@ private fun MaterialHistoryHeader(sync: ListeningSyncSettingsState, dashboard: L
                 else R.string.listening_sync_collapse), style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            dashboard.snapshot.recent?.let {
+            dashboard.snapshot.recent?.takeUnless { sync.isDevice }?.let {
                 Text(stringResource(R.string.listening_sync_updated, relativeListeningTime(now, it.updatedAt)),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -552,7 +569,9 @@ private fun MaterialTrackRow(
     now: Long,
     count: Long?,
     divider: Boolean,
+    pendingLabel: Int? = null,
 ) {
+    val badge = pendingLabel ?: R.string.listening_sync_playing_now.takeIf { row == null }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         ListItem(
             headlineContent = {
@@ -574,25 +593,34 @@ private fun MaterialTrackRow(
                 val artist = track.artist.ifBlank { stringResource(R.string.media_control_unknown_artist) }
                 val subtitle = if (count != null) stringResource(R.string.listening_sync_artist_count, artist,
                     listeningCount(count)) else artist
-                Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column {
+                    Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if ((sync.isDevice || pendingLabel != null) && row != null) Text(relativeListeningTime(now, row.record.listenedAt),
+                        style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             },
             leadingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (row?.child == true) VerticalDivider(Modifier.height(30.dp).padding(end = 10.dp), thickness = 0.5.dp)
-                    ListeningSyncCover(track, !sync.historyOffline && !sync.cleaningHistory,
-                        Modifier.size(if (row?.child == true) 34.dp else 44.dp).clip(MaterialTheme.shapes.small)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                    ListeningSyncCover(
+                        track = track,
+                        allowNetwork = sync.coverNetworkAllowed,
+                        playingNow = row == null,
+                        modifier = Modifier.size(if (row?.child == true) 34.dp else 44.dp).clip(MaterialTheme.shapes.small)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    ) {
                         Icon(Icons.Default.MusicNote, contentDescription = null, Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             },
             trailingContent = {
-                if (row == null) Badge(
+                if (badge != null) Badge(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) { Text(stringResource(R.string.listening_sync_playing_now)) }
-                else Text(relativeListeningTime(now, row.record.listenedAt),
+                ) { Text(stringResource(badge), maxLines = 1) }
+                else if (row != null && sync.canDeleteRecord) MaterialLocalRecordMenu { sync.requestLocalDelete(row.record) }
+                else if (row != null && !sync.isDevice) Text(relativeListeningTime(now, row.record.listenedAt),
                     style = MaterialTheme.typography.labelSmall, maxLines = 1)
             },
             colors = listeningRowColors(),

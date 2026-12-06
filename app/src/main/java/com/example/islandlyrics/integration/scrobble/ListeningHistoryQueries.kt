@@ -11,6 +11,15 @@ import org.json.JSONArray
 internal const val LOCAL_HISTORY_PAGE_SIZE = 20
 internal const val LOCAL_HISTORY_GROUP_BATCH = 20
 
+internal data class LocalListeningEvent(
+    val at: Long,
+    val event: ByteArray,
+    val track: ListeningTrack,
+    val playerPackage: String?,
+    val durationMs: Long?,
+    val listenedMs: Long?,
+)
+
 internal data class LocalHistoryRequest(
     val page: Int = 1,
     val collapse: Boolean = true,
@@ -40,7 +49,7 @@ internal fun SQLiteDatabase.listeningLocalTotals(calendar: FootprintCalendar): L
 
 internal fun SQLiteDatabase.listeningTotalCount(): Long = historyCount("1")
 
-internal fun SQLiteDatabase.createListeningHistory() {
+internal fun SQLiteDatabase.createListeningHistory(version: Int = HISTORY_VERSION) {
     execSQL("""CREATE TABLE IF NOT EXISTS history_credits (
         id INTEGER PRIMARY KEY, signature BLOB NOT NULL UNIQUE, label TEXT NOT NULL
     )""")
@@ -59,14 +68,30 @@ internal fun SQLiteDatabase.createListeningHistory() {
         id INTEGER PRIMARY KEY, signature BLOB NOT NULL UNIQUE, song_key BLOB NOT NULL, text_key BLOB NOT NULL,
         title TEXT NOT NULL, credit INTEGER NOT NULL, release INTEGER, mbid TEXT
     )""")
+    val localColumns = if (version >= 3) "player_package TEXT, duration_ms INTEGER, listened_ms INTEGER," else ""
     execSQL("""CREATE TABLE IF NOT EXISTS history_plays (
         at INTEGER NOT NULL, event BLOB NOT NULL, track INTEGER NOT NULL, run_size INTEGER,
+        $localColumns
         PRIMARY KEY (at, event)
     ) WITHOUT ROWID""")
     execSQL("CREATE INDEX IF NOT EXISTS history_play_track ON history_plays(track, at)")
     execSQL("CREATE INDEX IF NOT EXISTS history_run_head ON history_plays(at, event) WHERE run_size IS NOT NULL")
     execSQL("CREATE INDEX IF NOT EXISTS history_song ON history_tracks(song_key)")
     execSQL("CREATE INDEX IF NOT EXISTS history_track_text ON history_tracks(text_key)")
+    if (version >= 3) createHistoryReferenceIndexes()
+}
+
+internal fun SQLiteDatabase.migrateListeningHistoryV2() {
+    execSQL("ALTER TABLE history_plays ADD COLUMN player_package TEXT")
+    execSQL("ALTER TABLE history_plays ADD COLUMN duration_ms INTEGER")
+    execSQL("ALTER TABLE history_plays ADD COLUMN listened_ms INTEGER")
+    createHistoryReferenceIndexes()
+}
+
+private fun SQLiteDatabase.createHistoryReferenceIndexes() {
+    execSQL("CREATE INDEX IF NOT EXISTS history_track_credit ON history_tracks(credit)")
+    execSQL("CREATE INDEX IF NOT EXISTS history_track_release ON history_tracks(release)")
+    execSQL("CREATE INDEX IF NOT EXISTS history_artist_credit ON history_credit_artists(artist)")
 }
 
 internal fun SQLiteDatabase.replaceListeningHistory(
@@ -81,13 +106,9 @@ internal fun SQLiteDatabase.replaceListeningHistory(
         }
         ""
     } else {
-        // Include both neighboring runs, since the new records can split or merge them.
-        val newer = playPosition("at > $through", ascending = true)?.let(::runHead)
-        val older = playPosition("at < $from", ascending = false)?.let(::runHead)
-        val lower = older?.let { playPosition("(at, event) < ${it.sql}", false, heads = true) }
+        val affected = historyRunBounds(from, through)
         delete("history_plays", "at BETWEEN ? AND ?", arrayOf(from.toString(), through.toString()))
-        listOfNotNull(newer?.let { "(p.at, p.event) <= ${it.sql}" }, lower?.let { "(p.at, p.event) > ${it.sql}" })
-            .joinToString(" AND ")
+        affected
     }
     HistoryWriter(this).use { writer ->
         read { listen ->
@@ -96,6 +117,97 @@ internal fun SQLiteDatabase.replaceListeningHistory(
         }
     }
     rebuildRuns(bounds, checkActive)
+}
+
+internal fun SQLiteDatabase.appendLocalListen(event: LocalListeningEvent): Boolean {
+    val bounds = historyRunBounds(event.at, event.at)
+    val inserted = HistoryWriter(this).use { it.add(event) }
+    if (inserted) rebuildRuns(bounds) {}
+    return inserted
+}
+
+internal fun SQLiteDatabase.appendConfirmedListen(listen: FootprintListen): Boolean {
+    val bounds = historyRunBounds(listen.at, listen.at)
+    val inserted = HistoryWriter(this).use { it.add(listen) }
+    if (inserted) rebuildRuns(bounds) {}
+    return inserted
+}
+
+internal fun SQLiteDatabase.mergeLocalListens(source: SQLiteDatabase, checkActive: () -> Unit): Long {
+    var first = Long.MAX_VALUE
+    var last = Long.MIN_VALUE
+    var inserted = 0L
+    HistoryWriter(this).use { writer ->
+        source.visitLocalListens { event ->
+            checkActive()
+            if (writer.add(event)) {
+                first = minOf(first, event.at)
+                last = maxOf(last, event.at)
+                inserted++
+            }
+        }
+    }
+    if (inserted > 0) rebuildRuns(historyRunBounds(first, last), checkActive)
+    return inserted
+}
+
+internal fun SQLiteDatabase.rebuildLocalRuns(checkActive: () -> Unit) = rebuildRuns("", checkActive)
+
+internal fun SQLiteDatabase.deleteLocalListen(at: Long, event: String): Boolean {
+    require(event.length == 32 && event.all { it in '0'..'9' || it in 'A'..'F' })
+    val position = PlayPosition(at, event)
+    val track = rawQuery("SELECT track FROM history_plays WHERE (at, event) = ${position.sql}", null)
+        .use { if (it.moveToFirst()) it.getLong(0) else return false }
+    val bounds = historyRunBounds(at, at)
+    execSQL("DELETE FROM history_plays WHERE (at, event) = ${position.sql}")
+    pruneLocalTrack(track)
+    rebuildRuns(bounds) {}
+    return true
+}
+
+private fun SQLiteDatabase.pruneLocalTrack(track: Long) {
+    val used = compileStatement("SELECT EXISTS(SELECT 1 FROM history_plays WHERE track = ?)")
+        .use { it.bindLong(1, track); it.simpleQueryForLong() } != 0L
+    if (used) return
+    val (credit, release) = rawQuery("SELECT credit, release FROM history_tracks WHERE id = ?", arrayOf(track.toString()))
+        .use { check(it.moveToFirst()); it.getLong(0) to it.takeUnless { row -> row.isNull(1) }?.getLong(1) }
+    execSQL("DELETE FROM history_tracks WHERE id = ?", arrayOf(track))
+    if (release != null) {
+        execSQL("""DELETE FROM history_releases WHERE id = ?
+            AND NOT EXISTS (SELECT 1 FROM history_tracks WHERE release = history_releases.id)""", arrayOf(release))
+    }
+    val removedCredit = compileStatement("""DELETE FROM history_credits WHERE id = ?
+        AND NOT EXISTS (SELECT 1 FROM history_tracks WHERE credit = history_credits.id)""").use {
+        it.bindLong(1, credit)
+        it.executeUpdateDelete() > 0
+    }
+    if (removedCredit) {
+        execSQL("""DELETE FROM history_artists WHERE id IN (SELECT artist FROM history_credit_artists WHERE credit = ?)
+            AND NOT EXISTS (SELECT 1 FROM history_credit_artists WHERE artist = history_artists.id AND credit <> ?)""",
+            arrayOf(credit, credit))
+        execSQL("DELETE FROM history_credit_artists WHERE credit = ?", arrayOf(credit))
+    }
+}
+
+private fun SQLiteDatabase.historyRunBounds(from: Long, through: Long): String {
+    // Include both neighboring runs because a mutation can split or join them.
+    val newer = playPosition("at > $through", ascending = true)?.let(::runHead)
+    val older = playPosition("at < $from", ascending = false)?.let(::runHead)
+    val lower = older?.let { playPosition("(at, event) < ${it.sql}", false, heads = true) }
+    return listOfNotNull(newer?.let { "(p.at, p.event) <= ${it.sql}" }, lower?.let { "(p.at, p.event) > ${it.sql}" })
+        .joinToString(" AND ")
+}
+
+private fun SQLiteDatabase.visitLocalListens(consume: (LocalListeningEvent) -> Unit) {
+    rawQuery("""SELECT p.at, p.event, t.title, c.label, r.title, p.player_package, p.duration_ms, p.listened_ms
+        FROM history_plays p JOIN history_tracks t ON t.id = p.track JOIN history_credits c ON c.id = t.credit
+        LEFT JOIN history_releases r ON r.id = t.release ORDER BY p.at, p.event""", null).use { rows ->
+        while (rows.moveToNext()) {
+            consume(LocalListeningEvent(rows.getLong(0), rows.getBlob(1),
+                ListeningTrack(rows.getString(2), rows.getString(3), rows.getString(4)), rows.getString(5),
+                rows.takeUnless { it.isNull(6) }?.getLong(6), rows.takeUnless { it.isNull(7) }?.getLong(7)))
+        }
+    }
 }
 
 private data class PlayPosition(val at: Long, val event: String) {
@@ -151,7 +263,9 @@ private fun SQLiteDatabase.rebuildRuns(bounds: String, checkActive: () -> Unit) 
 private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
     private val statements = mutableListOf<SQLiteStatement>()
     private fun statement(sql: String) = db.compileStatement(sql).also(statements::add)
-    private val play = statement("INSERT OR IGNORE INTO history_plays(at, event, track) VALUES (?, ?, ?)")
+    private val play = statement("""INSERT OR IGNORE INTO history_plays
+        (at, event, track, player_package, duration_ms, listened_ms) VALUES (?, ?, ?, ?, ?, ?)""")
+    private val playExists = statement("SELECT EXISTS(SELECT 1 FROM history_plays WHERE at = ? AND event = ?)")
     private val track = statement("""INSERT OR IGNORE INTO history_tracks
         (signature, song_key, text_key, title, credit, release, mbid) VALUES (?, ?, ?, ?, ?, ?, ?)""")
     private val release = statement("""INSERT OR IGNORE INTO history_releases
@@ -166,13 +280,32 @@ private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
     private val tracks = LruCache<ListeningTrack, Long>(1024)
     private val digest = MessageDigest.getInstance("SHA-256")
 
-    fun add(listen: FootprintListen) {
-        val metadata = listen.track ?: EMPTY_TRACK
+    fun add(listen: FootprintListen): Boolean =
+        add(listen.at, hash(listen.recordingKey).copyOf(16), listen.track ?: EMPTY_TRACK)
+
+    fun add(event: LocalListeningEvent): Boolean {
+        playExists.bindLong(1, event.at)
+        playExists.bindBlob(2, event.event)
+        if (playExists.simpleQueryForLong() != 0L) return false
+        return add(event.at, event.event, event.track, event.playerPackage, event.durationMs, event.listenedMs)
+    }
+
+    private fun add(
+        at: Long,
+        event: ByteArray,
+        metadata: ListeningTrack,
+        playerPackage: String? = null,
+        durationMs: Long? = null,
+        listenedMs: Long? = null,
+    ): Boolean {
         val id = tracks.get(metadata) ?: saveTrack(metadata).also { tracks.put(metadata, it) }
-        play.bindLong(1, listen.at)
-        play.bindBlob(2, hash(listen.recordingKey).copyOf(16))
+        play.bindLong(1, at)
+        play.bindBlob(2, event)
         play.bindLong(3, id)
-        play.executeInsert()
+        play.bindText(4, playerPackage)
+        if (durationMs == null) play.bindNull(5) else play.bindLong(5, durationMs)
+        if (listenedMs == null) play.bindNull(6) else play.bindLong(6, listenedMs)
+        return play.executeUpdateDelete() != 0
     }
 
     private fun saveTrack(value: ListeningTrack): Long {

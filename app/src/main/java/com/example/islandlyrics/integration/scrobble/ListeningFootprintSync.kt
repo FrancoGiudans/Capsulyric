@@ -44,6 +44,7 @@ internal data class ListeningFootprint(
     val failure: FootprintFailure? = null,
     val regions: Map<FootprintRange, FootprintRegionState> = emptyMap(),
     val needsHistoryConfirmation: Boolean = false,
+    val historyScope: ListeningHistoryScope? = account?.userName?.let { ListeningHistoryScope.ListenBrainz(it) },
 ) {
     val hasCache get() = history != null || pending != null || phase != null || regions.values.any { it.cache != null }
 }
@@ -52,6 +53,8 @@ internal fun footprintCalendar(now: Long = epochNow()): FootprintCalendar {
     val zone = ZoneId.systemDefault()
     return FootprintCalendar(Instant.ofEpochSecond(now).atZone(zone).toLocalDate(), zone)
 }
+
+internal enum class ConfirmedListenWrite { RETRY, HISTORY, RECENT }
 
 internal class ListeningFootprintSync(
     private val store: ListeningFootprintStore,
@@ -81,6 +84,16 @@ internal class ListeningFootprintSync(
     suspend fun <T> readLocal(account: ListenBrainzSecureStore.Account, read: SQLiteDatabase.(Long) -> T): T? =
         lock.withLock {
             if (!isCurrent(account)) null else store.readLocal(requireNotNull(account.userName), read)
+        }
+
+    suspend fun mergeConfirmed(account: ListenBrainzSecureStore.Account, listen: FootprintListen): ConfirmedListenWrite =
+        lock.withLock {
+            if (!isCurrent(account) || historyJob?.isActive == true) return@withLock ConfirmedListenWrite.RETRY
+            if (accounts.historyConsent(account) != ListeningHistoryConsent.ALLOWED) return@withLock ConfirmedListenWrite.RECENT
+            val history = store.appendConfirmed(requireNotNull(account.userName), listen, footprintCalendar())
+                ?: return@withLock ConfirmedListenWrite.RECENT
+            mutableState.value = stateFor(account).copy(history = history)
+            ConfirmedListenWrite.HISTORY
         }
 
     suspend fun load(

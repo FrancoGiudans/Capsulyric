@@ -26,6 +26,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.example.islandlyrics.rules.ParserRuleHelper
 import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Defines all backup-able data categories with their key patterns.
@@ -47,11 +48,22 @@ object BackupCategories {
         val id: String,
         val keyPatterns: List<String>,
         /** Optional display label override for dynamic sub-groups (e.g. parser rules per-app). */
-        val labelOverride: String? = null
+        val labelOverride: String? = null,
+        val itemCount: Long? = null,
+        val requiresUpgrade: Boolean = false,
     )
 
     /** All keys excluded from backup/restore (applied after category matching). */
-    val EXCLUDED_KEYS = setOf("is_setup_complete")
+    val EXCLUDED_KEYS = setOf("is_setup_complete", AppPreferences.Keys.LOCAL_LISTENING_ENABLED)
+
+    internal const val LISTENING_CATEGORY_ID = "local_listening"
+    internal const val LISTENING_HISTORY_LEAF_ID = "local_listening_history"
+    internal const val LISTENING_COVERS_LEAF_ID = "local_listening_covers"
+    internal val LISTENING_LEAVES = setOf(LISTENING_HISTORY_LEAF_ID, LISTENING_COVERS_LEAF_ID)
+    internal val LOCAL_LISTENING = Category(LISTENING_CATEGORY_ID, emptyList(), listOf(
+        SubGroup(LISTENING_HISTORY_LEAF_ID, emptyList()),
+        SubGroup(LISTENING_COVERS_LEAF_ID, emptyList()),
+    ))
 
     internal const val FLOATING_LYRICS_LEAF_ID = "notif_floating"
     internal const val LAB_LEAF_ID = "advanced_lab"
@@ -528,6 +540,7 @@ object BackupCategories {
                 if (pkg.isEmpty() || pkg in keepExistingPkgs) continue
                 val idx = byPkg[pkg]
                 if (idx != null) {
+                    preserveLocalListeningPermission(obj, existing.getJSONObject(idx))
                     existing.put(idx, obj)
                 } else {
                     byPkg[pkg] = existing.length()
@@ -540,4 +553,11 @@ object BackupCategories {
             android.util.Log.e("BackupCategories", "Failed to merge parser rules", e)
         }
     }
+}
+
+internal fun preserveLocalListeningPermission(incoming: JSONObject, previous: JSONObject?) {
+    if (incoming.opt("useLocalListening") is Boolean) return
+    incoming.remove("useLocalListening")
+    val previousPermission = previous?.opt("useLocalListening") as? Boolean
+    if (previousPermission != null) incoming.put("useLocalListening", previousPermission)
 }

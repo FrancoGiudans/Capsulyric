@@ -60,7 +60,8 @@ data class ParserRule(
     val receiveLyriconRomanization: Boolean = false,
     val useLocalLyrics: Boolean = false,        // Whether to search local .lrc files first
     val useLastFmScrobble: Boolean = false,     // Whether to scrobble this app to Last.fm
-    val useListenBrainzScrobble: Boolean = false
+    val useListenBrainzScrobble: Boolean = false,
+    val useLocalListening: Boolean = false,
 ) : Comparable<ParserRule> {
     override fun compareTo(other: ParserRule): Int {
         return packageName.compareTo(other.packageName)

@@ -1,5 +1,6 @@
 package com.example.islandlyrics.integration.listenbrainz
 
+import android.net.Network
 import android.os.SystemClock
 import com.example.islandlyrics.BuildConfig
 import com.example.islandlyrics.integration.scrobble.FOOTPRINT_PAGE_LIMIT
@@ -36,6 +37,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -60,12 +62,19 @@ internal class ListenBrainzApiClient(
         }
     }
 
-    suspend fun listens(token: String, user: String, before: Long, count: Int): Result<ListeningPage> {
+    suspend fun listens(
+        token: String,
+        user: String,
+        before: Long,
+        count: Int,
+        canSend: () -> Boolean = { true },
+    ): Result<ListeningPage> {
         val url = userEndpoint(user, "listens")
             .addQueryParameter("max_ts", before.toString())
             .addQueryParameter("count", count.toString()).build()
-        return request(token, url).mapCatching { response ->
+        return request(token, url, canSend = canSend).mapCatching { response ->
             val rows = requireNotNull(response).getJSONObject("payload").listenRows()
+            require(rows.length() <= count)
             var newest: Long? = null
             var oldest: Long? = null
             val records = buildList {
@@ -76,7 +85,7 @@ internal class ListenBrainzApiClient(
                     if (newest == null) newest = timestamp
                     oldest = timestamp
                     val track = row.readTrack() ?: continue
-                    add(ListeningRecord(track, timestamp, row.optionalString("recording_msid")))
+                    add(ListeningRecord(track, timestamp, row.recordingMsid()))
                 }
             }
             ListeningPage(records, rows.length(), newest, oldest)
@@ -339,6 +348,14 @@ internal class ListenBrainzApiClient(
         private val requestLock = Mutex()
         private var nextRequestAt = 0L
         private var rateLimitUntil = 0L
+
+        fun onNetwork(network: Network, networkAllowed: () -> Boolean): ListenBrainzApiClient {
+            val client = sharedClient.newBuilder().socketFactory(network.socketFactory)
+                .dns { network.getAllByName(it).toList() }
+                .connectionPool(ConnectionPool())
+                .build()
+            return ListenBrainzApiClient(client, networkAllowed)
+        }
     }
 }
 
@@ -366,18 +383,21 @@ private fun JSONObject.toListenBrainzExport() = ListenBrainzExport(
 
 internal fun JSONObject.toFootprintListen(): FootprintListen {
     val at = getLong("listened_at").also { require(it >= 0) }
-    val track = optJSONObject("track_metadata")
-    val msid = optionalString("recording_msid")
-        ?: track?.optJSONObject("additional_info")?.optionalString("recording_msid")
-    if (msid != null) return FootprintListen(at, "msid:" + msid.lowercase(Locale.ROOT), readTrack())
-
-    val metadata = requireNotNull(track)
-    val title = requireNotNull(metadata.optionalString("track_name"))
-    val artist = requireNotNull(metadata.optionalString("artist_name"))
-    val release = metadata.optionalString("release_name").orEmpty()
-    val key = listOf(artist, title, release).joinToString("\u0000") { it.trim().lowercase(Locale.ROOT) }
-    return FootprintListen(at, "track:$key", readTrack())
+    val msid = recordingMsid()
+    val track = readTrack()
+    if (track != null) return ListeningRecord(track, at, msid).toFootprintListen()
+    return FootprintListen(at, "msid:" + requireNotNull(msid).lowercase(Locale.ROOT))
 }
+
+internal fun ListeningRecord.toFootprintListen(): FootprintListen {
+    val key = recordingMsid?.let { "msid:" + it.lowercase(Locale.ROOT) }
+        ?: "track:" + listOf(track.artist, track.title, track.album.orEmpty())
+            .joinToString("\u0000") { it.trim().lowercase(Locale.ROOT) }
+    return FootprintListen(listenedAt, key, track)
+}
+
+private fun JSONObject.recordingMsid(): String? = optionalString("recording_msid")
+    ?: optJSONObject("track_metadata")?.optJSONObject("additional_info")?.optionalString("recording_msid")
 
 private fun JSONObject.optionalString(key: String): String? =
     optString(key).takeIf { !isNull(key) && it.isNotBlank() }

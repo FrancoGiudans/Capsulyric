@@ -80,6 +80,7 @@ import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.core.cache.AppImageCacheManager
+import com.example.islandlyrics.integration.scrobble.ListeningCoverStats
 import com.example.islandlyrics.lyrics.local.LocalLyricDirectoryManager
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import android.content.Intent
@@ -144,6 +145,7 @@ fun MiuixCacheManagementScreen(
     val lyricEntries by viewModel.lyricEntries.observeAsState(emptyList())
     val lyricCacheClearVersion by viewModel.lyricCacheClearVersion.observeAsState(0)
     val imageStats by viewModel.imageStats.observeAsState(AppImageCacheManager.ImageCacheStats())
+    val coverStats by viewModel.coverStats.observeAsState(ListeningCoverStats())
     val busy by viewModel.busy.observeAsState(false)
     val statusMessage by viewModel.statusMessage.observeAsState()
     val selectedIds by viewModel.selectedIds.observeAsState(emptySet())
@@ -323,6 +325,20 @@ fun MiuixCacheManagementScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(onClick = { viewModel.clearImageCache() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.cache_management_clear_image_cache))
+                        }
+                    }
+                }
+            }
+            item { SmallTitle(text = stringResource(R.string.listening_covers_title)) }
+            item {
+                Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        MiuixStatRow(stringResource(R.string.listening_covers_count), coverStats.count.toString())
+                        MiuixStatRow(stringResource(R.string.cache_management_total_size), formatBytes(coverStats.bytes))
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = viewModel::clearListeningCovers, enabled = !busy && coverStats.bytes > 0,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.listening_covers_clear))
                         }
                     }
                 }

@@ -58,6 +58,7 @@ data class ParserRuleEditorState(
     val receiveLyriconRomanization: Boolean,
     val useLastFmScrobble: Boolean,
     val useListenBrainzScrobble: Boolean = false,
+    val useLocalListening: Boolean = false,
 )
 
 fun ParserRule.toEditorState(): ParserRuleEditorState = ParserRuleEditorState(
@@ -87,6 +88,7 @@ fun ParserRule.toEditorState(): ParserRuleEditorState = ParserRuleEditorState(
     receiveLyriconRomanization = receiveLyriconRomanization,
     useLastFmScrobble = useLastFmScrobble,
     useListenBrainzScrobble = useListenBrainzScrobble,
+    useLocalListening = useLocalListening,
 )
 
 fun ParserRuleEditorState.withSourceSettingsFrom(source: ParserRuleEditorState): ParserRuleEditorState = copy(
@@ -112,6 +114,7 @@ fun ParserRuleEditorState.withSourceSettingsFrom(source: ParserRuleEditorState):
     receiveLyriconRomanization = source.receiveLyriconRomanization,
     useLastFmScrobble = source.useLastFmScrobble,
     useListenBrainzScrobble = source.useListenBrainzScrobble,
+    useLocalListening = source.useLocalListening,
 )
 
 fun ParserRuleEditorState.toRule(previousRule: ParserRule?): ParserRule = ParserRule(
@@ -140,5 +143,6 @@ fun ParserRuleEditorState.toRule(previousRule: ParserRule?): ParserRule = Parser
     receiveLyriconRomanization = receiveLyriconRomanization,
     useLastFmScrobble = useLastFmScrobble,
     useListenBrainzScrobble = useListenBrainzScrobble,
+    useLocalListening = useLocalListening,
 )
 

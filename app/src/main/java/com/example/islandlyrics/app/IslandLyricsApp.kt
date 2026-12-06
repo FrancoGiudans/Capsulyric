@@ -31,6 +31,7 @@ import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.core.platform.RomUtils
+import com.example.islandlyrics.integration.listenbrainz.ListenBrainzUploads
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
@@ -53,6 +54,7 @@ class IslandLyricsApp : Application() {
 
         // Initialise unified logger so all AppLogger calls are persisted to file
         AppLogger.getInstance().init(this)
+        ListenBrainzUploads.of(this).schedule()
         
         // Initialise repository state
         com.example.islandlyrics.lyrics.state.LyricRepository.getInstance().init(this)

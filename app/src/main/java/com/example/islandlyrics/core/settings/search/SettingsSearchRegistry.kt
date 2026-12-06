@@ -238,6 +238,18 @@ object SettingsSearchRegistry {
             action = SettingsSearchAction.Navigate(SettingsNavigationTarget.LAST_FM)
         ),
         SettingsSearchItem(
+            id = "page_local_listening",
+            titleRes = R.string.local_listening_title,
+            summaryRes = R.string.local_listening_search_summary,
+            breadcrumbResList = listOf(R.string.settings_players_services_header, R.string.listening_sync_page_title),
+            keywords = listOf("本机听歌记录", "本地听歌历史", "离线听歌记录", "本機聽歌記錄", "本機聆聽紀錄",
+                "離線收聽紀錄", "local listening history", "offline listening history", "ローカル再生履歴", "オフライン再生履歴"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.LAST_FM,
+                targetItemKey = com.example.islandlyrics.feature.lastfm.LOCAL_LISTENING_SEARCH_TARGET,
+            )
+        ),
+        SettingsSearchItem(
             id = "page_apple_music",
             titleRes = R.string.apple_music_settings_title,
             summaryRes = R.string.apple_music_settings_summary,

@@ -399,7 +399,7 @@ class ListeningSyncSnapshotStoreTest {
         val now = Instant.now().epochSecond
         val oldCheckpoint = now - 1_800
         val from = oldCheckpoint - FOOTPRINT_OVERLAP_SECONDS
-        val footprintStore = ListeningFootprintStore(context)
+        val footprintStore = ListeningFootprintStore.of(context)
         footprintStore.replace("first", null, oldCheckpoint, oldCheckpoint, footprintCalendar(now), {}) { consume ->
             consume(FootprintListen(from - 1, "older"))
         }
@@ -452,7 +452,7 @@ class ListeningSyncSnapshotStoreTest {
         credentials.saveVerified("test-token", "first", null)
         val account = requireNotNull(credentials.getAccount())
         assertTrue(credentials.setHistoryConsent(account, ListeningHistoryConsent.ALLOWED))
-        val footprintStore = ListeningFootprintStore(context)
+        val footprintStore = ListeningFootprintStore.of(context)
         val now = Instant.now().epochSecond
         footprintStore.savePending("first", FootprintExportRequest(null, null, now - 60, id = 8))
         footprintStore.savePending("second", FootprintExportRequest(null, null, now - 60, id = 9))
@@ -487,7 +487,7 @@ class ListeningSyncSnapshotStoreTest {
         val account = requireNotNull(credentials.getAccount())
         assertTrue(credentials.setHistoryConsent(account, ListeningHistoryConsent.ALLOWED))
         val now = Instant.now().epochSecond
-        val footprintStore = ListeningFootprintStore(context)
+        val footprintStore = ListeningFootprintStore.of(context)
         footprintStore.savePending("first", FootprintExportRequest(null, null, now - 60, id = 8, checkAfter = now + 60))
         val rows = listOf(JSONObject().put("listened_at", now - 60).put("recording_msid", "one"))
         val archive = historyZip("first", rows)
@@ -530,7 +530,7 @@ class ListeningSyncSnapshotStoreTest {
         credentials.saveVerified("test-token", "first", null)
         val account = requireNotNull(credentials.getAccount())
         val now = Instant.now().epochSecond
-        val footprintStore = ListeningFootprintStore(context)
+        val footprintStore = ListeningFootprintStore.of(context)
         footprintStore.replace("first", null, now, now, footprintCalendar(now), {}) { consume ->
             consume(FootprintListen(now - 100, "one"))
         }
@@ -555,7 +555,7 @@ class ListeningSyncSnapshotStoreTest {
     @Test
     fun incompleteFootprintImportRollsBackHistoryAndCheckpoint() {
         val now = Instant.now().epochSecond
-        val footprintStore = ListeningFootprintStore(context)
+        val footprintStore = ListeningFootprintStore.of(context)
         val calendar = footprintCalendar(now)
         val previous = footprintStore.replace("first", null, now - 120, now - 120, calendar, {}) { consume ->
             consume(FootprintListen(now - 200, "old"))
@@ -649,7 +649,7 @@ class ListeningSyncSnapshotStoreTest {
                 "track_metadata":{"track_name":"New listen","artist_name":"An artist"}}]}}""")
         }.build()
         val repository = ListeningSyncReadRepository(context, ListenBrainzApiClient(client) { true })
-        val footprint = ListeningFootprintStore(context)
+        val footprint = ListeningFootprintStore.of(context)
         val pending = FootprintExportRequest(null, null, now - 60, id = 7)
         footprint.savePending("first", pending)
         for (command in FootprintCommand.entries) repository.footprint.load(account, online = true, command)
@@ -728,7 +728,7 @@ class ListeningSyncSnapshotStoreTest {
         val now = Instant.now().epochSecond
         val calendar = footprintCalendar(now)
         val quiet = track.copy(title = "Quiet song")
-        val footprintStore = ListeningFootprintStore(context)
+        val footprintStore = ListeningFootprintStore.of(context)
         footprintStore.replace("first", null, now, now, calendar, {}) { consume ->
             for (index in 1..105) {
                 val popular = track.copy(title = "Popular $index", recordingMbid = "recording-$index")
@@ -766,7 +766,7 @@ class ListeningSyncSnapshotStoreTest {
     fun historyRunsRejoinAcrossAnIncrementalReplaceAndAnchorsFollowTheOldPage() {
         val calendar = FootprintCalendar(LocalDate.of(2026, 3, 9), ZoneId.of("America/New_York"))
         val now = calendar.startOfDay(calendar.today) + 120
-        val db = ListeningFootprintStore(context)
+        val db = ListeningFootprintStore.of(context)
         val other = track.copy(title = "Other")
         val date = calendar.today.minusYears(1)
         val sameDay = calendar.startOfDay(date) + 1
@@ -818,7 +818,7 @@ class ListeningSyncSnapshotStoreTest {
             artistCredits = credits)
         val variation = canonical.copy(title = "Another spelling", album = "Another edition", releaseMbid = "release-b",
             artistCredits = listOf(ListeningArtist("Artist alias", "artist-id")) + credits)
-        val storage = ListeningFootprintStore(context)
+        val storage = ListeningFootprintStore.of(context)
         storage.replace("first", null, now, now, calendar, {}) { consume ->
             consume(FootprintListen(now, "today", canonical))
             consume(FootprintListen(week, "first-day-of-week", variation))

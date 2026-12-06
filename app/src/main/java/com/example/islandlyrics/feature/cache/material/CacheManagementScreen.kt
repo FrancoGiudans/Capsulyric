@@ -104,6 +104,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.cache.AppImageCacheManager
+import com.example.islandlyrics.integration.scrobble.ListeningCoverStats
 import com.example.islandlyrics.lyrics.local.LocalLyricDirectoryManager
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.feature.cache.CacheManagementViewModel
@@ -135,6 +136,7 @@ fun CacheManagementScreen(
     val lyricEntries by viewModel.lyricEntries.observeAsState(emptyList())
     val lyricCacheClearVersion by viewModel.lyricCacheClearVersion.observeAsState(0)
     val imageStats by viewModel.imageStats.observeAsState(AppImageCacheManager.ImageCacheStats())
+    val coverStats by viewModel.coverStats.observeAsState(ListeningCoverStats())
     val busy by viewModel.busy.observeAsState(false)
     val statusMessage by viewModel.statusMessage.observeAsState()
     val selectedIds by viewModel.selectedIds.observeAsState(emptySet())
@@ -311,6 +313,18 @@ fun CacheManagementScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(stringResource(R.string.cache_management_clear_image_cache))
+                    }
+                }
+            }
+
+            item {
+                CacheSectionCard(title = stringResource(R.string.listening_covers_title)) {
+                    CacheStatRow(stringResource(R.string.listening_covers_count), coverStats.count.toString())
+                    CacheStatRow(stringResource(R.string.cache_management_total_size), formatBytes(coverStats.bytes))
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = viewModel::clearListeningCovers, enabled = !busy && coverStats.bytes > 0,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.listening_covers_clear))
                     }
                 }
             }

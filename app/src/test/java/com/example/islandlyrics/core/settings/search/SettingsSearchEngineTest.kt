@@ -47,6 +47,19 @@ class SettingsSearchEngineTest {
     }
 
     @Test
+    fun localHistorySearchTargetsTheDeviceCardInBothThemes() {
+        for (variant in SettingsUiVariant.entries) {
+            for (query in listOf("本机听歌记录", "本機聆聽紀錄", "offline listening history", "ローカル再生履歴")) {
+                val item = SettingsSearchEngine.search(stringResolver = { "" }, query = query, variant = variant)
+                    .first { it.item.id == "page_local_listening" }.item
+                val action = item.action as SettingsSearchAction.Navigate
+                assertEquals(SettingsNavigationTarget.LAST_FM, action.target)
+                assertEquals(com.example.islandlyrics.feature.lastfm.LOCAL_LISTENING_SEARCH_TARGET, action.targetItemKey)
+            }
+        }
+    }
+
+    @Test
     fun testRegistryItemIntegrity_uniqueIdsAndValidResources() {
         val allItems = SettingsSearchRegistry.getAllItems()
         assertTrue("Settings registry should not be empty", allItems.isNotEmpty())

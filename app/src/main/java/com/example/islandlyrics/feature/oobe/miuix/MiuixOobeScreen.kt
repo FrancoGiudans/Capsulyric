@@ -130,7 +130,8 @@ import com.example.islandlyrics.feature.faq.material.FormattedText
 import com.example.islandlyrics.feature.parserrule.ParserRuleActivity
 import com.example.islandlyrics.feature.settings.SettingsActivity
 import com.example.islandlyrics.feature.settings.BackupImportCoordinator
-import com.example.islandlyrics.feature.settings.ParserBackupPreviewReader
+import com.example.islandlyrics.feature.settings.listeningMessages
+import com.example.islandlyrics.feature.settings.messageRes
 import com.example.islandlyrics.feature.settings.miuix.MiuixBackupCategoryDialog
 import com.example.islandlyrics.feature.settings.miuix.MiuixBackupImportProgressDialog
 import com.example.islandlyrics.feature.settings.miuix.MiuixSensitiveBackupPasswordDialog
@@ -176,6 +177,7 @@ fun MiuixOobeScreen(
     var showRuleGuideDialog by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var pendingImportPreview by remember { mutableStateOf<PreviewResult?>(null) }
+    var listeningImportMode by remember { mutableStateOf(SettingsBackupManager.ListeningImportMode.Merge) }
     var selectedImportCategories by remember { mutableStateOf(emptySet<String>()) }
     var selectedSensitiveImportItems by remember { mutableStateOf(emptySet<String>()) }
     var showImportCategoryDialog by remember { mutableStateOf(false) }
@@ -233,6 +235,7 @@ fun MiuixOobeScreen(
                     selectedSensitiveItemIds = selectedSensitiveItemIds,
                     sensitivePassword = sensitivePassword,
                     parserImportMode = SettingsBackupManager.ParserImportMode.Initialize,
+                    listeningImportMode = listeningImportMode,
                 )
             } finally {
                 if (!preview.isZip) sensitivePassword?.fill('\u0000')
@@ -264,14 +267,20 @@ fun MiuixOobeScreen(
                         result.importedCount
                     )
                 }
-                onImportAndFinish(message)
+                val listeningMessages = result.listeningMessages(context)
+                val detail = (listOfNotNull(message.takeIf { result.importedCount > 0 ||
+                    result.sensitiveItemCount > 0 || result.lyricCacheCount > 0 || listeningMessages.isEmpty() }) +
+                    listeningMessages).joinToString("\n")
+                onImportAndFinish(detail)
             } else {
-                if (selectedSensitiveItemIds.isNotEmpty()) {
+                if (selectedSensitiveItemIds.isNotEmpty() && result.listeningErrors.isEmpty()) {
                     showSensitiveImportPasswordDialog = true
                 }
                 Toast.makeText(
                     context,
-                    if (selectedSensitiveItemIds.isNotEmpty()) {
+                    if (result.listeningErrors.isNotEmpty()) {
+                        result.listeningMessages(context).joinToString("\n")
+                    } else if (selectedSensitiveItemIds.isNotEmpty()) {
                         sensitivePasswordInvalidText
                     } else {
                         backupImportFailedText
@@ -290,11 +299,13 @@ fun MiuixOobeScreen(
         coroutineScope.launch {
             val preview = backupImportCoordinator.preview(uri)
             if (!preview.success) {
-                Toast.makeText(context, backupImportFailedText, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, preview.listeningError?.let { context.getString(it.messageRes()) }
+                    ?: backupImportFailedText, Toast.LENGTH_SHORT).show()
             } else {
                 pendingImportUri = uri
                 pendingImportPreview = preview
-                val parserJson = ParserBackupPreviewReader.read(context, uri)
+                listeningImportMode = SettingsBackupManager.ListeningImportMode.Merge
+                val parserJson = preview.parserRulesJson
                 val dynamicCategories = BackupCategories.ALL_CATEGORIES.map { category ->
                     if (category.id == "parser_rules") {
                         category.copy(
@@ -471,12 +482,7 @@ fun MiuixOobeScreen(
     }
     val importPublicCategories = BackupCategories.ALL_CATEGORIES.map { category ->
         if (category.id == "parser_rules") {
-            val uri = pendingImportUri
-            val parserJson = if (uri != null) {
-                remember(uri) { ParserBackupPreviewReader.readBlocking(context, uri) }
-            } else {
-                null
-            }
+            val parserJson = pendingImportPreview?.parserRulesJson
             category.copy(
                 subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson, pendingImportPreview?.hasParserTemplate == true)
             )
@@ -485,7 +491,8 @@ fun MiuixOobeScreen(
         }
     }
     val importCategories = importPublicCategories + listOfNotNull(
-        pendingImportPreview?.let { SettingsBackupManager.sensitiveImportCategory(it) }
+        pendingImportPreview?.let(SettingsBackupManager::sensitiveImportCategory),
+        pendingImportPreview?.let(SettingsBackupManager::listeningImportCategory),
     )
     MiuixBackupCategoryDialog(
         show = showImportCategoryDialog && pendingImportPreview != null,
@@ -493,6 +500,8 @@ fun MiuixOobeScreen(
         categories = importCategories,
         categoryKeyCounts = pendingImportPreview?.categoryCounts,
         initialSelected = selectedImportCategories,
+        listeningMode = listeningImportMode,
+        onListeningModeChange = { listeningImportMode = it },
         onConfirm = { selected ->
             val sensitiveItemIds = SettingsBackupManager.selectedSensitiveItemIds(selected)
             selectedImportCategories = selected

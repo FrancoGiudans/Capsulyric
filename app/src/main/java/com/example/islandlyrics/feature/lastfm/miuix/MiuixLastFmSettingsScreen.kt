@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.feature.lastfm.LOCAL_LISTENING_SEARCH_TARGET
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryRow
 import com.example.islandlyrics.feature.lastfm.ListeningSyncCover
@@ -85,6 +86,7 @@ import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.ListeningSyncTab
 import com.example.islandlyrics.feature.lastfm.compactLabel
 import com.example.islandlyrics.feature.lastfm.currentTrack
+import com.example.islandlyrics.feature.lastfm.historyRow
 import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningChartRangeOptions
 import com.example.islandlyrics.feature.lastfm.listeningCount
@@ -105,6 +107,7 @@ import com.example.islandlyrics.integration.scrobble.ListeningSnapshot
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
+import com.example.islandlyrics.ui.miuix.search.miuixSettingHighlight
 import com.example.islandlyrics.ui.miuix.blur.BlurOverlayIconDropdownMenu
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
@@ -149,12 +152,13 @@ import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 fun MiuixLastFmSettingsScreen(
     onBack: () -> Unit,
     showBackButton: Boolean = true,
+    targetItemKey: String? = null,
 ) {
-    val sync = rememberListeningSyncSettingsState()
+    val sync = rememberListeningSyncSettingsState(targetItemKey)
     val history by sync.dashboard.collectAsState()
-    val dashboard = history.takeIf { it.account == sync.listenBrainzAccount } ?: ListeningDashboard()
+    val dashboard = sync.dashboardFor(history)
     val footprintState by sync.footprint.collectAsState()
-    val footprint = footprintState.takeIf { it.account == sync.listenBrainzAccount } ?: ListeningFootprint()
+    val footprint = sync.footprintFor(footprintState)
     val now = rememberListeningClock()
     val title = stringResource(R.string.listening_sync_page_title)
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
@@ -189,7 +193,7 @@ fun MiuixLastFmSettingsScreen(
             val page = pages?.loadedPage(sync.historyPage) ?: 1
             val expandedGroups = sync.expandedGroups
             val rows = remember(pages, page, expandedGroups) { pages?.rows(page, expandedGroups).orEmpty() }
-            val listState = key(sync.platform, sync.visibleTab, sync.userName) {
+            val listState = key(sync.platform, sync.visibleTab, sync.historyScope) {
                 rememberListeningHistoryListState(page, pages != null, notice != null)
             }
             LazyColumn(
@@ -200,7 +204,10 @@ fun MiuixLastFmSettingsScreen(
                     extraTop = 12.dp, extraStart = inset + 16.dp, extraEnd = inset + 16.dp, extraBottom = 24.dp,
                 ),
             ) {
-                item { MiuixAccountCard(sync, dashboard, footprint) }
+                item {
+                    MiuixAccountCard(sync, dashboard, footprint,
+                        Modifier.miuixSettingHighlight(targetItemKey, LOCAL_LISTENING_SEARCH_TARGET))
+                }
                 if (sync.hasTabs) item {
                     MiuixSegments(
                         labels = sync.tabs.map { stringResource(it.label) },
@@ -217,30 +224,35 @@ fun MiuixLastFmSettingsScreen(
                     item { MiuixLastFmInfo(sync) }
                 } else if (pages != null) {
                     item { MiuixHistoryHeader(sync, dashboard, now) }
-                    dashboard.issue?.let { issue -> item {
+                    dashboard.issue?.takeUnless { sync.isDevice }?.let { issue -> item {
                         MiuixMessage(stringResource(issue.label), Modifier.background(MiuixTheme.colorScheme.surfaceContainer))
                     } }
                     val snapshot = dashboard.snapshot
                     val current = if (page == 1) dashboard.currentTrack(now, sync.historyOffline) else null
                     val totals = snapshot.allTimeSongCounts()
+                    val pending = sync.pendingUploadsFor(page, rows)
                     if (current != null) item {
                         MiuixTrackRow(sync, current, null, now, dashboard.songCount(current, totals, playingNow = true),
-                            divider = rows.isNotEmpty())
+                            divider = pending.isNotEmpty() || rows.isNotEmpty())
+                    }
+                    itemsIndexed(pending, key = { _, entry -> "pending:${entry.id}" }) { index, entry ->
+                        MiuixTrackRow(sync, entry.track, entry.historyRow(), now, null,
+                            divider = index < pending.lastIndex || rows.isNotEmpty(), pendingLabel = entry.phase.label)
                     }
                     itemsIndexed(rows, key = { _, row -> row.record.key.toString() }) { index, row ->
                         MiuixTrackRow(sync, row.record.track, row, now, dashboard.songCount(row.record.track, totals),
                             divider = index < rows.lastIndex)
                     }
-                    if (rows.isEmpty() && current == null && !dashboard.refreshing) item {
-                        MiuixMessage(stringResource(if (snapshot.recent == null) {
+                    if (rows.isEmpty() && pending.isEmpty() && current == null && !dashboard.refreshing) item {
+                        MiuixMessage(stringResource(if (sync.isDevice) sync.deviceEmptyLabel else if (snapshot.recent == null) {
                             R.string.listening_sync_no_cache
                         } else R.string.listening_sync_no_recent), Modifier.background(MiuixTheme.colorScheme.surfaceContainer))
                     }
                     item { MiuixHistoryPager(sync, dashboard, pages, page) }
                 } else if (sync.hasTabs && sync.visibleTab == ListeningSyncTab.CHARTS) {
                     val chart = dashboard.snapshot.chart(sync.selectedChart)
-                    item { MiuixChartHeader(sync, chart?.updatedAt, now) }
-                    dashboard.issue?.let { issue -> item { MiuixMessage(stringResource(issue.label)) } }
+                    item { MiuixChartHeader(sync, chart?.updatedAt?.takeUnless { sync.isDevice }, now) }
+                    dashboard.issue?.takeUnless { sync.isDevice }?.let { issue -> item { MiuixMessage(stringResource(issue.label)) } }
                     val ranks = chart?.value.orEmpty().take(sync.chartLimit)
                     val max = ranks.maxOfOrNull(ListeningRank::count) ?: 1L
                     items(ranks.size) { index ->
@@ -249,13 +261,15 @@ fun MiuixLastFmSettingsScreen(
                             divider = index < ranks.lastIndex)
                     }
                     if (ranks.isEmpty() && !dashboard.refreshing && dashboard.issue == null) item {
-                        MiuixMessage(stringResource(if (chart == null) R.string.listening_sync_no_cache
+                        MiuixMessage(stringResource(if (sync.isDevice && dashboard.localRevision != null && !sync.hasDeviceHistory) sync.deviceEmptyLabel
+                            else if (chart == null) R.string.listening_sync_no_cache
                             else R.string.listening_sync_no_chart))
                     }
                 }
             }
         }
-        MiuixAccountOverlay(sync, dashboard, footprint)
+        if (sync.isDevice) MiuixLocalListeningDialogs(sync)
+        else MiuixAccountOverlay(sync, dashboard, footprint)
     }
 }
 
@@ -277,7 +291,7 @@ private fun MiuixPlatformMenu(sync: ListeningSyncSettingsState) {
     ) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(sync.platform.label), style = MiuixTheme.textStyles.body2, maxLines = 1)
+            Text(stringResource(sync.platform.toolbarLabel), style = MiuixTheme.textStyles.body2, maxLines = 1)
             DropdownArrowEndAction(actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions)
         }
     }
@@ -306,6 +320,7 @@ private fun MiuixAccountCard(
     sync: ListeningSyncSettingsState,
     dashboard: ListeningDashboard,
     footprint: ListeningFootprint,
+    modifier: Modifier = Modifier,
 ) {
     val theme = MiuixTheme.textStyles
     val colors = MiuixTheme.colorScheme
@@ -319,9 +334,10 @@ private fun MiuixAccountCard(
         sync.visibleTab == ListeningSyncTab.OVERVIEW && footprint.regions[sync.footprintRange]?.loading == true
     Card(Modifier.fillMaxWidth()) {
         BasicComponent(
+            modifier = modifier,
             endActions = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (sync.hasTabs) IconButton(
+                    if (sync.canRefresh) IconButton(
                         onClick = sync::refreshHistory,
                         enabled = !sync.historyOffline && !refreshing && !dashboard.older.loading &&
                             !sync.loadingHistoryPage && !sync.cleaningHistory,
@@ -330,7 +346,7 @@ private fun MiuixAccountCard(
                         if (refreshing) CircularProgressIndicator(Modifier.size(20.dp))
                         else Icon(MiuixIcons.Refresh, stringResource(R.string.listening_sync_refresh), Modifier.size(20.dp))
                     }
-                    if (!sync.connected) TextButton(
+                    if (sync.platform.requiresAccount && !sync.connected) TextButton(
                         text = stringResource(R.string.listening_sync_login),
                         onClick = sync::login,
                         enabled = !sync.initializing && !sync.busy,
@@ -339,7 +355,7 @@ private fun MiuixAccountCard(
                     )
                     IconButton(onClick = sync::openSettings, enabled = !sync.initializing,
                         minHeight = 44.dp, minWidth = 44.dp) {
-                        Icon(MiuixIcons.Settings, stringResource(R.string.listening_sync_settings_title), Modifier.size(20.dp))
+                        Icon(MiuixIcons.Settings, stringResource(sync.settingsLabel), Modifier.size(20.dp))
                     }
                 }
             },
@@ -350,6 +366,7 @@ private fun MiuixAccountCard(
                 Badge(containerColor = dot)
             }
             Text(when {
+                sync.isDevice -> sync.deviceHint?.let { stringResource(it) } ?: status
                 sync.connected -> stringResource(R.string.listening_sync_account_subtitle, stringResource(sync.platform.label), status)
                 sync.initializing || sync.hasCredentials -> status
                 else -> stringResource(R.string.listening_sync_connect_hint)
@@ -378,7 +395,7 @@ private fun MiuixHistoryHeader(sync: ListeningSyncSettingsState, dashboard: List
             colors = ButtonDefaults.textButtonColors(color = Color.Transparent, textColor = colors.primary),
         )
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            dashboard.snapshot.recent?.let {
+            dashboard.snapshot.recent?.takeUnless { sync.isDevice }?.let {
                 Text(stringResource(R.string.listening_sync_updated, relativeListeningTime(now, it.updatedAt)),
                     style = textStyles.footnote2, color = colors.onSurfaceVariantSummary,
                     textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -513,9 +530,11 @@ private fun MiuixTrackRow(
     now: Long,
     count: Long?,
     divider: Boolean,
+    pendingLabel: Int? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     val theme = MiuixTheme.textStyles
+    val badge = pendingLabel ?: R.string.listening_sync_playing_now.takeIf { row == null }
     Column(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
         BasicComponent(
             insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -523,16 +542,21 @@ private fun MiuixTrackRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (row?.child == true) VerticalDivider(Modifier.height(30.dp).padding(end = 10.dp), thickness = 0.5.dp)
                     val size = if (row?.child == true) 34.dp else 44.dp
-                    ListeningSyncCover(track, !sync.historyOffline && !sync.cleaningHistory,
-                        Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(colors.secondaryContainer)) {
+                    ListeningSyncCover(
+                        track = track,
+                        allowNetwork = sync.coverNetworkAllowed,
+                        playingNow = row == null,
+                        modifier = Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(colors.secondaryContainer),
+                    ) {
                         Icon(MiuixIcons.Music, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
                     }
                 }
             },
             endActions = {
-                if (row == null) Badge(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
-                    Text(stringResource(R.string.listening_sync_playing_now), maxLines = 1)
-                } else Text(relativeListeningTime(now, row.record.listenedAt),
+                if (badge != null) Badge(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
+                    Text(stringResource(badge), maxLines = 1)
+                } else if (row != null && sync.canDeleteRecord) MiuixLocalRecordMenu { sync.requestLocalDelete(row.record) }
+                else if (row != null && !sync.isDevice) Text(relativeListeningTime(now, row.record.listenedAt),
                     style = theme.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1)
             },
         ) {
@@ -550,6 +574,8 @@ private fun MiuixTrackRow(
             val artist = track.artist.ifBlank { stringResource(R.string.media_control_unknown_artist) }
             Text(if (count != null) stringResource(R.string.listening_sync_artist_count, artist, listeningCount(count)) else artist,
                 style = theme.footnote1, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if ((sync.isDevice || pendingLabel != null) && row != null) Text(relativeListeningTime(now, row.record.listenedAt),
+                style = theme.footnote2, color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         row?.moreFrom?.let { key ->
             TextButton(text = stringResource(R.string.listening_sync_history_more_repeats),

@@ -140,6 +140,11 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".integration.listenbrainz.ListenBrainzUploadJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
+
         <!-- Quick Settings tile: alternative entry point when launcher icon is hidden -->
         <service
             android:name=".runtime.service.CapsulyricTileService"

@@ -60,6 +60,7 @@ import com.example.islandlyrics.integration.scrobble.FootprintRange
 import com.example.islandlyrics.integration.scrobble.FootprintRegionState
 import com.example.islandlyrics.integration.scrobble.FootprintStats
 import com.example.islandlyrics.integration.scrobble.ListeningFootprint
+import com.example.islandlyrics.integration.scrobble.ListeningHistoryScope
 import com.example.islandlyrics.integration.scrobble.StoredFootprint
 import java.time.LocalDate
 
@@ -68,14 +69,18 @@ internal fun LazyListScope.MaterialListeningFootprint(
     footprint: ListeningFootprint,
     now: Long,
 ) {
-    if (footprint.account == null) return
+    if (footprint.historyScope == null) return
+    if (sync.showDeviceFootprintEmpty) {
+        item(key = "device-footprint-empty") { MaterialDeviceFootprintEmpty(sync) }
+        return
+    }
     val history = footprint.history
     val reconfirm = footprint.needsHistoryConfirmation
-    if (sync.historyOffline || footprint.phase != null ||
-        !reconfirm && (footprint.failure != null || footprint.pending?.paused == true)
+    if (sync.platform.requiresAccount && (sync.historyOffline || footprint.phase != null ||
+        !reconfirm && (footprint.failure != null || footprint.pending?.paused == true))
     ) item(key = "footprint-status") { MaterialFootprintStatus(sync, footprint, now) }
 
-    if (footprint.phase == null && (reconfirm || history?.revision == null)) item(key = "footprint-intro") {
+    if (sync.platform.requiresAccount && footprint.phase == null && (reconfirm || history?.revision == null)) item(key = "footprint-intro") {
         MaterialFootprintCard {
             val title = if (reconfirm) R.string.footprint_reconfirm else R.string.footprint_intro
             val body = when {
@@ -107,7 +112,7 @@ internal fun LazyListScope.MaterialListeningFootprint(
 
     item(key = "footprint-streak") { MaterialStreak(stats) }
     item(key = "footprint-totals") { MaterialFootprintTotals(stats) }
-    item(key = "footprint-heatmap") { MaterialHeatmap(history, sync.userName) }
+    item(key = "footprint-heatmap") { MaterialHeatmap(history, sync.historyScope, sync.isDevice) }
     item(key = "footprint-activity-range") {
         Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.footprint_activity_section), style = MaterialTheme.typography.titleMedium)
@@ -119,10 +124,20 @@ internal fun LazyListScope.MaterialListeningFootprint(
         }
     }
     item(key = "footprint-activity") { MaterialListeningTimes(stats.activity.getValue(sync.footprintRange)) }
-    item(key = "footprint-regions") {
+    if (sync.platform.hasRegions) item(key = "footprint-regions") {
         MaterialArtistRegions(footprint.regions[sync.footprintRange], sync.footprintRange, sync.historyOffline, now, sync.userName)
     }
     item(key = "footprint-memories") { MaterialMemories(history) }
+}
+
+@Composable
+private fun MaterialDeviceFootprintEmpty(sync: ListeningSyncSettingsState) {
+    MaterialFootprintCard {
+        Text(stringResource(sync.deviceEmptyLabel), style = MaterialTheme.typography.titleMedium)
+        if (!sync.localSelected) Button(onClick = sync::openSettings) {
+            Text(stringResource(R.string.local_listening_enable))
+        }
+    }
 }
 
 @Composable
@@ -209,12 +224,12 @@ private fun MaterialFootprintMetric(
 }
 
 @Composable
-private fun MaterialHeatmap(history: StoredFootprint, user: String?) {
+private fun MaterialHeatmap(history: StoredFootprint, source: ListeningHistoryScope?, local: Boolean) {
     val stats = history.stats
     val colors = MaterialFootprintColors()
-    var selectedYear by rememberSaveable(user) { mutableStateOf(stats.today.year) }
+    var selectedYear by rememberSaveable(source) { mutableStateOf(stats.today.year) }
     val year = selectedYear.takeIf { it in stats.years } ?: stats.today.year
-    var selectedDay by rememberSaveable(user, year) { mutableStateOf<Long?>(null) }
+    var selectedDay by rememberSaveable(source, year) { mutableStateOf<Long?>(null) }
     val selectedDate = selectedDay?.let(LocalDate::ofEpochDay)?.takeIf { it.year == year && it <= stats.today }
     val axisStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     MaterialFootprintCard {
@@ -238,7 +253,10 @@ private fun MaterialHeatmap(history: StoredFootprint, user: String?) {
             }
         }
         HorizontalDivider()
-        Text(stringResource(R.string.footprint_synced_at, footprintDateTime(history.syncedAt, stats.calendar.zone)),
+        Text(stringResource(
+            if (local) R.string.local_listening_last_recorded else R.string.footprint_synced_at,
+            footprintDateTime(history.syncedAt, stats.calendar.zone),
+        ),
             style = axisStyle)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.footprint_heatmap_less), style = axisStyle)

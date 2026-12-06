@@ -29,9 +29,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.edit
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.islandlyrics.R
+import com.example.islandlyrics.core.logging.AppLogger
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.feature.parserrule.ParserRuleActivity
@@ -40,7 +43,10 @@ import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.listenbrainz.ListenBrainzUploads
 import com.example.islandlyrics.integration.listenbrainz.ListeningHistoryConsent
+import com.example.islandlyrics.integration.listenbrainz.PendingListenBrainzListen
+import com.example.islandlyrics.integration.listenbrainz.PendingListenPhase
 import com.example.islandlyrics.integration.scrobble.FootprintCalendar
 import com.example.islandlyrics.integration.scrobble.FootprintCommand
 import com.example.islandlyrics.integration.scrobble.FootprintRange
@@ -49,6 +55,8 @@ import com.example.islandlyrics.integration.scrobble.ListeningChartKey
 import com.example.islandlyrics.integration.scrobble.ListeningChartRange
 import com.example.islandlyrics.integration.scrobble.ListeningDashboard
 import com.example.islandlyrics.integration.scrobble.ListeningDestination
+import com.example.islandlyrics.integration.scrobble.ListeningFootprint
+import com.example.islandlyrics.integration.scrobble.ListeningHistoryScope
 import com.example.islandlyrics.integration.scrobble.ListeningReadIssue
 import com.example.islandlyrics.integration.scrobble.ListeningRecord
 import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
@@ -57,10 +65,13 @@ import com.example.islandlyrics.integration.scrobble.LOCAL_HISTORY_GROUP_BATCH
 import com.example.islandlyrics.integration.scrobble.LOCAL_HISTORY_PAGE_SIZE
 import com.example.islandlyrics.integration.scrobble.LocalHistoryPage
 import com.example.islandlyrics.integration.scrobble.LocalHistoryRequest
+import com.example.islandlyrics.integration.scrobble.LocalListeningHistoryRepository
 import com.example.islandlyrics.integration.scrobble.footprintCalendar
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.groupListeningRecords
+import com.example.islandlyrics.rules.ParserRuleHelper
 import java.text.NumberFormat
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -79,21 +90,37 @@ internal enum class ListeningSyncPlatform(
     val preference: String,
     @StringRes val label: Int,
     @StringRes val syncLabel: Int,
-    val destination: ListeningDestination,
+    val requiresAccount: Boolean = true,
+    val hasHistory: Boolean = false,
+    val hasRegions: Boolean = false,
+    val usesNetwork: Boolean = true,
 ) {
     LISTENBRAINZ(
         AppPreferences.Keys.LISTENBRAINZ_ENABLED,
         R.string.listenbrainz_platform,
         R.string.parser_listenbrainz_scrobble,
-        ListeningDestination.LISTENBRAINZ,
+        hasHistory = true,
+        hasRegions = true,
     ),
     LAST_FM(
         AppPreferences.Keys.LASTFM_ENABLED,
         R.string.lastfm_platform,
         R.string.parser_lastfm_scrobble,
-        ListeningDestination.LAST_FM,
     ),
+    DEVICE(
+        AppPreferences.Keys.LOCAL_LISTENING_ENABLED,
+        R.string.local_listening_title,
+        R.string.local_listening_enable,
+        requiresAccount = false,
+        hasHistory = true,
+        usesNetwork = false,
+    );
+
+    @get:StringRes
+    val toolbarLabel: Int get() = if (this == DEVICE) R.string.local_listening_toolbar else label
 }
+
+internal const val LOCAL_LISTENING_SEARCH_TARGET = "local_listening_status"
 
 internal enum class ListeningSyncTab(@StringRes val label: Int) {
     OVERVIEW(R.string.listening_sync_overview),
@@ -101,47 +128,76 @@ internal enum class ListeningSyncTab(@StringRes val label: Int) {
     CHARTS(R.string.listening_sync_charts),
 }
 
-internal enum class ListeningSyncOverlay { ACCOUNT, CREDENTIALS, DISCONNECT, HISTORY_CONSENT }
+internal enum class ListeningSyncOverlay {
+    ACCOUNT, CREDENTIALS, DISCONNECT, HISTORY_CONSENT,
+    LOCAL_SETTINGS, LOCAL_DELETE, LOCAL_CLEAR, LOCAL_CLEAR_CONFIRM,
+}
+
+internal data class LocalListeningConfirmation(
+    @StringRes val title: Int,
+    @StringRes val message: Int,
+    @StringRes val action: Int,
+    val destructive: Boolean,
+    val record: ListeningRecord? = null,
+    val onConfirm: () -> Unit,
+) {
+    @Composable
+    fun description(): String = if (record == null) stringResource(message)
+        else stringResource(message, record.track.title, footprintDateTime(record.listenedAt, ZoneId.systemDefault()))
+}
 
 @Composable
-internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
+internal fun rememberListeningSyncSettingsState(targetItemKey: String? = null): ListeningSyncSettingsState {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val state = remember(context, scope) { ListeningSyncSettingsState(context, scope = scope) }
+    val state = remember(context, scope, targetItemKey) {
+        ListeningSyncSettingsState(context, scope = scope, openDevice = targetItemKey == LOCAL_LISTENING_SEARCH_TARGET)
+    }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val started = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val restoreCount by state.restoredCredentials.collectAsState()
     val footprint by state.footprint.collectAsState()
     val dashboard by state.dashboard.collectAsState()
-    val calendar = footprintCalendar(rememberListeningClock())
+    val deviceRevision by state.deviceRevision.collectAsStateWithLifecycle()
+    val devicePlaying by state.devicePlaying.collectAsStateWithLifecycle()
+    val pendingUploadRevision by state.pendingUploadRevision.collectAsStateWithLifecycle()
+    val now = rememberListeningClock()
+    val calendar = footprintCalendar(now)
     DisposableEffect(state) {
         val prefs = AppPreferences.of(context)
         val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
         val networkListener = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                state.historyNetworkAvailable = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                state.updateNetwork(capabilities)
             }
 
             override fun onLost(network: Network) {
-                state.historyNetworkAvailable = false
+                state.updateNetwork(null)
             }
         }
-        state.historyNetworkAvailable = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        state.updateNetwork(connectivity.getNetworkCapabilities(connectivity.activeNetwork))
         connectivity.registerDefaultNetworkCallback(networkListener, Handler(Looper.getMainLooper()))
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == null || key == AppPreferences.Keys.LISTENING_SYNC_ENABLED ||
                 key == AppPreferences.Keys.LASTFM_ENABLED || key == AppPreferences.Keys.LISTENBRAINZ_ENABLED ||
-                key == OfflineModeManager.KEY_FULLY_OFFLINE_MODE
+                key == OfflineModeManager.KEY_FULLY_OFFLINE_MODE || key == AppPreferences.Keys.LOCAL_LISTENING_ENABLED ||
+                key == AppPreferences.Keys.PARSER_RULES_JSON || key == "service_enabled"
             ) state.refreshPreferences()
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
+        state.devicePreferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose {
             prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            state.devicePreferences.unregisterOnSharedPreferenceChangeListener(listener)
             connectivity.unregisterNetworkCallback(networkListener)
         }
     }
     LaunchedEffect(state, restoreCount) { state.loadAccount() }
+    LaunchedEffect(state, started, state.platform, state.visibleTab, state.listenBrainzAccount, pendingUploadRevision) {
+        if (started && state.platform == ListeningSyncPlatform.LISTENBRAINZ && state.visibleTab == ListeningSyncTab.HISTORY) {
+            state.loadPendingUploads()
+        }
+    }
     val localRevision = footprint.takeIf { it.account == state.listenBrainzAccount }?.history?.revision
         ?: dashboard.takeIf { it.account == state.listenBrainzAccount }?.localRevision
     val localRequest = if (localRevision != null && state.visibleTab == ListeningSyncTab.HISTORY) state.localHistoryRequest
@@ -152,7 +208,7 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
         state.historyOffline, state.refreshRequest, state.initializing, state.cleaningHistory, started,
         localRevision, localRequest, calendar.takeIf { localRevision != null },
     ) {
-        if (started) state.loadHistory(chart, localRequest)
+        if (started && !state.isDevice) state.loadHistory(chart, localRequest)
     }
     LaunchedEffect(
         state, state.platform, state.listenBrainzAccount, state.historyOffline, state.footprintRequest,
@@ -163,13 +219,29 @@ internal fun rememberListeningSyncSettingsState(): ListeningSyncSettingsState {
     LaunchedEffect(state, state.platform, state.listenBrainzAccount, calendar) {
         state.updateFootprintCalendar(calendar)
     }
+    LaunchedEffect(state, state.isDevice, started, state.localPreferenceRevision) {
+        if (state.isDevice && started) state.updateDeviceAvailability()
+    }
+    val deviceRequest = if (state.isDevice && state.visibleTab == ListeningSyncTab.HISTORY) state.localHistoryRequest
+        else LocalHistoryRequest()
+    val deviceChart = if (state.isDevice) state.chartLoadKey(local = true) else null
+    LaunchedEffect(state, state.isDevice, started, state.visibleTab, deviceRevision, deviceRequest,
+        deviceChart, calendar, devicePlaying, state.localSelected
+    ) {
+        if (state.isDevice && started) state.loadDeviceHistory(deviceChart, deviceRequest, calendar, now, devicePlaying)
+    }
+    LaunchedEffect(state, state.isDevice, started, state.visibleTab, deviceRevision, calendar) {
+        if (state.isDevice && started && state.visibleTab == ListeningSyncTab.OVERVIEW) {
+            state.loadDeviceFootprint(calendar)
+        }
+    }
     LaunchedEffect(state, started, state.platform, state.listenBrainzAccount, state.historyOffline) {
         if (started && state.platform == ListeningSyncPlatform.LISTENBRAINZ && !state.historyOffline) {
             state.observeSubmissions()
         }
     }
     val hasFootprint = footprint.account == state.listenBrainzAccount && (footprint.history?.stats?.total ?: 0) > 0L
-    val showingOverview = state.hasTabs && state.visibleTab == ListeningSyncTab.OVERVIEW
+    val showingOverview = state.platform.hasRegions && state.hasTabs && state.visibleTab == ListeningSyncTab.OVERVIEW
     LaunchedEffect(
         state, showingOverview, state.listenBrainzAccount, state.footprintRange,
         state.historyOffline, state.regionRefreshRequest, hasFootprint, started,
@@ -184,12 +256,15 @@ internal class ListeningSyncSettingsState(
     private val listenBrainzApi: ListenBrainzApiClient =
         ListenBrainzApiClient { !OfflineModeManager.isEnabled(context) },
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Main.immediate),
+    private val openDevice: Boolean = false,
 ) {
     private val prefs = AppPreferences.of(context)
     private val lastFmStore = LastFmSecureStore(context)
     private val listenBrainzStore = ListenBrainzSecureStore(context)
     private val lastFmApi = LastFmApiClient(networkAllowed = { !OfflineModeManager.isEnabled(context) })
     private val repository by lazy { ListeningSyncReadRepository.of(context) }
+    private val device = LocalListeningHistoryRepository.of(context)
+    private val pendingQueue = ListenBrainzUploads.of(context).pending
     private val notices = mutableStateMapOf<ListeningSyncPlatform, Int>()
     private var handledRefreshRequest = 0
     private var handledFootprintRequest = 0
@@ -200,6 +275,21 @@ internal class ListeningSyncSettingsState(
     val dashboard = repository.dashboard
     val footprint = repository.footprint.state
     val restoredCredentials = repository.restoredCredentials
+    val devicePreferences = device.recordingPreferences
+    val deviceRevision = device.revision
+    val devicePlaying = device.playing
+    val pendingUploadRevision = pendingQueue.revision
+    private var pendingUploadOwner by mutableStateOf<String?>(null)
+    private var pendingUploads by mutableStateOf(emptyList<PendingListenBrainzListen>())
+    private var deviceDashboard by mutableStateOf(ListeningDashboard(historyScope = ListeningHistoryScope.Device))
+    private var deviceFootprint by mutableStateOf(ListeningFootprint(historyScope = ListeningHistoryScope.Device))
+    private var deviceFootprintLoaded by mutableStateOf(false)
+    var localPreferenceRevision by mutableIntStateOf(0)
+        private set
+    var localSelected by mutableStateOf(device.enabled)
+        private set
+    private var devicePauseReason by mutableStateOf<Int?>(null)
+    private var pendingLocalRecord by mutableStateOf<ListeningRecord?>(null)
 
     var initializing by mutableStateOf(true)
         private set
@@ -207,15 +297,18 @@ internal class ListeningSyncSettingsState(
         private set
     var offline by mutableStateOf(OfflineModeManager.isEnabled(context))
         private set
-    var historyNetworkAvailable by mutableStateOf(true)
+    private var historyNetworkAvailable by mutableStateOf(true)
+    private var validatedNetwork by mutableStateOf(false)
     val historyOffline: Boolean get() = offline || !historyNetworkAvailable
+    val coverNetworkAllowed: Boolean get() = platform.usesNetwork && !offline && validatedNetwork && !cleaningHistory
     private var lastFmSelected by mutableStateOf(AppPreferences.isLastFmEnabled(prefs))
     private var listenBrainzSelected by mutableStateOf(AppPreferences.isListenBrainzEnabled(prefs))
 
-    var platform by mutableStateOf(ListeningSyncPlatform.LISTENBRAINZ)
+    var platform by mutableStateOf(if (openDevice) ListeningSyncPlatform.DEVICE else ListeningSyncPlatform.LISTENBRAINZ)
         private set
     private var tab by mutableStateOf(ListeningSyncTab.OVERVIEW)
-    val hasTabs get() = platform == ListeningSyncPlatform.LISTENBRAINZ && connected
+    val isDevice get() = platform == ListeningSyncPlatform.DEVICE
+    val hasTabs get() = platform.hasHistory && (!platform.requiresAccount || connected)
     val visibleTab get() = if (hasTabs) tab else ListeningSyncTab.OVERVIEW
     val tabs: List<ListeningSyncTab>
         get() = if (hasTabs) ListeningSyncTab.entries else emptyList()
@@ -238,7 +331,7 @@ internal class ListeningSyncSettingsState(
         private set
     val loadingHistoryPage: Boolean get() {
         if (visibleTab != ListeningSyncTab.HISTORY) return false
-        val page = dashboard.value.takeIf { it.account == listenBrainzAccount }?.localPage
+        val page = dashboardFor(dashboard.value).localPage
         return historyPageLoad != null || page != null &&
             (page.request.page != historyPage || page.request.collapse != collapseRepeats)
     }
@@ -269,15 +362,64 @@ internal class ListeningSyncSettingsState(
     val busy: Boolean get() = busyPlatforms[platform] == true
     val notice: Int? get() = notices[platform]
     val connected: Boolean get() = isConnected(platform)
-    val reporting get() = connected && enabled && isSelected(platform) && !historyOffline
+    val reporting get() = if (isDevice) localSelected && devicePauseReason == null
+        else connected && enabled && isSelected(platform) && !historyOffline
+    val canRefresh get() = hasTabs && platform.usesNetwork
+    val settingsLabel get() = if (isDevice) R.string.local_listening_settings else R.string.listening_sync_settings_title
+    val canDeleteRecord get() = isDevice && !cleaningHistory && !busy
+    val canClearLocal get() = !busy && (deviceDashboard.issue == ListeningReadIssue.ERROR ||
+        (deviceDashboard.snapshot.allTime?.value ?: 0L) > 0L)
+    val hasDeviceHistory get() = (deviceDashboard.snapshot.allTime?.value ?: 0L) > 0L
+    val deviceHint get() = if (localSelected) devicePauseReason else null
+    val deviceEmptyLabel get() = if (localSelected) R.string.local_listening_empty else R.string.local_listening_disabled
+    val localConfirmation: LocalListeningConfirmation? get() = when (overlay) {
+        ListeningSyncOverlay.LOCAL_DELETE -> pendingLocalRecord?.let { record ->
+            LocalListeningConfirmation(R.string.local_listening_delete, R.string.local_listening_delete_message,
+                R.string.local_listening_delete, destructive = true, record = record, onConfirm = ::deleteLocalRecord)
+        }
+        ListeningSyncOverlay.LOCAL_CLEAR -> LocalListeningConfirmation(
+            R.string.local_listening_clear,
+            if (verifiedListenBrainz) R.string.local_listening_clear_keep_covers else R.string.local_listening_clear_with_covers,
+            R.string.local_listening_continue, destructive = false, onConfirm = ::confirmLocalClear,
+        )
+        ListeningSyncOverlay.LOCAL_CLEAR_CONFIRM -> LocalListeningConfirmation(
+            R.string.local_listening_clear, R.string.local_listening_clear_confirm,
+            R.string.local_listening_clear, destructive = true, onConfirm = ::clearLocalRecords,
+        )
+        else -> null
+    }
     val hasCredentials get() = when (platform) {
         ListeningSyncPlatform.LISTENBRAINZ -> listenBrainzAccount != null
         ListeningSyncPlatform.LAST_FM -> lastFmCredentials.hasApiCredentials
+        ListeningSyncPlatform.DEVICE -> false
     }
     val verifiedListenBrainz: Boolean get() = listenBrainzAccount?.userName != null
     val userName: String? get() = when (platform) {
         ListeningSyncPlatform.LISTENBRAINZ -> listenBrainzAccount?.userName
         ListeningSyncPlatform.LAST_FM -> lastFmCredentials.username
+        ListeningSyncPlatform.DEVICE -> null
+    }
+
+    val historyScope: ListeningHistoryScope?
+        get() = if (isDevice) ListeningHistoryScope.Device else listenBrainzAccount?.userName?.let {
+            ListeningHistoryScope.ListenBrainz(it)
+        }?.takeIf { platform.hasHistory }
+
+    fun dashboardFor(cloud: ListeningDashboard): ListeningDashboard =
+        if (isDevice) deviceDashboard
+        else cloud.takeIf { historyScope != null && it.historyScope == historyScope && it.account == listenBrainzAccount }
+            ?: ListeningDashboard()
+
+    fun footprintFor(cloud: ListeningFootprint): ListeningFootprint =
+        if (isDevice) deviceFootprint
+        else cloud.takeIf { historyScope != null && it.historyScope == historyScope && it.account == listenBrainzAccount }
+            ?: ListeningFootprint()
+
+    val showDeviceFootprintEmpty get() = isDevice && deviceFootprintLoaded && deviceFootprint.history == null
+
+    fun updateNetwork(capabilities: NetworkCapabilities?) {
+        historyNetworkAvailable = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        validatedNetwork = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     }
 
     fun refreshPreferences() {
@@ -285,6 +427,8 @@ internal class ListeningSyncSettingsState(
         offline = OfflineModeManager.isEnabled(context)
         lastFmSelected = AppPreferences.isLastFmEnabled(prefs)
         listenBrainzSelected = AppPreferences.isListenBrainzEnabled(prefs)
+        localSelected = device.enabled
+        localPreferenceRevision++
     }
 
     fun setSyncEnabled(value: Boolean) {
@@ -293,11 +437,14 @@ internal class ListeningSyncSettingsState(
         refreshPreferences()
     }
 
-    fun isSelected(platform: ListeningSyncPlatform): Boolean =
-        if (platform == ListeningSyncPlatform.LAST_FM) lastFmSelected else listenBrainzSelected
+    fun isSelected(platform: ListeningSyncPlatform): Boolean = when (platform) {
+        ListeningSyncPlatform.LAST_FM -> lastFmSelected
+        ListeningSyncPlatform.LISTENBRAINZ -> listenBrainzSelected
+        ListeningSyncPlatform.DEVICE -> localSelected
+    }
 
     fun setTarget(value: Boolean) {
-        if (!enabled) return
+        if (!enabled || isDevice) return
         AppPreferences.setListeningSyncTarget(prefs, platform.preference, value)
         refreshPreferences()
     }
@@ -305,10 +452,12 @@ internal class ListeningSyncSettingsState(
     fun isConnected(platform: ListeningSyncPlatform): Boolean = when (platform) {
         ListeningSyncPlatform.LISTENBRAINZ -> verifiedListenBrainz
         ListeningSyncPlatform.LAST_FM -> lastFmCredentials.isConnected
+        ListeningSyncPlatform.DEVICE -> false
     }
 
     @StringRes
     fun connectionLabel(platform: ListeningSyncPlatform): Int = when {
+        platform == ListeningSyncPlatform.DEVICE -> deviceStatus()
         isConnected(platform) -> R.string.listening_sync_connected
         platform == ListeningSyncPlatform.LAST_FM && lastFmCredentials.hasApiCredentials ->
             R.string.listening_sync_awaiting_authorization
@@ -323,10 +472,66 @@ internal class ListeningSyncSettingsState(
     @StringRes
     fun accountStatus(): Int = when {
         initializing -> R.string.listening_sync_loading
+        isDevice -> deviceStatus()
         !connected -> connectionLabel(platform)
         historyOffline -> R.string.listening_sync_status_offline
         reporting -> R.string.listening_sync_status_active
         else -> R.string.listening_sync_status_paused
+    }
+
+    @StringRes
+    private fun deviceStatus(): Int = when {
+        !localSelected -> R.string.local_listening_disabled
+        devicePauseReason != null -> R.string.listening_sync_status_paused
+        else -> R.string.local_listening_active
+    }
+
+    suspend fun updateDeviceAvailability() {
+        devicePauseReason = withContext(Dispatchers.IO) {
+            when {
+                !device.playbackAvailable -> R.string.local_listening_service_paused
+                context.packageName !in NotificationManagerCompat.getEnabledListenerPackages(context) ->
+                    R.string.local_listening_permission_paused
+                ParserRuleHelper.loadRules(context).none { it.enabled && it.useLocalListening } ->
+                    R.string.local_listening_players_paused
+                else -> null
+            }
+        }
+    }
+
+    fun setLocalRecording(value: Boolean) {
+        device.setEnabled(value)
+        refreshPreferences()
+    }
+
+    suspend fun loadDeviceHistory(
+        chart: ListeningChartKey?,
+        request: LocalHistoryRequest,
+        calendar: FootprintCalendar,
+        now: Long,
+        playing: ListeningTrack?,
+    ) {
+        try {
+            deviceDashboard = device.dashboard(deviceDashboard, calendar, now, visibleTab == ListeningSyncTab.HISTORY,
+                chart, request, playing.takeIf { localSelected })
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            deviceDashboard = deviceDashboard.copy(issue = ListeningReadIssue.ERROR)
+            notices[ListeningSyncPlatform.DEVICE] = R.string.local_listening_read_failed
+        }
+    }
+
+    suspend fun loadDeviceFootprint(calendar: FootprintCalendar) {
+        try {
+            deviceFootprint = device.footprint(calendar)
+            deviceFootprintLoaded = true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            deviceFootprintLoaded = false
+            notices[ListeningSyncPlatform.DEVICE] = R.string.local_listening_read_failed
+        }
     }
 
     suspend fun loadAccount() {
@@ -342,11 +547,16 @@ internal class ListeningSyncSettingsState(
 
         if (initializing) {
             val remembered = ListeningSyncPlatform.entries.firstOrNull { it.name == prefs.getString(LAST_PLATFORM, null) }
-            platform = remembered?.takeIf(::isConnected)
-                ?: ListeningSyncPlatform.entries.firstOrNull(::isConnected)
-                ?: remembered
-                ?: ListeningSyncPlatform.entries.firstOrNull { connectionLabel(it) != R.string.lastfm_not_connected }
-                ?: ListeningSyncPlatform.LISTENBRAINZ
+            platform = when {
+                openDevice || remembered == ListeningSyncPlatform.DEVICE -> ListeningSyncPlatform.DEVICE
+                else -> remembered?.takeIf(::isConnected)
+                    ?: ListeningSyncPlatform.entries.firstOrNull(::isConnected)
+                    ?: remembered?.takeIf { connectionLabel(it) != R.string.lastfm_not_connected }
+                    ?: ListeningSyncPlatform.entries.firstOrNull {
+                        it.requiresAccount && connectionLabel(it) != R.string.lastfm_not_connected
+                    }
+                    ?: ListeningSyncPlatform.DEVICE
+            }
         }
         initializing = false
         if (listenBrainz?.userName != null && platform == ListeningSyncPlatform.LISTENBRAINZ) offerHistory(listenBrainz)
@@ -411,14 +621,34 @@ internal class ListeningSyncSettingsState(
         }
     }
 
+    suspend fun loadPendingUploads() {
+        val user = listenBrainzAccount?.userName ?: return
+        try {
+            val records = withContext(Dispatchers.IO) { pendingQueue.records(user).asReversed() }
+            if (listenBrainzAccount?.userName != user) return
+            pendingUploadOwner = user
+            pendingUploads = records
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            AppLogger.getInstance().e("ListenBrainz", "Could not read pending listens")
+        }
+    }
+
+    fun pendingUploadsFor(page: Int, rows: List<ListeningHistoryRow>): List<PendingListenBrainzListen> {
+        if (page != 1 || platform != ListeningSyncPlatform.LISTENBRAINZ || pendingUploadOwner != listenBrainzAccount?.userName) {
+            return emptyList()
+        }
+        return pendingUploads.filterNot { entry -> rows.any { entry.matches(it.record) } }
+    }
+
     suspend fun observeSubmissions() {
         repository.successfulSubmissions.collectLatest { account ->
             if (account != listenBrainzAccount) return@collectLatest
             delay(5_000)
-            val current = footprint.value
-            if (!cleaningHistory && current.account == account && current.history?.revision != null &&
-                !current.needsHistoryConfirmation && current.phase == null && current.pending == null
-            ) requestFootprint(FootprintCommand.REFRESH)
+            if (!cleaningHistory && account == listenBrainzAccount && footprint.value.history?.revision == null) {
+                refreshRequest++
+            }
         }
     }
 
@@ -481,15 +711,15 @@ internal class ListeningSyncSettingsState(
 
     fun nextHistoryPage(pages: ListeningHistoryPages) {
         if (loadingHistoryPage || cleaningHistory) return
-        val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
-        val current = dashboard.value
-        if (platform != ListeningSyncPlatform.LISTENBRAINZ || current.account != account) return
-
         val nextPage = pages.loadedPage(historyPage) + 1
         if (pages.isLocal) {
             if (pages.hasPage(nextPage)) showHistoryPage(nextPage)
             return
         }
+        val account = listenBrainzAccount?.takeIf { it.userName != null } ?: return
+        val current = dashboard.value
+        if (platform != ListeningSyncPlatform.LISTENBRAINZ || current.account != account) return
+
         val canLoad = canLoadOlderHistory(current)
         // Fill an incomplete online page before opening it so a later batch does not hide rows on that page.
         if (pages.hasPage(nextPage) && (!canLoad || pages.hasFullPage(nextPage))) {
@@ -517,12 +747,12 @@ internal class ListeningSyncSettingsState(
     }
 
     fun canLoadOlderHistory(dashboard: ListeningDashboard): Boolean =
-        !loadingHistoryPage && !historyOffline && !cleaningHistory && !dashboard.refreshing && !dashboard.older.loading &&
+        !isDevice && !loadingHistoryPage && !historyOffline && !cleaningHistory && !dashboard.refreshing && !dashboard.older.loading &&
             dashboard.localRevision == null && !dashboard.historyExhausted && dashboard.snapshot.recent != null
 
     @StringRes
     fun olderHistoryHint(dashboard: ListeningDashboard, pages: ListeningHistoryPages, page: Int): Int? = when {
-        pages.isLocal -> R.string.listening_sync_history_end.takeUnless { pages.hasPage(page + 1) }
+        isDevice || pages.isLocal -> R.string.listening_sync_history_end.takeUnless { pages.hasPage(page + 1) }
         !pages.hasPage(page + 1) && historyOffline -> R.string.listening_sync_history_offline
         !pages.hasPage(page + 1) && dashboard.historyExhausted -> R.string.listening_sync_history_end
         !pages.hasFullPage(page + 1) && !historyOffline -> dashboard.older.issue?.label
@@ -532,7 +762,46 @@ internal class ListeningSyncSettingsState(
     fun openSettings() {
         notices.remove(platform)
         helpExpanded = false
-        overlay = ListeningSyncOverlay.ACCOUNT
+        overlay = if (isDevice) ListeningSyncOverlay.LOCAL_SETTINGS else ListeningSyncOverlay.ACCOUNT
+    }
+
+    fun requestLocalDelete(record: ListeningRecord) {
+        if (!canDeleteRecord || record.localKey == null || busy) return
+        pendingLocalRecord = record
+        overlay = ListeningSyncOverlay.LOCAL_DELETE
+    }
+
+    private fun deleteLocalRecord() {
+        val record = pendingLocalRecord ?: return
+        if (!isDevice || overlay != ListeningSyncOverlay.LOCAL_DELETE) return
+        closeOverlay()
+        accountAction(ListeningSyncPlatform.DEVICE, R.string.local_listening_delete_failed) {
+            device.delete(record)
+            groupSizes = groupSizes - record.key
+        }
+    }
+
+    fun requestLocalClear() {
+        if (isDevice && canClearLocal) overlay = ListeningSyncOverlay.LOCAL_CLEAR
+    }
+
+    private fun confirmLocalClear() {
+        if (overlay == ListeningSyncOverlay.LOCAL_CLEAR) overlay = ListeningSyncOverlay.LOCAL_CLEAR_CONFIRM
+    }
+
+    private fun clearLocalRecords() {
+        if (!isDevice || overlay != ListeningSyncOverlay.LOCAL_CLEAR_CONFIRM) return
+        closeOverlay()
+        resetHistoryPage()
+        accountAction(ListeningSyncPlatform.DEVICE, R.string.local_listening_clear_failed) {
+            cleaningHistory = true
+            try {
+                withContext(NonCancellable) { device.clear() }
+                notices[ListeningSyncPlatform.DEVICE] = R.string.local_listening_cleared
+            } finally {
+                cleaningHistory = false
+            }
+        }
     }
 
     fun login() {
@@ -557,6 +826,7 @@ internal class ListeningSyncSettingsState(
             apiKey = lastFmCredentials.apiKey
             apiSecret = lastFmCredentials.apiSecret
         }
+        pendingLocalRecord = null
         overlay = null
     }
 
@@ -574,6 +844,7 @@ internal class ListeningSyncSettingsState(
         val url = when (platform) {
             ListeningSyncPlatform.LISTENBRAINZ -> name?.let { "https://listenbrainz.org/user/$it/" }
             ListeningSyncPlatform.LAST_FM -> name?.let { "https://www.last.fm/user/$it" } ?: LAST_FM_HOME
+            ListeningSyncPlatform.DEVICE -> null
         }
         url?.let { openLink(launchContext, it) }
     }
@@ -709,7 +980,7 @@ internal class ListeningSyncSettingsState(
             when (selectedPlatform) {
                 ListeningSyncPlatform.LAST_FM -> {
                     withContext(NonCancellable + Dispatchers.IO) {
-                        ListeningSyncManager.of(context).changeAccount(selectedPlatform.destination) {
+                        ListeningSyncManager.of(context).changeAccount(ListeningDestination.LAST_FM) {
                             lastFmStore.clearAll(expectedLastFm)
                         }
                     }
@@ -719,11 +990,7 @@ internal class ListeningSyncSettingsState(
                     cleaningHistory = true
                     try {
                         withContext(NonCancellable) {
-                            repository.invalidate(expectedListenBrainz) { deleteSnapshot ->
-                                ListeningSyncManager.of(context).changeAccount(selectedPlatform.destination) {
-                                    listenBrainzStore.clear(expectedListenBrainz, deleteSnapshot)
-                                }
-                            }
+                            repository.disconnect(expectedListenBrainz)
                         }
                         listenBrainzAccount = null
                         tab = ListeningSyncTab.OVERVIEW
@@ -732,6 +999,7 @@ internal class ListeningSyncSettingsState(
                         cleaningHistory = false
                     }
                 }
+                ListeningSyncPlatform.DEVICE -> return@accountAction
             }
             notices[selectedPlatform] = R.string.listening_sync_disconnected
         }
@@ -826,6 +1094,16 @@ internal val ListeningReadIssue.label: Int
         ListeningReadIssue.NOT_READY -> R.string.listening_sync_chart_pending
     }
 
+internal val PendingListenPhase.label: Int
+    @StringRes get() = when (this) {
+        PendingListenPhase.READY -> R.string.listening_sync_pending_upload
+        PendingListenPhase.UNCONFIRMED, PendingListenPhase.ACCEPTED -> R.string.listening_sync_pending_confirmation
+        PendingListenPhase.REJECTED -> R.string.listening_sync_upload_rejected
+    }
+
+internal fun PendingListenBrainzListen.historyRow(): ListeningHistoryRow =
+    ListeningHistoryRow(ListeningRecord(track, listenedAt, localKey = id))
+
 @Composable
 internal fun rememberListeningClock(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1_000) }
@@ -839,7 +1117,10 @@ internal fun rememberListeningClock(): Long {
 }
 
 internal fun ListeningDashboard.currentTrack(now: Long, offline: Boolean): ListeningTrack? =
-    playingNow?.takeIf { !offline && now - it.updatedAt in -30L until ListeningSyncReadRepository.NOW_PLAYING_TTL }?.value
+    playingNow?.takeIf {
+        historyScope == ListeningHistoryScope.Device ||
+            !offline && now - it.updatedAt in -30L until ListeningSyncReadRepository.NOW_PLAYING_TTL
+    }?.value
 
 @Composable
 internal fun relativeListeningTime(now: Long, at: Long): String {

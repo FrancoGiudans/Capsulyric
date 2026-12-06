@@ -402,7 +402,7 @@
     <string name="listening_sync_profile">打开个人主页</string>
     <string name="listening_sync_edit_credentials">修改凭据</string>
     <string name="listening_sync_disconnect">断开连接</string>
-    <string name="listening_sync_disconnect_history">将清除当前账号的凭据和本机听歌缓存，并取消进行中的请求。</string>
+    <string name="listening_sync_disconnect_history">将清除当前账号的凭据和本机听歌缓存。重新连接此账号后继续处理待上传记录。</string>
     <string name="listening_sync_disconnect_credentials">将清除当前账号的凭据，并取消进行中的请求。</string>
     <string name="listening_sync_disconnect_failed">未能断开账号</string>
     <string name="listening_sync_disconnected">账号已断开</string>
@@ -510,6 +510,9 @@
     <string name="listening_sync_artist_count">%1$s · %2$s 次</string>
     <string name="listening_sync_play_count">%1$s 次</string>
     <string name="listening_sync_playing_now">正在播放</string>
+    <string name="listening_sync_pending_upload">待上传</string>
+    <string name="listening_sync_pending_confirmation">待确认</string>
+    <string name="listening_sync_upload_rejected">上传被拒绝</string>
     <string name="listening_sync_just_now">刚刚</string>
     <string name="listening_sync_minutes">%1$d 分钟前</string>
     <string name="listening_sync_hours">%1$d 小时前</string>
@@ -531,7 +534,7 @@
     <string name="listening_sync_lastfm_home">打开 Last.fm 主页</string>
     <string name="listening_sync_playback_conditions">实际播放达到曲目时长的一半或 4 分钟时提交，以先达到的条件为准。</string>
     <string name="listening_sync_privacy">凭据加密保存在本机。上传到 ListenBrainz 的播放记录在该平台公开。统计缓存按账号保存在本机，断开时清除。</string>
-    <string name="lastfm_settings_summary">将听歌记录同步到 Last.fm 和 ListenBrainz</string>
+    <string name="lastfm_settings_summary">在本机记录收听，或同步到 Last.fm 和 ListenBrainz</string>
     <string name="lastfm_description">Capsulyric 只会记录在解析规则中开启了 Last.fm 的播放器。歌名、歌手、专辑、时长和播放时间可能会发送给 Last.fm。API 凭据和 session key 会加密保存在本机，并排除在 Android 备份之外。常规应用导出不会包含这些数据；只有主动选择“敏感数据”并设置备份口令时，才会导出加密后的凭据。</string>
     <string name="lastfm_privacy_title">数据与隐私</string>
     <string name="lastfm_privacy_body">歌曲信息和播放时间会发送至所选平台。</string>
@@ -839,7 +842,7 @@
     <string name="faq_a_access_diagnostics">A：<b>缓存管理</b>与<b>重新匹配在线歌词</b>（在线歌词调试）位于应用设置中的<b>“歌词工具”</b>分类，其中<b>自定义匹配</b>功能位于“重新匹配在线歌词”页面内；同时在“关于”页面连续点击顶部头图可解锁设置底部的<b>“调试工具”</b>分类，<b>诊断工具</b>与<b>实验室</b>位于其中。</string>
     <string name="faq_q_offline_mode_online_lyrics">Q：完全离线模式会影响在线歌词吗？</string>
     <string name="faq_a_offline_mode_online_lyrics">A：会。开启<b>“完全离线模式”</b>后，所有在线歌词请求都会被禁用，同时也不会检查更新或加载其他需要联网的内容。\n\n
-如果你需要使用在线歌词，请先关闭“完全离线模式”。</string>
+如果你需要使用在线歌词，请先关闭“完全离线模式”。\n\n开启本机记录并完成播放器授权后，完全离线模式下仍可记录和查看本机听歌记录。</string>
     <string name="faq_cat_func">功能异常排查</string>
     <string name="faq_q_no_lyrics">Q：配置完成后歌词岛仍未正常显示？</string>
     <string name="faq_a_no_lyrics">A： 请按以下步骤进行标准化排查：\n\n
@@ -1390,7 +1393,7 @@
     <string name="cache_management_clear_image_cache">清空图片缓存</string>
     <string name="cache_management_danger_zone">危险操作</string>
     <string name="cache_management_clear_all_title">清空所有缓存数据</string>
-    <string name="cache_management_clear_all_desc">将同时删除歌词缓存和图片缓存，无法撤销。</string>
+    <string name="cache_management_clear_all_desc">将清除歌词缓存和图片缓存（含专辑缩略图），无法撤销。</string>
     <string name="cache_management_clear_all">清空全部缓存</string>
     <string name="cache_management_clear_all_app_data_title">清除所有应用数据</string>
     <string name="cache_management_clear_all_app_data_desc">将永久清除所有应用设置、解析规则、歌词缓存及登录凭据，应用将在清除后退出并恢复初始状态。</string>
@@ -1635,4 +1638,60 @@
     <string name="lyrimuse_import_recovery_failed">导入失败，原有歌词未能恢复。请先检查歌词缓存或还原备份。</string>
     <string name="lyrimuse_import_lastfm_done">Last.fm 登录信息已导入。</string>
     <string name="lyrimuse_import_lastfm_failed">Last.fm 登录信息保存失败，已完成的歌词导入仍保留。</string>
+
+    <string name="local_listening_title">本机记录</string>
+    <string name="local_listening_enable">开启本机记录</string>
+    <string name="local_listening_player">记录到本机</string>
+    <string name="local_listening_player_description">开启本机记录后，允许此播放器保存达标的收听记录。</string>
+    <string name="local_listening_player_template">使用此模板新建规则时，默认允许记录到本机。</string>
+    <string name="local_listening_active">记录中</string>
+    <string name="local_listening_disabled">尚未开启本机记录</string>
+    <string name="local_listening_empty">已开启，暂无记录</string>
+    <string name="local_listening_service_paused">已暂停，播放监听服务已关闭</string>
+    <string name="local_listening_permission_paused">已暂停，需要通知使用权才能记录</string>
+    <string name="local_listening_players_paused">已暂停，请在解析规则中授权至少一个播放器</string>
+    <string name="local_listening_settings">本机记录设置</string>
+    <string name="local_listening_data_help">仅记录时长已知且至少 30 秒的曲目。记录保存在本机，可在「备份与恢复」中主动导出。</string>
+    <string name="local_listening_clear">清空本机记录</string>
+    <string name="local_listening_clear_keep_covers">将清空本机收听记录和足迹统计，保留供 ListenBrainz 使用的专辑缩略图。</string>
+    <string name="local_listening_clear_with_covers">将清空本机收听记录、足迹统计和共享专辑缩略图。</string>
+    <string name="local_listening_clear_confirm">确定永久删除本机听歌记录吗？此操作无法撤销。</string>
+    <string name="local_listening_continue">继续</string>
+    <string name="local_listening_cleared">已清空本机听歌记录</string>
+    <string name="local_listening_clear_failed">未能完成本机收听数据清理</string>
+    <string name="local_listening_record_actions">收听记录操作</string>
+    <string name="local_listening_delete">删除这次收听</string>
+    <string name="local_listening_delete_message">删除 %2$s 记录的这次收听「%1$s」？</string>
+    <string name="local_listening_delete_failed">无法删除这次收听</string>
+    <string name="local_listening_read_failed">无法读取本机听歌记录</string>
+    <string name="local_listening_last_recorded">最近记录 %1$s</string>
+    <string name="local_listening_search_summary">在本机记录收听，离线查看记录和足迹</string>
+    <string name="listening_covers_title">专辑缩略图缓存</string>
+    <string name="listening_covers_count">已缓存封面</string>
+    <string name="listening_covers_clear">清空专辑缩略图</string>
+    <string name="listening_covers_cleared">已清空专辑缩略图缓存</string>
+    <string name="listening_covers_clear_failed">无法清空专辑缩略图缓存</string>
+    <string name="backup_listening_category">本机听歌记录</string>
+    <string name="backup_listening_history">收听记录</string>
+    <string name="backup_listening_privacy">这些可选项可能包含个人收听痕迹，持有 ZIP 文件的人可以读取。</string>
+    <string name="backup_listening_restore_mode">恢复听歌数据</string>
+    <string name="backup_listening_merge">合并到本机已有数据</string>
+    <string name="backup_listening_replace">覆盖本机中选中的数据</string>
+    <string name="backup_listening_item_count">%1$s（%2$d 条）</string>
+    <string name="backup_listening_upgrade">请升级 Capsulyric 后再恢复此听歌备份。</string>
+    <string name="backup_listening_invalid">无法校验备份里的听歌数据库。</string>
+    <string name="backup_listening_history_failed">无法恢复本机听歌记录。</string>
+    <string name="backup_listening_covers_failed">无法恢复专辑缩略图。</string>
+    <string name="backup_listening_history_restored">已恢复收听记录 %1$d 条</string>
+    <string name="backup_listening_covers_restored">已恢复专辑缩略图 %1$d 张</string>
+    <string name="backup_progress_listening_validate">校验听歌数据库</string>
+    <string name="backup_progress_listening_migrate">升级备份数据库结构</string>
+    <string name="backup_progress_listening_history">恢复本机听歌记录</string>
+    <string name="backup_progress_listening_covers">恢复专辑缩略图</string>
+    <string name="backup_dialog_expand_category">展开类别</string>
+    <string name="backup_dialog_collapse_category">折叠类别</string>
+    <string name="backup_listening_history_exported">已导出收听记录 %1$d 条</string>
+    <string name="backup_listening_covers_exported">已导出专辑缩略图 %1$d 张</string>
+    <string name="local_listening_toolbar">本机记录</string>
+    <string name="local_listening_players_hint">在解析规则中选择允许记录的播放器。</string>
 </resources>

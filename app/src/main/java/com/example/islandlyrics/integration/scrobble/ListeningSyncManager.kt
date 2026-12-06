@@ -1,6 +1,7 @@
 package com.example.islandlyrics.integration.scrobble
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
@@ -13,10 +14,14 @@ import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmScrobbleManager
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.listenbrainz.ListenBrainzUploads
+import com.example.islandlyrics.integration.listenbrainz.PendingListenBrainzListen
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
+import java.security.MessageDigest
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +34,9 @@ internal class ListeningSyncManager private constructor(private val context: Con
     private val lastFm = LastFmScrobbleManager(context)
     private val listenBrainzStore = ListenBrainzSecureStore(context)
     private val listenBrainz = ListenBrainzApiClient(networkAllowed = ::networkAllowed)
+    private val listenBrainzUploads = ListenBrainzUploads.of(context)
+    private val local = LocalListeningHistoryRepository.of(context)
+    private val covers = ListeningCoverStore.of(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Paused players can temporarily disappear from getActiveSessions.
     private val sessions = LinkedHashMap<MediaSession.Token, ActivePlay>(4, 0.75f, true)
@@ -45,8 +53,9 @@ internal class ListeningSyncManager private constructor(private val context: Con
             val token = controller?.sessionToken
             val state = controller?.playbackState
             if (token != null && state?.state == PlaybackState.STATE_STOPPED) sessions.remove(token)
+            var coverMetadata: MediaMetadata? = null
             val sample = if (info != null && controller != null && state != null) {
-                readListeningSample(info, controller, state)
+                readListeningSample(info, controller, state) { coverMetadata = it }
             } else null
             if (token == null || sample == null) {
                 interrupt()
@@ -57,37 +66,57 @@ internal class ListeningSyncManager private constructor(private val context: Con
             val active = if (previous == null || !previous.play.matches(sample) ||
                 previous.play.isNaturalRepeat(sample)
             ) {
-                newPlay(sample, rule).also {
+                ActivePlay(ListeningPlay(sample)).also {
                     sessions[token] = it
                     if (sessions.size > 8) sessions.remove(sessions.keys.first())
                 }
             } else previous
             if (selected !== active) selected?.play?.interrupt()
             selected = active
-            if (!networkAllowed()) {
-                active.play.interrupt()
-                return
+            val cloud = shouldSampleCloud()
+            val localAllowed = local.canRecord(rule)
+            val localPolicy = local.policyVersion
+            if (active.localPolicy != localPolicy) {
+                active.localPolicy = localPolicy
+                active.play.resetLocalListening()
+                active.localStartedAt = null
             }
+            val wallTimeMs = System.currentTimeMillis()
+            if (localAllowed && active.localStartedAt == null) {
+                active.localStartedAt = wallTimeMs to sample.sampledAtMs
+            } else if (!localAllowed) {
+                active.localStartedAt = null
+            }
+            if (cloud && active.cloudStartedAt == null) bindCloud(active, rule, wallTimeMs / 1_000)
+            active.play.advance(sample, cloud, localAllowed)
+            local.publishPlaying(if (localAllowed) sample.toTrack() else null)
 
-            active.play.advance(sample)
+            val artwork by lazy(LazyThreadSafetyMode.NONE) { captureCover(sample, coverMetadata) }
+            if (localAllowed && active.play.reserveLocalListen()) {
+                submitLocal(active, sample, artwork, localPolicy)
+            }
+            if (!cloud) return
             if (!isSelected(rule, ListeningDestination.LAST_FM)) active.lastFm = null
             if (!isSelected(rule, ListeningDestination.LISTENBRAINZ)) active.listenBrainz = null
             active.lastFm?.let { credentials ->
                 submitLastFm(active, credentials)
             }
             active.listenBrainz?.let { account ->
-                submitListenBrainz(active, account)
+                submitListenBrainz(active, account) { artwork }
             }
         }
     }
 
-    fun shouldSample(): Boolean = networkAllowed() &&
+    fun shouldSample(): Boolean = local.enabled && local.playbackAvailable || shouldSampleCloud()
+
+    private fun shouldSampleCloud(): Boolean = networkAllowed() &&
         (AppPreferences.isLastFmEnabled(prefs) || AppPreferences.isListenBrainzEnabled(prefs))
 
     @Synchronized
     fun interrupt() {
         selected?.play?.interrupt()
         selected = null
+        local.publishPlaying(null)
     }
 
     @Synchronized
@@ -100,6 +129,7 @@ internal class ListeningSyncManager private constructor(private val context: Con
             }
         }
         change()
+        if (destination == ListeningDestination.LISTENBRAINZ) listenBrainzUploads.schedule(replace = true)
     }
 
     private fun launchSubmission(destination: ListeningDestination, submit: suspend () -> Unit) {
@@ -109,15 +139,42 @@ internal class ListeningSyncManager private constructor(private val context: Con
         job.start()
     }
 
-    private fun newPlay(sample: ListeningSample, rule: ParserRule?): ActivePlay {
-        val active = ActivePlay(ListeningPlay(sample, System.currentTimeMillis() / 1_000))
-        if (networkAllowed()) {
-            if (isSelected(rule, ListeningDestination.LAST_FM)) active.lastFm = lastFm.connectedAccount()
-            if (isSelected(rule, ListeningDestination.LISTENBRAINZ)) {
-                active.listenBrainz = listenBrainzStore.getAccount()?.takeIf { it.userName != null }
+    private fun bindCloud(active: ActivePlay, rule: ParserRule?, startedAt: Long) {
+        active.cloudStartedAt = startedAt
+        if (isSelected(rule, ListeningDestination.LAST_FM)) active.lastFm = lastFm.connectedAccount()
+        if (isSelected(rule, ListeningDestination.LISTENBRAINZ)) {
+            active.listenBrainz = listenBrainzStore.getAccount()?.takeIf { it.userName != null }
+        }
+    }
+
+    private fun submitLocal(active: ActivePlay, sample: ListeningSample, artwork: CoverCandidate?, policy: Long) {
+        val (wallTimeMs, elapsedTimeMs) = requireNotNull(active.localStartedAt)
+        val generation = local.captureGeneration
+        val listenedMs = active.play.localListenedMs
+        scope.launch {
+            val event = sample.localEvent(wallTimeMs, elapsedTimeMs, listenedMs) ?: return@launch
+            val added = runCatching { local.append(event, generation, policy) }.getOrElse {
+                AppLogger.getInstance().e("LocalListening", "Could not save a local listen")
+                return@launch
+            }
+            if (added && artwork != null) saveCover(artwork) {
+                generation == local.captureGeneration && policy == local.policyVersion && local.enabled
             }
         }
-        return active
+    }
+
+    private fun captureCover(sample: ListeningSample, metadata: MediaMetadata?): CoverCandidate? {
+        val bitmap = runCatching {
+            metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        }.getOrNull()
+        return bitmap?.takeUnless(Bitmap::isRecycled)?.let { CoverCandidate(sample.toTrack(), it, covers.generation) }
+    }
+
+    private fun saveCover(artwork: CoverCandidate, allowed: () -> Boolean) {
+        scope.launch {
+            val key = listeningCoverKey(artwork.track) ?: return@launch
+            covers.save(key, artwork.bitmap, artwork.generation, allowed)
+        }
     }
 
     private fun submitLastFm(
@@ -129,34 +186,46 @@ internal class ListeningSyncManager private constructor(private val context: Con
         val sample = active.play.sample
         launchSubmission(destination) {
             if (!canSend(active, destination, update) || !lastFm.isSameAccount(credentials)) return@launchSubmission
-            lastFm.submit(credentials, sample, update, active.play.startedAt)
+            lastFm.submit(credentials, sample, update, requireNotNull(active.cloudStartedAt))
         }
     }
 
     private fun submitListenBrainz(
         active: ActivePlay,
         account: ListenBrainzSecureStore.Account,
+        artwork: () -> CoverCandidate?,
     ) {
         val destination = ListeningDestination.LISTENBRAINZ
         val update = active.play.reserveUpdate(destination) ?: return
         val sample = active.play.sample
-        launchSubmission(destination) {
-            listenBrainz.submit(
-                token = account.token,
-                title = sample.title,
-                artist = sample.artist,
-                album = sample.album,
-                durationMs = sample.durationMs,
-                listenedAt = active.play.startedAt.takeIf { update == ListeningUpdate.LISTEN },
-                canSend = {
+        if (update == ListeningUpdate.NOW_PLAYING) {
+            if (!listenBrainzUploads.hasValidatedNetwork()) return
+            launchSubmission(destination) {
+                listenBrainz.submit(account.token, sample.title, sample.artist, sample.album, sample.durationMs, null) {
                     canSend(active, destination, update) && listenBrainzStore.getAccount() == account
-                },
-            ).onSuccess {
-                if (update == ListeningUpdate.LISTEN && listenBrainzStore.getAccount() == account) {
-                    ListeningSyncReadRepository.of(context).listenSubmitted(account)
+                }.onFailure {
+                    AppLogger.getInstance().e("ListenBrainz", "Could not report now playing")
                 }
-            }.onFailure {
-                AppLogger.getInstance().e("ListenBrainz", "ListenBrainz submission skipped or failed")
+            }
+            return
+        }
+
+        val entry = PendingListenBrainzListen(requireNotNull(active.cloudStartedAt), sample.toTrack(),
+            sample.durationMs, sample.packageName)
+        val repository = ListeningSyncReadRepository.of(context)
+        val coverGeneration = repository.cloudCoverGeneration
+        val cover = artwork()
+        scope.launch {
+            try {
+                listenBrainzUploads.enqueue(account, entry) {
+                    if (cover != null) saveCover(cover) {
+                        repository.cloudCoverGeneration == coverGeneration && listenBrainzStore.getAccount() == account
+                    }
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                AppLogger.getInstance().e("ListenBrainz", "Could not process the queued listen")
             }
         }
     }
@@ -189,13 +258,21 @@ internal class ListeningSyncManager private constructor(private val context: Con
     private class ActivePlay(val play: ListeningPlay) {
         var lastFm: LastFmCredentials? = null
         var listenBrainz: ListenBrainzSecureStore.Account? = null
+        var cloudStartedAt: Long? = null
+        var localStartedAt: Pair<Long, Long>? = null
+        var localPolicy: Long = -1
     }
+
+    private data class CoverCandidate(val track: ListeningTrack, val bitmap: Bitmap, val generation: Long)
 
     companion object {
         @Volatile private var instance: ListeningSyncManager? = null
 
-        fun of(context: Context): ListeningSyncManager = instance ?: synchronized(this) {
-            instance ?: ListeningSyncManager(context.applicationContext).also { instance = it }
+        fun of(context: Context): ListeningSyncManager {
+            val app = context.applicationContext
+            return instance?.takeIf { it.context === app } ?: synchronized(this) {
+                instance?.takeIf { it.context === app } ?: ListeningSyncManager(app).also { instance = it }
+            }
         }
     }
 }
@@ -204,6 +281,7 @@ internal fun readListeningSample(
     info: LyricRepository.MediaInfo,
     controller: MediaController,
     state: PlaybackState,
+    coverMetadata: (MediaMetadata) -> Unit = {},
 ): ListeningSample? {
     if (info.mediaSessionToken != controller.sessionToken || info.packageName != controller.packageName ||
         state.state != PlaybackState.STATE_PLAYING || state.position < 0 ||
@@ -236,6 +314,8 @@ internal fun readListeningSample(
     val stateAdvance = (sinceStateUpdate * state.playbackSpeed).toLong()
     if (sinceStateUpdate < 0 || abs(latest.position - state.position - stateAdvance) > 250L) return null
 
+    // Only hand out the already checked snapshot, including its album identity.
+    if (metadata.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty() == info.album) coverMetadata(metadata)
     return ListeningSample(
         packageName = info.packageName,
         title = info.title,
@@ -265,7 +345,22 @@ internal data class ListeningSample(
     val durationMs: Long,
     val speed: Float,
     val sampledAtMs: Long,
-)
+) {
+    fun toTrack() = ListeningTrack(title, artist, album)
+
+    fun localEvent(wallTimeMs: Long, elapsedTimeMs: Long, listenedMs: Long): LocalListeningEvent? {
+        val at = wallTimeMs / 1_000
+        if (at !in 0..MAX_LISTENING_EPOCH_SECONDS || durationMs < LOCAL_MIN_DURATION_MS ||
+            packageName.toByteArray().size > 255 ||
+            listOf(title, artist, album.orEmpty()).any { it.toByteArray().size > MAX_LISTENING_TEXT_BYTES }
+        ) return null
+        val identity = listOf(wallTimeMs.toString(), elapsedTimeMs.toString(), packageName,
+            title.normalized(), artist.normalized(), album.orEmpty().normalized())
+            .joinToString("") { "${it.length}:$it" }
+        val event = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8)).copyOf(16)
+        return LocalListeningEvent(at, event, toTrack(), packageName, durationMs, listenedMs)
+    }
+}
 
 internal enum class ListeningDestination(val minimumDurationMs: Long) {
     LAST_FM(30_000), LISTENBRAINZ(1)
@@ -273,13 +368,18 @@ internal enum class ListeningDestination(val minimumDurationMs: Long) {
 
 internal enum class ListeningUpdate { NOW_PLAYING, LISTEN }
 
-internal class ListeningPlay(initialSample: ListeningSample, val startedAt: Long) {
+internal class ListeningPlay(initialSample: ListeningSample) {
     val packageName = initialSample.packageName
     var sample = initialSample
         private set
     var listenedMs = 0L
         private set
+    var localListenedMs = 0L
+        private set
     private var previous: ListeningSample? = null
+    private var previousCloud = false
+    private var previousLocal = false
+    private var recordedLocal = false
     private val nowPlaying = mutableSetOf<ListeningDestination>()
     private val listens = mutableSetOf<ListeningDestination>()
 
@@ -292,16 +392,26 @@ internal class ListeningPlay(initialSample: ListeningSample, val startedAt: Long
         previous = null
     }
 
-    fun advance(next: ListeningSample) {
+    fun resetLocalListening() {
+        localListenedMs = 0
+        previousLocal = false
+    }
+
+    fun advance(next: ListeningSample, cloud: Boolean = true, local: Boolean = false) {
         val before = previous
         if (before != null) {
             val interval = next.sampledAtMs - before.sampledAtMs
             val played = next.positionMs - before.positionMs
             if (isContinuous(before, next, played)) {
-                listenedMs += minOf(interval, (played / before.speed).toLong())
+                val elapsed = minOf(interval, (played / before.speed).toLong())
+                if (cloud && previousCloud) listenedMs += elapsed
+                if (local && previousLocal) localListenedMs += elapsed
             }
         }
         previous = next
+        previousCloud = cloud
+        previousLocal = local
+        if (!local) localListenedMs = 0
         sample = next
     }
 
@@ -317,10 +427,18 @@ internal class ListeningPlay(initialSample: ListeningSample, val startedAt: Long
 
     fun reserveUpdate(destination: ListeningDestination): ListeningUpdate? {
         if (nowPlaying.add(destination)) return ListeningUpdate.NOW_PLAYING
-        val duration = sample.durationMs
-        if (duration < destination.minimumDurationMs || listenedMs < minOf(duration / 2, 240_000L)) return null
+        if (!qualifies(destination.minimumDurationMs, listenedMs)) return null
         return ListeningUpdate.LISTEN.takeIf { listens.add(destination) }
     }
+
+    fun reserveLocalListen(): Boolean {
+        if (recordedLocal || !qualifies(LOCAL_MIN_DURATION_MS, localListenedMs)) return false
+        recordedLocal = true
+        return true
+    }
+
+    private fun qualifies(minimumDurationMs: Long, elapsed: Long): Boolean =
+        sample.durationMs >= minimumDurationMs && elapsed >= minOf(sample.durationMs / 2, 240_000L)
 
     private fun isContinuous(before: ListeningSample, next: ListeningSample, played: Long): Boolean {
         val interval = next.sampledAtMs - before.sampledAtMs
@@ -329,3 +447,5 @@ internal class ListeningPlay(initialSample: ListeningSample, val startedAt: Long
         return abs(played - expected) <= 250f
     }
 }
+
+private const val LOCAL_MIN_DURATION_MS = 30_000L

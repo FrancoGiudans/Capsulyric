@@ -2,6 +2,8 @@ package com.example.islandlyrics.core.settings
 
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.database.sqlite.SQLiteDatabase
+import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -14,7 +16,27 @@ import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.scrobble.LISTENING_MANIFEST_ENTRY
+import com.example.islandlyrics.integration.scrobble.ListeningCoverStore
+import com.example.islandlyrics.integration.scrobble.ListeningDatabaseEntry
+import com.example.islandlyrics.integration.scrobble.ListeningDatabaseKind
+import com.example.islandlyrics.integration.scrobble.ListeningFootprintStore
+import com.example.islandlyrics.integration.scrobble.ListeningDashboard
+import com.example.islandlyrics.integration.scrobble.ListeningHistoryScope
+import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
+import com.example.islandlyrics.integration.scrobble.ListeningTrack
+import com.example.islandlyrics.integration.scrobble.LocalHistoryRequest
+import com.example.islandlyrics.integration.scrobble.LocalListeningEvent
+import com.example.islandlyrics.integration.scrobble.LocalListeningHistoryRepository
+import com.example.islandlyrics.integration.scrobble.footprintCalendar
+import com.example.islandlyrics.integration.scrobble.listeningCoverKey
+import com.example.islandlyrics.integration.scrobble.listeningDatabaseEntry
+import com.example.islandlyrics.integration.scrobble.listeningManifest
+import com.example.islandlyrics.integration.scrobble.listeningTotalCount
+import com.example.islandlyrics.integration.scrobble.openLocalHistory
 import com.example.islandlyrics.integration.scrobble.readListeningSample
+import com.example.islandlyrics.integration.scrobble.replaceListeningDatabase
+import com.example.islandlyrics.integration.scrobble.writeListeningSnapshot
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
@@ -23,7 +45,9 @@ import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
 import java.io.File
 import java.util.UUID
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -49,6 +73,7 @@ class ListeningSyncBackupTest {
         override fun getApplicationContext() = this
         override fun getCacheDir() = files
         override fun getFilesDir() = files
+        override fun getNoBackupFilesDir() = files
         override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
             super.getSharedPreferences("${prefix}_$name".also { preferenceNames += it }, mode)
     }
@@ -271,6 +296,211 @@ class ListeningSyncBackupTest {
         assertEquals(0, SettingsBackupManager.importFromZip(context, uri, emptySet()).lyricCacheCount)
         assertEquals(1, SettingsBackupManager.importFromZip(context, uri, setOf("lyric_cache")).lyricCacheCount)
         assertEquals(track.title, OnlineLyricCacheStore(context).getLyricCacheSummaries().single().title)
+    }
+
+    @Test fun listeningBackupIsOptInAndMergeAndReplaceRestoreOnlyTheSelectedDatabases() = runBlocking {
+        val history = ListeningFootprintStore.of(context)
+        val covers = ListeningCoverStore.of(context)
+        val track = ListeningTrack("Fixture song", "Fixture artist", "Fixture album")
+        appendListen(history, track, 1)
+        val key = checkNotNull(listeningCoverKey(track))
+        covers.save(key, Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888), covers.generation) { true }
+        val normalZip = File(files, "normal.zip")
+        assertTrue(SettingsBackupManager.exportToUri(context, Uri.fromFile(normalZip)).success)
+        ZipFile(normalZip).use { zip -> assertNull(zip.getEntry(LISTENING_MANIFEST_ENTRY)) }
+
+        val items = BackupCategories.LISTENING_LEAVES
+        val backup = File(files, "listening.zip")
+        val uri = Uri.fromFile(backup)
+        val exported = SettingsBackupManager.exportToZip(context, uri, items, false)
+        assertTrue(exported.error, exported.success)
+        assertEquals(1L, exported.listeningHistoryCount)
+        assertEquals(1L, exported.listeningCoverCount)
+        ZipFile(backup).use { zip ->
+            assertEquals(setOf("settings.json", LISTENING_MANIFEST_ENTRY,
+                ListeningDatabaseKind.HISTORY.entry, ListeningDatabaseKind.COVERS.entry),
+                zip.entries().asSequence().map(ZipEntry::getName).toSet())
+        }
+        val preview = SettingsBackupManager.previewImportFile(context, uri)
+        assertTrue(preview.error, preview.success)
+        assertEquals(1L, preview.listeningHistory?.count)
+        assertEquals(1L, preview.listeningCovers?.count)
+        val merged = SettingsBackupManager.importFromZip(context, uri, items)
+        assertTrue(merged.error ?: merged.listeningErrors.toString(), merged.success)
+        assertEquals(0L, merged.listeningHistoryCount)
+        assertEquals(0L, merged.listeningCoverCount)
+
+        appendListen(history, track.copy(title = "Extra"), 2)
+        covers.clear()
+        val replaced = SettingsBackupManager.importFromZip(context, uri, setOf(BackupCategories.LISTENING_HISTORY_LEAF_ID),
+            listeningImportMode = SettingsBackupManager.ListeningImportMode.Replace)
+        assertTrue(replaced.error ?: replaced.listeningErrors.toString(), replaced.success)
+        assertEquals(1L, history.readDevice { db, _ -> db?.listeningTotalCount() })
+        assertEquals(0L, covers.statistics().count)
+        val restoredCovers = SettingsBackupManager.importFromZip(context, uri, setOf(BackupCategories.LISTENING_COVERS_LEAF_ID))
+        assertTrue(restoredCovers.error ?: restoredCovers.listeningErrors.toString(), restoredCovers.success)
+        assertNotNull(covers.load(key))
+        assertFalse(LocalListeningHistoryRepository.of(context).enabled)
+    }
+
+    @Test fun offlineDeviceAuthorizationAndHistoryWorkWithTheCloudSwitchOff() = runBlocking {
+        prefs.edit {
+            putBoolean(AppPreferences.Keys.FULLY_OFFLINE_MODE, true)
+            putBoolean(AppPreferences.Keys.LISTENING_SYNC_ENABLED, false)
+        }
+        val authorized = ParserRule(firstPlayer, useLocalListening = true)
+        val other = ParserRule(secondPlayer)
+        ParserRuleHelper.saveRules(context, listOf(authorized, other))
+        val device = LocalListeningHistoryRepository.of(context)
+        val manager = ListeningSyncManager.of(context)
+        assertFalse(manager.shouldSample())
+        assertFalse(device.canRecord(authorized))
+        device.setEnabled(true)
+        assertTrue(manager.shouldSample())
+        assertTrue(device.canRecord(authorized))
+        assertFalse(device.canRecord(other))
+
+        val track = ListeningTrack("Offline fixture", "Artist")
+        val now = System.currentTimeMillis() / 1000
+        val event = LocalListeningEvent(now, ByteArray(16), track, firstPlayer, 120_000L, 60_000L)
+        assertTrue(device.append(event, device.captureGeneration, device.policyVersion))
+        val calendar = footprintCalendar(now)
+        val dashboard = device.dashboard(ListeningDashboard(), calendar, now, true, null, LocalHistoryRequest(), track)
+        assertEquals(ListeningHistoryScope.Device, dashboard.historyScope)
+        assertEquals(1L, dashboard.localPlayingCount)
+        assertEquals(track, dashboard.localPage?.groups?.single()?.records?.single()?.track)
+        assertEquals(1L, device.footprint(calendar).history?.stats?.total)
+    }
+
+    @Test fun corruptDigestAndExternalSchemaAreRejectedBeforeAnyRestore() = runBlocking {
+        val history = ListeningFootprintStore.of(context)
+        appendListen(history, ListeningTrack("Current", "Artist"), 1)
+        val snapshot = File(files, "selected.db")
+        history.snapshotDevice(snapshot)
+        val kind = ListeningDatabaseKind.HISTORY
+        var manifest = listeningDatabaseEntry(kind, snapshot, 1)
+        val uri = Uri.fromFile(File(files, "invalid.zip"))
+        val selected = setOf(BackupCategories.LISTENING_HISTORY_LEAF_ID)
+
+        fun checkError(expected: SettingsBackupManager.ListeningImportError, outcome: SettingsBackupManager.ImportResult) {
+            assertFalse(outcome.success)
+            assertEquals(setOf(expected), outcome.listeningErrors)
+            assertEquals(1L, history.readDevice { db, _ -> db?.listeningTotalCount() })
+        }
+
+        writeListeningZip(checkNotNull(uri.path), snapshot, manifest.copy(sha256 = "0".repeat(64)))
+        checkError(SettingsBackupManager.ListeningImportError.INVALID_DATABASE,
+            SettingsBackupManager.importFromZip(context, uri, selected))
+
+        openLocalHistory(snapshot).use { db ->
+            db.execSQL("CREATE VIEW unexpected_listening_view AS SELECT at FROM history_plays")
+        }
+        manifest = listeningDatabaseEntry(kind, snapshot, 1)
+        writeListeningZip(checkNotNull(uri.path), snapshot, manifest)
+        checkError(SettingsBackupManager.ListeningImportError.INVALID_DATABASE,
+            SettingsBackupManager.importFromZip(context, uri, selected))
+
+        writeListeningZip(checkNotNull(uri.path), snapshot, manifest.copy(schema = kind.version + 1))
+        assertEquals(true, SettingsBackupManager.previewImportFile(context, uri).listeningHistory?.requiresUpgrade)
+        checkError(SettingsBackupManager.ListeningImportError.REQUIRES_UPGRADE,
+            SettingsBackupManager.importFromZip(context, uri, selected))
+
+        val invalidFile = File(files, "broken.db").apply { writeText("Invalid SQLite header") }
+        writeListeningZip(checkNotNull(uri.path), invalidFile, listeningDatabaseEntry(kind, invalidFile, 1))
+        checkError(SettingsBackupManager.ListeningImportError.INVALID_DATABASE,
+            SettingsBackupManager.importFromZip(context, uri, selected))
+    }
+
+    @Test fun oldLocalStructureMigratesBeforeReplaceAndAResumedImportDeduplicates() = runBlocking {
+        val history = ListeningFootprintStore.of(context)
+        appendListen(history, ListeningTrack("From backup", "Artist"), 1)
+        val snapshot = File(files, "old.db")
+        history.snapshotDevice(snapshot)
+        openLocalHistory(snapshot).use { db ->
+            for (index in listOf("history_track_credit", "history_track_release", "history_artist_credit")) {
+                db.execSQL("DROP INDEX $index")
+            }
+            for (column in listOf("player_package", "duration_ms", "listened_ms")) {
+                db.execSQL("ALTER TABLE history_plays DROP COLUMN $column")
+            }
+            db.version = 2
+        }
+        val uri = Uri.fromFile(File(files, "old.zip"))
+        writeListeningZip(checkNotNull(uri.path), snapshot,
+            listeningDatabaseEntry(ListeningDatabaseKind.HISTORY, snapshot, 1).copy(schema = 2))
+        history.clearDevice()
+        appendListen(history, ListeningTrack("Replaced", "Artist"), 2)
+        val selected = setOf(BackupCategories.LISTENING_HISTORY_LEAF_ID)
+        val stages = mutableListOf<SettingsBackupManager.ImportStage>()
+        val replaced = SettingsBackupManager.importFromZip(context, uri, selected, onProgress = { stages.add(it.stage) },
+            listeningImportMode = SettingsBackupManager.ListeningImportMode.Replace)
+        assertTrue(replaced.error ?: replaced.listeningErrors.toString(), replaced.success)
+        assertTrue(SettingsBackupManager.ImportStage.MIGRATING_LISTENING_DATABASES in stages)
+        val merged = SettingsBackupManager.importFromZip(context, uri, selected)
+        assertTrue(merged.error ?: merged.listeningErrors.toString(), merged.success)
+        assertEquals(0L, merged.listeningHistoryCount)
+        history.readDevice { db, _ ->
+            checkNotNull(db).rawQuery("SELECT title FROM history_tracks", null).use { row ->
+                assertTrue(row.moveToFirst())
+                assertEquals("From backup", row.getString(0))
+                assertFalse(row.moveToNext())
+            }
+        }
+    }
+
+    @Test fun failedReplacementVerificationRestoresThePreviousDatabase() {
+        val history = ListeningFootprintStore.of(context)
+        appendListen(history, ListeningTrack("One", "Artist"), 1)
+        val previous = File(files, "previous.db")
+        history.snapshotDevice(previous)
+        appendListen(history, ListeningTrack("Two", "Artist"), 2)
+        val source = File(files, "replacement.db")
+        history.snapshotDevice(source)
+        val failure = runCatching {
+            replaceListeningDatabase(previous, source, { rollback ->
+                openLocalHistory(previous).use { it.writeListeningSnapshot(rollback) }
+            }) {
+                assertEquals(2L, openLocalHistory(previous).use(SQLiteDatabase::listeningTotalCount))
+                error("fixture verification failure")
+            }
+        }.exceptionOrNull()
+        assertEquals("fixture verification failure", failure?.message)
+        assertEquals(1L, openLocalHistory(previous).use(SQLiteDatabase::listeningTotalCount))
+    }
+
+    @Test fun archiveWithAnEscapingEntryIsRejected() = runBlocking {
+        val archive = File(files, "outside.zip")
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("settings.json"))
+            zip.write("""{"schema_version":2,"categories":{}}""".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("../escaped-by-backup.json"))
+            zip.write("[]".toByteArray())
+            zip.closeEntry()
+        }
+        val uri = Uri.fromFile(archive)
+        assertFalse(SettingsBackupManager.previewImportFile(context, uri).success)
+        assertFalse(SettingsBackupManager.importFromZip(context, uri, emptySet()).success)
+        assertFalse(File(files.parentFile, "escaped-by-backup.json").exists())
+    }
+
+    private fun appendListen(history: ListeningFootprintStore, track: ListeningTrack, id: Byte) {
+        val event = LocalListeningEvent(100L + id, ByteArray(16) { id }, track, firstPlayer, 60_000L, 30_000L)
+        assertTrue(history.appendDevice(event, history.localCaptureGeneration, footprintCalendar()) { true })
+    }
+
+    private fun writeListeningZip(path: String, source: File, entry: ListeningDatabaseEntry) {
+        ZipOutputStream(File(path).outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("settings.json"))
+            zip.write("""{"schema_version":2,"categories":{}}""".toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry(LISTENING_MANIFEST_ENTRY))
+            zip.write(listeningManifest(listOf(entry), 10_000L).toByteArray())
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry(entry.kind.entry))
+            source.inputStream().use { it.copyTo(zip) }
+            zip.closeEntry()
+        }
     }
 
     private fun password() = "fixture backup password".toCharArray()

@@ -45,7 +45,8 @@ import com.example.islandlyrics.feature.settings.BackupImportStatus
 import com.example.islandlyrics.feature.settings.visibleStages
 import com.example.islandlyrics.feature.settings.CommunityDialogState
 import com.example.islandlyrics.feature.settings.CommunityMarkdownBody
-import com.example.islandlyrics.feature.settings.ParserBackupPreviewReader
+import com.example.islandlyrics.feature.settings.listeningMessages
+import com.example.islandlyrics.feature.settings.messageRes
 import com.example.islandlyrics.feature.settings.buildCommunityMarkdown
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -256,6 +257,7 @@ internal fun MiuixSettingsScreen(
     var showSensitiveExportPasswordDialog by remember { mutableStateOf(false) }
     var showImportPreviewDialog by remember { mutableStateOf(false) }
     var importPreviewResult by remember { mutableStateOf<PreviewResult?>(null) }
+    var listeningImportMode by remember { mutableStateOf(SettingsBackupManager.ListeningImportMode.Merge) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var selectedImportCategories by remember { mutableStateOf(setOf<String>()) }
     var selectedSensitiveImportItems by remember { mutableStateOf(emptySet<String>()) }
@@ -317,22 +319,28 @@ internal fun MiuixSettingsScreen(
                     selectedSensitiveItemIds = selectedSensitiveItemIds,
                     sensitivePassword = sensitivePassword,
                     parserImportMode = parserImportMode ?: SettingsBackupManager.ParserImportMode.Merge,
+                    listeningImportMode = listeningImportMode,
                 )
             } finally {
                 if (!preview.isZip) sensitivePassword?.fill('\u0000')
             }
-            if (result.success && result.parserConflicts.isNotEmpty()) {
+            if (result.parserConflicts.isNotEmpty()) {
                 parserConflicts = result.parserConflicts
                 pendingConflictRules = result.pendingParserRules
                 pendingConflictSelections = selectedLeafIds
                 conflictKeepExisting = emptySet()
                 showParserConflictDialog = true
+                val listeningMessages = result.listeningMessages(context)
+                if (listeningMessages.isNotEmpty()) snackbarHostState.showSnackbar(listeningMessages.joinToString("\n"))
             } else {
-                val sensitiveImportFailed = !result.success && selectedSensitiveItemIds.isNotEmpty()
+                val sensitiveImportFailed = !result.success && selectedSensitiveItemIds.isNotEmpty() && result.listeningErrors.isEmpty()
                 if (sensitiveImportFailed) {
                     showSensitiveImportPasswordDialog = true
                 }
-                val message = if (result.success) {
+                val listeningMessages = result.listeningMessages(context)
+                val message = if (result.listeningErrors.isNotEmpty()) {
+                    listeningMessages.joinToString("\n")
+                } else if (result.success) {
                     if (result.sensitiveItemCount > 0) {
                         String.format(
                             Locale.getDefault(),
@@ -358,9 +366,12 @@ internal fun MiuixSettingsScreen(
                         backupImportFailedText
                     }
                 }
-                snackbarHostState.showSnackbar(message = message)
+                val details = if (result.success) (listOfNotNull(message.takeIf { result.importedCount > 0 ||
+                    result.lyricCacheCount > 0 || result.sensitiveItemCount > 0 || listeningMessages.isEmpty() }) +
+                    listeningMessages).joinToString("\n") else message
+                snackbarHostState.showSnackbar(message = details)
             }
-            if (result.success || selectedSensitiveItemIds.isEmpty()) {
+            if (result.success || selectedSensitiveItemIds.isEmpty() || result.listeningErrors.isNotEmpty()) {
                 selectedSensitiveImportItems = emptySet()
                 pendingImportUri = null
                 importPreviewResult = null
@@ -427,7 +438,11 @@ internal fun MiuixSettingsScreen(
             } else {
                 backupExportFailedText
             }
-            snackbarHostState.showSnackbar(message = message)
+            val listeningMessages = result.listeningMessages(context)
+            val details = if (result.success) (listOfNotNull(message.takeIf { result.exportedCount > 0 ||
+                result.lyricCacheCount > 0 || result.sensitiveItemCount > 0 || listeningMessages.isEmpty() }) +
+                listeningMessages).joinToString("\n") else message
+            snackbarHostState.showSnackbar(message = details)
         }
     }
     val importSettingsLauncher = rememberLauncherForActivityResult(
@@ -439,8 +454,9 @@ internal fun MiuixSettingsScreen(
             val preview = backupImportCoordinator.preview(uri)
             if (preview.success) {
                 importPreviewResult = preview
+                listeningImportMode = SettingsBackupManager.ListeningImportMode.Merge
                 pendingImportUri = uri
-                val parserJson = ParserBackupPreviewReader.read(context, uri)
+                val parserJson = preview.parserRulesJson
                 val dynamicCategoriesList = BackupCategories.ALL_CATEGORIES.map { cat ->
                     when (cat.id) {
                         "parser_rules" -> cat.copy(
@@ -462,7 +478,8 @@ internal fun MiuixSettingsScreen(
                 }
                 showImportPreviewDialog = true
             } else {
-                snackbarHostState.showSnackbar(message = backupImportFailedText)
+                snackbarHostState.showSnackbar(message = preview.listeningError?.let { context.getString(it.messageRes()) }
+                    ?: backupImportFailedText)
             }
         }
     }
@@ -576,7 +593,11 @@ internal fun MiuixSettingsScreen(
                         SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> onOpenLocalLyricDirectories()
                         SettingsNavigationTarget.CACHE_MANAGEMENT -> onOpenCacheManagement?.invoke() ?: Unit
                         SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> onOpenOnlineLyricRematch?.invoke() ?: Unit
-                        SettingsNavigationTarget.LAST_FM -> onOpenLastFm?.invoke() ?: Unit
+                        SettingsNavigationTarget.LAST_FM -> {
+                            if (action.targetItemKey == null && onOpenLastFm != null) onOpenLastFm()
+                            else context.startActivity(Intent(context, LastFmSettingsActivity::class.java)
+                                .putExtra(LastFmSettingsActivity.EXTRA_TARGET_ITEM_KEY, action.targetItemKey))
+                        }
                         SettingsNavigationTarget.APPLE_MUSIC -> context.startActivity(Intent(context, com.example.islandlyrics.feature.applemusic.AppleMusicSettingsActivity::class.java))
                         SettingsNavigationTarget.FAQ -> onOpenFaq?.invoke() ?: Unit
                         SettingsNavigationTarget.COMMUNITY -> onOpenCommunity?.invoke() ?: Unit
@@ -1297,7 +1318,7 @@ internal fun MiuixSettingsScreen(
             if (cat.id == "parser_rules") cat.copy(subGroups = BackupCategories.parserAppSubGroups(context))
             else cat
         }
-        val exportCategories = exportPublicCategories + listOfNotNull(
+        val exportCategories = exportPublicCategories + BackupCategories.LOCAL_LISTENING + listOfNotNull(
             SettingsBackupManager.sensitiveExportCategory(context)
         )
         val defaultExportLeafIds = exportPublicCategories.flatMap { category ->
@@ -1331,17 +1352,15 @@ internal fun MiuixSettingsScreen(
         val importPublicCategories = BackupCategories.ALL_CATEGORIES.map { cat ->
             when (cat.id) {
                 "parser_rules" -> {
-                    val uri = pendingImportUri
-                    val parserJson = if (uri != null) {
-                        remember(uri) { ParserBackupPreviewReader.readBlocking(context, uri) }
-                    } else null
+                    val parserJson = importPreviewResult?.parserRulesJson
                     cat.copy(subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson, importPreviewResult?.hasParserTemplate == true))
                 }
                 else -> cat
             }
         }
         val importCategories = importPublicCategories + listOfNotNull(
-            importPreviewResult?.let { SettingsBackupManager.sensitiveImportCategory(it) }
+            importPreviewResult?.let(SettingsBackupManager::sensitiveImportCategory),
+            importPreviewResult?.let(SettingsBackupManager::listeningImportCategory),
         )
         MiuixBackupCategoryDialog(
             show = showImportPreviewDialog && importPreviewResult != null,
@@ -1349,6 +1368,8 @@ internal fun MiuixSettingsScreen(
             categories = importCategories,
             categoryKeyCounts = importPreviewResult?.categoryCounts,
             initialSelected = selectedImportCategories,
+            listeningMode = listeningImportMode,
+            onListeningModeChange = { listeningImportMode = it },
             onConfirm = { selected ->
                 val sensitiveItemIds = SettingsBackupManager.selectedSensitiveItemIds(selected)
                 val selectedLeafIds = selected - sensitiveItemIds
@@ -1686,6 +1707,10 @@ private fun miuixBackupProgressStageLabel(stage: SettingsBackupManager.ImportSta
             SettingsBackupManager.ImportStage.READING_BACKUP -> R.string.backup_progress_reading
             SettingsBackupManager.ImportStage.VERIFYING_SENSITIVE_DATA -> R.string.backup_progress_verifying
             SettingsBackupManager.ImportStage.EXTRACTING_ARCHIVE -> R.string.backup_progress_extracting
+            SettingsBackupManager.ImportStage.VERIFYING_LISTENING_DATABASES -> R.string.backup_progress_listening_validate
+            SettingsBackupManager.ImportStage.MIGRATING_LISTENING_DATABASES -> R.string.backup_progress_listening_migrate
+            SettingsBackupManager.ImportStage.RESTORING_LISTENING_HISTORY -> R.string.backup_progress_listening_history
+            SettingsBackupManager.ImportStage.RESTORING_LISTENING_COVERS -> R.string.backup_progress_listening_covers
             SettingsBackupManager.ImportStage.IMPORTING_SETTINGS -> R.string.backup_progress_settings
             SettingsBackupManager.ImportStage.IMPORTING_PARSER_RULES -> R.string.backup_progress_parser_rules
             SettingsBackupManager.ImportStage.IMPORTING_LYRIC_CACHE -> R.string.backup_progress_lyric_cache

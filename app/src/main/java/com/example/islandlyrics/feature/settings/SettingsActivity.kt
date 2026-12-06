@@ -143,7 +143,7 @@ class SettingsActivity : BaseActivity() {
                             SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> pushPage(SettingsPage.LocalLyricDirectories)
                             SettingsNavigationTarget.CACHE_MANAGEMENT -> pushPage(SettingsPage.CacheManagement)
                             SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> pushPage(SettingsPage.OnlineLyricDebug)
-                            SettingsNavigationTarget.LAST_FM -> pushPage(SettingsPage.LastFm)
+                            SettingsNavigationTarget.LAST_FM -> pushPage(SettingsPage.LastFm(action.targetItemKey))
                             SettingsNavigationTarget.APPLE_MUSIC -> startActivity(android.content.Intent(this@SettingsActivity, com.example.islandlyrics.feature.applemusic.AppleMusicSettingsActivity::class.java))
                             SettingsNavigationTarget.FAQ -> pushPage(SettingsPage.Faq)
                             SettingsNavigationTarget.COMMUNITY -> pushPage(SettingsPage.Community)
@@ -184,7 +184,7 @@ class SettingsActivity : BaseActivity() {
                                         pushPage(SettingsPage.LocalLyricDirectory(uri.toString(), name))
                                     },
                                     onOpenOnlineLyricRematch = { pushPage(SettingsPage.OnlineLyricDebug) },
-                                    onOpenLastFm = { pushPage(SettingsPage.LastFm) },
+                                    onOpenLastFm = { pushPage(SettingsPage.LastFm()) },
                                     onOpenCacheManagement = { pushPage(SettingsPage.CacheManagement) },
                                     onOpenLab = { pushPage(SettingsPage.Lab()) },
                                     onNavigateAction = ::handleNavigate,
@@ -229,7 +229,7 @@ class SettingsActivity : BaseActivity() {
                             SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> pushPage(SettingsPage.LocalLyricDirectories)
                             SettingsNavigationTarget.CACHE_MANAGEMENT -> pushPage(SettingsPage.CacheManagement)
                             SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> pushPage(SettingsPage.OnlineLyricDebug)
-                            SettingsNavigationTarget.LAST_FM -> pushPage(SettingsPage.LastFm)
+                            SettingsNavigationTarget.LAST_FM -> pushPage(SettingsPage.LastFm(action.targetItemKey))
                             SettingsNavigationTarget.APPLE_MUSIC -> startActivity(android.content.Intent(this@SettingsActivity, com.example.islandlyrics.feature.applemusic.AppleMusicSettingsActivity::class.java))
                             SettingsNavigationTarget.FAQ -> pushPage(SettingsPage.Faq)
                             SettingsNavigationTarget.COMMUNITY -> pushPage(SettingsPage.Community)
@@ -269,7 +269,7 @@ class SettingsActivity : BaseActivity() {
                                         pushPage(SettingsPage.LocalLyricDirectory(uri.toString(), name))
                                     },
                                     onOpenOnlineLyricRematch = { pushPage(SettingsPage.OnlineLyricDebug) },
-                                    onOpenLastFm = { pushPage(SettingsPage.LastFm) },
+                                    onOpenLastFm = { pushPage(SettingsPage.LastFm()) },
                                     onOpenCacheManagement = { pushPage(SettingsPage.CacheManagement) },
                                     onOpenLab = { pushPage(SettingsPage.Lab()) },
                                     onNavigateAction = ::handleNavigate
@@ -381,7 +381,7 @@ class SettingsActivity : BaseActivity() {
                 onOpenLogViewer = { onPushPage(SettingsPage.LogViewer) }
             )
             SettingsPage.OnlineLyricDebug -> OnlineLyricDebugScreen(onBack = onBack)
-            SettingsPage.LastFm -> LastFmSettingsScreen(onBack = onBack)
+            is SettingsPage.LastFm -> LastFmSettingsScreen(onBack = onBack, targetItemKey = page.targetItemKey)
             SettingsPage.CacheManagement -> CacheManagementScreen(onBack = onBack)
             is SettingsPage.Lab -> LabScreen(
                 onBack = onBack,
@@ -452,7 +452,7 @@ class SettingsActivity : BaseActivity() {
                 onOpenLogViewer = { onPushPage(SettingsPage.LogViewer) }
             )
             SettingsPage.OnlineLyricDebug -> MiuixOnlineLyricDebugScreen(onBack = onBack)
-            SettingsPage.LastFm -> MiuixLastFmSettingsScreen(onBack = onBack)
+            is SettingsPage.LastFm -> MiuixLastFmSettingsScreen(onBack = onBack, targetItemKey = page.targetItemKey)
             SettingsPage.CacheManagement -> MiuixCacheManagementScreen(onBack = onBack)
             is SettingsPage.Lab -> MiuixLabScreen(
                 onBack = onBack,
@@ -596,7 +596,7 @@ private sealed class SettingsPage {
     data object About : SettingsPage()
     data object Diagnostics : SettingsPage()
     data object OnlineLyricDebug : SettingsPage()
-    data object LastFm : SettingsPage()
+    data class LastFm(val targetItemKey: String? = null) : SettingsPage()
     data object CacheManagement : SettingsPage()
     data class Lab(val targetItemKey: String? = null) : SettingsPage()
     data object LogViewer : SettingsPage()

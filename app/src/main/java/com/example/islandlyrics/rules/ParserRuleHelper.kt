@@ -147,7 +147,8 @@ object ParserRuleHelper {
                             receiveLyriconRomanization = obj.optBoolean("receiveLyriconRomanization", false),
                             useLocalLyrics = obj.optBoolean("useLocalLyrics", false),
                             useLastFmScrobble = obj.optBoolean("useLastFmScrobble", false),
-                            useListenBrainzScrobble = obj.optBoolean("useListenBrainzScrobble", false)
+                            useListenBrainzScrobble = obj.optBoolean("useListenBrainzScrobble", false),
+                            useLocalListening = obj.optBoolean("useLocalListening", false),
                         )
                     )
                 }
@@ -334,6 +335,7 @@ object ParserRuleHelper {
             put("useLocalLyrics", rule.useLocalLyrics)
             put("useLastFmScrobble", rule.useLastFmScrobble)
             put("useListenBrainzScrobble", rule.useListenBrainzScrobble)
+            put("useLocalListening", rule.useLocalListening)
         }
     }
 
@@ -389,7 +391,8 @@ object ParserRuleHelper {
             receiveLyriconRomanization = obj.optBoolean("receiveLyriconRomanization", false),
             useLocalLyrics = obj.optBoolean("useLocalLyrics", false),
             useLastFmScrobble = obj.optBoolean("useLastFmScrobble", false),
-            useListenBrainzScrobble = obj.optBoolean("useListenBrainzScrobble", false)
+            useListenBrainzScrobble = obj.optBoolean("useListenBrainzScrobble", false),
+            useLocalListening = obj.optBoolean("useLocalListening", false),
         )
     }
 
@@ -440,7 +443,8 @@ object ParserRuleHelper {
             receiveLyriconTranslation = template.receiveLyriconTranslation,
             receiveLyriconRomanization = template.receiveLyriconRomanization,
             useLastFmScrobble = template.useLastFmScrobble,
-            useListenBrainzScrobble = template.useListenBrainzScrobble
+            useListenBrainzScrobble = template.useListenBrainzScrobble,
+            useLocalListening = template.useLocalListening,
         )
     }
     /**

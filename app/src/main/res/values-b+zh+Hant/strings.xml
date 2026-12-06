@@ -402,7 +402,7 @@
     <string name="listening_sync_profile">開啟個人主頁</string>
     <string name="listening_sync_edit_credentials">修改憑證</string>
     <string name="listening_sync_disconnect">中斷連線</string>
-    <string name="listening_sync_disconnect_history">將清除目前帳號的憑證和本機聽歌快取，並取消進行中的請求。</string>
+    <string name="listening_sync_disconnect_history">將清除目前帳號的憑證和本機聽歌快取。重新連線至此帳號後會繼續處理待上傳的紀錄。</string>
     <string name="listening_sync_disconnect_credentials">將清除目前帳號的憑證，並取消進行中的請求。</string>
     <string name="listening_sync_disconnect_failed">無法中斷帳號連線</string>
     <string name="listening_sync_disconnected">帳號已中斷連線</string>
@@ -510,6 +510,9 @@
     <string name="listening_sync_artist_count">%1$s · %2$s 次</string>
     <string name="listening_sync_play_count">%1$s 次</string>
     <string name="listening_sync_playing_now">正在播放</string>
+    <string name="listening_sync_pending_upload">待上傳</string>
+    <string name="listening_sync_pending_confirmation">待確認</string>
+    <string name="listening_sync_upload_rejected">上傳遭拒</string>
     <string name="listening_sync_just_now">剛剛</string>
     <string name="listening_sync_minutes">%1$d 分鐘前</string>
     <string name="listening_sync_hours">%1$d 小時前</string>
@@ -531,7 +534,7 @@
     <string name="listening_sync_lastfm_home">開啟 Last.fm 首頁</string>
     <string name="listening_sync_playback_conditions">實際播放達到曲目長度的一半或 4 分鐘時提交，以先達到的條件為準。</string>
     <string name="listening_sync_privacy">憑證加密儲存在本機。上傳至 ListenBrainz 的播放紀錄在該平台公開。統計快取按帳號儲存在本機，中斷連線時清除。</string>
-    <string name="lastfm_settings_summary">將聽歌記錄同步至 Last.fm 和 ListenBrainz</string>
+    <string name="lastfm_settings_summary">在本機記錄收聽，或同步至 Last.fm 和 ListenBrainz</string>
     <string name="lastfm_description">Capsulyric 僅為在解析規則中啟用了 Last.fm 的應用程式進行記錄。歌曲名稱、歌手、專輯、時長與時間戳可能會發送至 Last.fm。API 憑證與工作階段金鑰皆在裝置本機加密儲存，且排除在 Android 系統備份之外。一般應用程式資料匯出時不包含憑證，僅在您明確選擇加密敏感資料備份並輸入備份密碼時才會匯出。</string>
     <string name="lastfm_privacy_title">資料與隱私</string>
     <string name="lastfm_privacy_body">歌曲資訊和播放時間會傳送至所選平台。</string>
@@ -839,7 +842,7 @@
     <string name="faq_a_access_diagnostics">A：<b>快取管理</b>與<b>重新比對線上歌詞</b>位於應用程式設定中的<b>「歌詞工具」</b>分類，其中<b>自訂比對</b>功能位於「重新比對線上歌詞」頁面內；同時在「關於」頁面連續點擊頂部橫幅圖片 7 次可解鎖設定底部的<b>「偵錯工具」</b>分類，<b>診斷工具</b>與<b>實驗室</b>位於其中。</string>
     <string name="faq_q_offline_mode_online_lyrics">Q：完全離線模式會影響線上歌詞嗎？</string>
     <string name="faq_a_offline_mode_online_lyrics">A：會。開啟<b>「完全離線模式」</b>後，所有線上歌詞請求都會被停用，同時也不會檢查更新或載入其他需要聯網的內容。\n\n
-如果您需要使用線上歌詞，請先關閉「完全離線模式」。</string>
+如果您需要使用線上歌詞，請先關閉「完全離線模式」。\n\n開啟本機記錄並完成播放器授權後，完全離線模式下仍可記錄與查看本機聽歌記錄。</string>
     <string name="faq_cat_func">功能異常排查</string>
     <string name="faq_q_no_lyrics">Q：設定完成後歌詞島仍未正常顯示？</string>
     <string name="faq_a_no_lyrics">A： 請依以下步驟進行標準化排查：\n\n
@@ -1387,7 +1390,7 @@
     <string name="cache_management_clear_image_cache">清空圖片快取</string>
     <string name="cache_management_danger_zone">危險操作</string>
     <string name="cache_management_clear_all_title">清空所有快取</string>
-    <string name="cache_management_clear_all_desc">刪除所有已快取的歌詞與圖片檔案</string>
+    <string name="cache_management_clear_all_desc">將清除歌詞快取與圖片快取（含專輯縮圖），無法復原。</string>
     <string name="cache_management_clear_all">清空全部</string>
     <string name="cache_management_clear_all_app_data_title">清除所有應用程式資料</string>
     <string name="cache_management_clear_all_app_data_desc">將永久清除所有應用程式設定、解析規則、歌詞快取及登入憑據，應用程式將在清除後退出並恢復初始狀態。</string>
@@ -1596,4 +1599,60 @@
     <string name="lyrimuse_import_recovery_failed">匯入失敗，原有歌詞未能還原。請先檢查歌詞快取或還原備份。</string>
     <string name="lyrimuse_import_lastfm_done">Last.fm 登入資訊已匯入。</string>
     <string name="lyrimuse_import_lastfm_failed">Last.fm 登入資訊儲存失敗，已完成的歌詞匯入仍保留。</string>
+
+    <string name="local_listening_title">本機記錄</string>
+    <string name="local_listening_enable">開啟本機記錄</string>
+    <string name="local_listening_player">記錄到本機</string>
+    <string name="local_listening_player_description">開啟本機記錄後，允許此播放器儲存達標的收聽記錄。</string>
+    <string name="local_listening_player_template">使用此範本新增規則時，預設允許記錄到本機。</string>
+    <string name="local_listening_active">記錄中</string>
+    <string name="local_listening_disabled">尚未開啟本機記錄</string>
+    <string name="local_listening_empty">已開啟，暫無記錄</string>
+    <string name="local_listening_service_paused">已暫停，播放監聽服務已關閉</string>
+    <string name="local_listening_permission_paused">已暫停，需要通知存取權才能記錄</string>
+    <string name="local_listening_players_paused">已暫停，請在解析規則中授權至少一個播放器</string>
+    <string name="local_listening_settings">本機記錄設定</string>
+    <string name="local_listening_data_help">僅記錄時長已知且至少 30 秒的曲目。記錄保存在本機，可在「備份與還原」中手動匯出。</string>
+    <string name="local_listening_clear">清空本機記錄</string>
+    <string name="local_listening_clear_keep_covers">將清空本機收聽記錄與足跡統計，保留供 ListenBrainz 使用的專輯縮圖。</string>
+    <string name="local_listening_clear_with_covers">將清空本機收聽記錄、足跡統計與共用專輯縮圖。</string>
+    <string name="local_listening_clear_confirm">確定要永久刪除本機聽歌記錄嗎？此操作無法復原。</string>
+    <string name="local_listening_continue">繼續</string>
+    <string name="local_listening_cleared">已清空本機聽歌記錄</string>
+    <string name="local_listening_clear_failed">未能完成本機收聽資料清理</string>
+    <string name="local_listening_record_actions">收聽記錄操作</string>
+    <string name="local_listening_delete">刪除這次收聽</string>
+    <string name="local_listening_delete_message">刪除 %2$s 記錄的這次收聽「%1$s」？</string>
+    <string name="local_listening_delete_failed">無法刪除這次收聽</string>
+    <string name="local_listening_read_failed">無法讀取本機聽歌記錄</string>
+    <string name="local_listening_last_recorded">最近記錄 %1$s</string>
+    <string name="local_listening_search_summary">在本機記錄收聽，離線查看記錄與足跡</string>
+    <string name="listening_covers_title">專輯縮圖快取</string>
+    <string name="listening_covers_count">已快取封面</string>
+    <string name="listening_covers_clear">清空專輯縮圖</string>
+    <string name="listening_covers_cleared">已清空專輯縮圖快取</string>
+    <string name="listening_covers_clear_failed">無法清空專輯縮圖快取</string>
+    <string name="backup_listening_category">本機聽歌記錄</string>
+    <string name="backup_listening_history">收聽記錄</string>
+    <string name="backup_listening_privacy">這些選用項目可能包含個人收聽痕跡，持有 ZIP 檔案的人可以讀取。</string>
+    <string name="backup_listening_restore_mode">還原聽歌資料</string>
+    <string name="backup_listening_merge">合併到本機現有資料</string>
+    <string name="backup_listening_replace">覆蓋本機中選取的資料</string>
+    <string name="backup_listening_item_count">%1$s（%2$d 筆）</string>
+    <string name="backup_listening_upgrade">請升級 Capsulyric 後再還原此聽歌備份。</string>
+    <string name="backup_listening_invalid">無法驗證備份中的聽歌資料庫。</string>
+    <string name="backup_listening_history_failed">無法還原本機聽歌記錄。</string>
+    <string name="backup_listening_covers_failed">無法還原專輯縮圖。</string>
+    <string name="backup_listening_history_restored">已還原收聽記錄 %1$d 筆</string>
+    <string name="backup_listening_covers_restored">已還原專輯縮圖 %1$d 張</string>
+    <string name="backup_progress_listening_validate">驗證聽歌資料庫</string>
+    <string name="backup_progress_listening_migrate">升級備份資料庫結構</string>
+    <string name="backup_progress_listening_history">還原本機聽歌記錄</string>
+    <string name="backup_progress_listening_covers">還原專輯縮圖</string>
+    <string name="backup_dialog_expand_category">展開類別</string>
+    <string name="backup_dialog_collapse_category">收合類別</string>
+    <string name="backup_listening_history_exported">已匯出收聽記錄 %1$d 筆</string>
+    <string name="backup_listening_covers_exported">已匯出專輯縮圖 %1$d 張</string>
+    <string name="local_listening_toolbar">本機記錄</string>
+    <string name="local_listening_players_hint">在解析規則中選擇允許記錄的播放器。</string>
 </resources>

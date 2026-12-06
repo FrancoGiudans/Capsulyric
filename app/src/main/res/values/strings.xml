@@ -447,7 +447,7 @@
     <string name="listening_sync_profile">Open profile</string>
     <string name="listening_sync_edit_credentials">Edit credentials</string>
     <string name="listening_sync_disconnect">Disconnect</string>
-    <string name="listening_sync_disconnect_history">This removes this account’s credentials and local listening history cache, and cancels its pending requests.</string>
+    <string name="listening_sync_disconnect_history">This removes this account’s credentials and local listening history cache. Pending uploads pause until you reconnect this account.</string>
     <string name="listening_sync_disconnect_credentials">This removes this account’s credentials and cancels its pending requests.</string>
     <string name="listening_sync_disconnect_failed">Could not disconnect the account</string>
     <string name="listening_sync_disconnected">Account disconnected</string>
@@ -555,6 +555,9 @@
     <string name="listening_sync_artist_count">%1$s · %2$s plays</string>
     <string name="listening_sync_play_count">%1$s plays</string>
     <string name="listening_sync_playing_now">Playing</string>
+    <string name="listening_sync_pending_upload">Pending upload</string>
+    <string name="listening_sync_pending_confirmation">Verifying upload</string>
+    <string name="listening_sync_upload_rejected">Upload rejected</string>
     <string name="listening_sync_just_now">just now</string>
     <string name="listening_sync_minutes">%1$d min ago</string>
     <string name="listening_sync_hours">%1$d hr ago</string>
@@ -576,7 +579,7 @@
     <string name="listening_sync_lastfm_home">Open Last.fm</string>
     <string name="listening_sync_playback_conditions">Qualified playback is reported after half the track or four minutes, whichever comes first.</string>
     <string name="listening_sync_privacy">Credentials are encrypted locally. ListenBrainz listens are public on that service. Cached stats are stored per account on this device and cleared on disconnect.</string>
-    <string name="lastfm_settings_summary">Sync listening history to Last.fm and ListenBrainz</string>
+    <string name="lastfm_settings_summary">Record on this device or sync to Last.fm and ListenBrainz</string>
     <string name="lastfm_description">Capsulyric only scrobbles apps that have Last.fm enabled in parser rules. Track title, artist, album, duration, and timestamp may be sent to Last.fm. API credentials and session keys are encrypted on this device and excluded from Android backups. They are excluded from normal app exports and are included only when you explicitly select encrypted sensitive-data backup and provide a backup password.</string>
     <string name="lastfm_privacy_title">Data &amp; privacy</string>
     <string name="lastfm_privacy_body">The selected services receive track information and playback times.</string>
@@ -905,7 +908,7 @@ If online lyric results never update, or if you already corrected the match info
     <string name="faq_a_access_diagnostics">A: <b>Cache Management</b> and <b>Online Lyric Rematch</b> (debugging) are available directly in the <b>Lyric Tools</b> section of Settings, where <b>custom matching</b> is inside the "Online Lyric Rematch" page. Repeatedly tapping the header image on the <b>About</b> page unlocks the <b>Debug Tools</b> section at the bottom of App Settings, which contains the <b>Diagnostics Tool</b> and <b>Lab</b> features.</string>
     <string name="faq_q_offline_mode_online_lyrics">Q: Does Full Offline Mode affect online lyrics?</string>
     <string name="faq_a_offline_mode_online_lyrics">A: Yes. After <b>"Full Offline Mode"</b> is enabled, all online lyric requests are disabled. Update checks and other network-dependent content are also blocked.\n\n
-If you want to use online lyrics, please turn off Full Offline Mode first.</string>
+If you want to use online lyrics, please turn off Full Offline Mode first.\n\nOn-device listening history can still record and be viewed in Full Offline Mode after you enable it and allow a player.</string>
     <string name="faq_cat_func">Troubleshooting</string>
     <string name="faq_q_no_lyrics">Q: Troubleshooting: Lyrics/Island Not Displayed After Configuration?</string>
     <string name="faq_a_no_lyrics">A: Please perform the following standardized diagnostic steps:\n\n
@@ -1380,7 +1383,7 @@ Within the log interface, select the share/export icon. You can specify a timefr
     <string name="cache_management_clear_image_cache">Clear Image Cache</string>
     <string name="cache_management_danger_zone">Danger Zone</string>
     <string name="cache_management_clear_all_title">Clear All Cached Data</string>
-    <string name="cache_management_clear_all_desc">This will delete both lyric cache and image cache. This cannot be undone.</string>
+    <string name="cache_management_clear_all_desc">Deletes lyric and image caches, including album thumbnails. This cannot be undone.</string>
     <string name="cache_management_clear_all">Clear All Cache</string>
     <string name="cache_management_clear_all_app_data_title">Clear All Application Data</string>
     <string name="cache_management_clear_all_app_data_desc">Permanently erase all app settings, parser rules, lyric cache, and login credentials. The app will close and reset to initial state.</string>
@@ -1623,4 +1626,60 @@ Within the log interface, select the share/export icon. You can specify a timefr
     <string name="lyrimuse_import_recovery_failed">Import failed and the original lyrics could not be recovered. Check the lyric cache or restore a backup before retrying.</string>
     <string name="lyrimuse_import_lastfm_done">Last.fm sign-in information imported.</string>
     <string name="lyrimuse_import_lastfm_failed">Could not save Last.fm sign-in information. Any completed lyric import is kept.</string>
+
+    <string name="local_listening_title">On-device history</string>
+    <string name="local_listening_enable">Record on this device</string>
+    <string name="local_listening_player">Record on this device</string>
+    <string name="local_listening_player_description">Allow this player to save eligible listens when on-device recording is enabled.</string>
+    <string name="local_listening_player_template">Apply on-device recording permission to new rules created with this template.</string>
+    <string name="local_listening_active">Recording enabled</string>
+    <string name="local_listening_disabled">On-device recording is off</string>
+    <string name="local_listening_empty">No listens recorded yet</string>
+    <string name="local_listening_service_paused">Playback monitoring is off</string>
+    <string name="local_listening_permission_paused">Notification access is required to record listens</string>
+    <string name="local_listening_players_paused">Allow a player in Parser Rules to begin recording</string>
+    <string name="local_listening_settings">On-device history settings</string>
+    <string name="local_listening_data_help">Eligible tracks are at least 30 seconds long. Records stay on this device and can be exported from Backup &amp; Restore.</string>
+    <string name="local_listening_clear">Clear on-device history</string>
+    <string name="local_listening_clear_keep_covers">Clear all on-device listens and listening stats. Album thumbnails are kept for ListenBrainz.</string>
+    <string name="local_listening_clear_with_covers">Clear all on-device listens, listening stats, and shared album thumbnails.</string>
+    <string name="local_listening_clear_confirm">Permanently erase the on-device history? This cannot be undone.</string>
+    <string name="local_listening_continue">Continue</string>
+    <string name="local_listening_cleared">On-device history cleared</string>
+    <string name="local_listening_clear_failed">Could not finish clearing on-device listening data</string>
+    <string name="local_listening_record_actions">Listening record actions</string>
+    <string name="local_listening_delete">Delete this listen</string>
+    <string name="local_listening_delete_message">Delete the listen of %1$s recorded at %2$s?</string>
+    <string name="local_listening_delete_failed">Could not delete this listen</string>
+    <string name="local_listening_read_failed">Could not read on-device listening history</string>
+    <string name="local_listening_last_recorded">Last recorded %1$s</string>
+    <string name="local_listening_search_summary">Record listens privately and browse listening stats offline</string>
+    <string name="listening_covers_title">Album thumbnail cache</string>
+    <string name="listening_covers_count">Cached covers</string>
+    <string name="listening_covers_clear">Clear album thumbnails</string>
+    <string name="listening_covers_cleared">Album thumbnail cache cleared</string>
+    <string name="listening_covers_clear_failed">Could not clear the album thumbnail cache</string>
+    <string name="backup_listening_category">On-device listening data</string>
+    <string name="backup_listening_history">Listening records</string>
+    <string name="backup_listening_privacy">These optional items may reveal your listening history. Anyone with the ZIP can read them.</string>
+    <string name="backup_listening_restore_mode">Restore listening data</string>
+    <string name="backup_listening_merge">Merge with data on this device</string>
+    <string name="backup_listening_replace">Replace the selected data on this device</string>
+    <string name="backup_listening_item_count">%1$s (%2$d)</string>
+    <string name="backup_listening_upgrade">Update Capsulyric to restore this listening backup.</string>
+    <string name="backup_listening_invalid">Could not verify the listening database in this backup.</string>
+    <string name="backup_listening_history_failed">Could not restore the on-device history.</string>
+    <string name="backup_listening_covers_failed">Could not restore the album thumbnails.</string>
+    <string name="backup_listening_history_restored">Listening records restored: %1$d</string>
+    <string name="backup_listening_covers_restored">Album thumbnails restored: %1$d</string>
+    <string name="backup_progress_listening_validate">Checking listening databases</string>
+    <string name="backup_progress_listening_migrate">Upgrading the backup database structure</string>
+    <string name="backup_progress_listening_history">Restoring on-device history</string>
+    <string name="backup_progress_listening_covers">Restoring album thumbnails</string>
+    <string name="backup_dialog_expand_category">Expand category</string>
+    <string name="backup_dialog_collapse_category">Collapse category</string>
+    <string name="backup_listening_history_exported">Listening records exported: %1$d</string>
+    <string name="backup_listening_covers_exported">Album thumbnails exported: %1$d</string>
+    <string name="local_listening_toolbar">On device</string>
+    <string name="local_listening_players_hint">Choose which players can record in Parser Rules.</string>
 </resources>

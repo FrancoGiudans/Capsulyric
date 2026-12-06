@@ -2,10 +2,15 @@ package com.example.islandlyrics.integration.scrobble
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import androidx.core.database.sqlite.transaction
 import com.example.islandlyrics.integration.listenbrainz.toFootprintListen
 import java.io.File
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipFile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import okio.buffer
 import okio.source
 import org.json.JSONArray
@@ -35,12 +40,29 @@ internal data class StoredArtistMap(
     val notReady: Boolean = false,
 )
 
-internal class ListeningFootprintStore(context: Context) {
-    private val root = File(context.noBackupFilesDir, "listening_sync/footprint")
+internal sealed interface ListeningHistoryScope {
+    data object Device : ListeningHistoryScope
+    data class ListenBrainz(val user: String) : ListeningHistoryScope
+}
 
-    fun history(user: String, calendar: FootprintCalendar, checkActive: () -> Unit): StoredFootprint? {
+internal class ListeningFootprintStore private constructor(private val context: Context) {
+    private val root = File(context.noBackupFilesDir, "listening_sync")
+    private val locks = ConcurrentHashMap<ListeningHistoryScope, Any>()
+    private val device = ListeningHistoryScope.Device
+    private val mutableLocalRevision = MutableStateFlow(0L)
+    val localRevision = mutableLocalRevision.asStateFlow()
+    private val captureGeneration = AtomicLong()
+    val localCaptureGeneration: Long get() = captureGeneration.get()
+
+    private inline fun <T> locked(scope: ListeningHistoryScope, block: () -> T): T =
+        synchronized(locks.computeIfAbsent(scope) { Any() }, block)
+
+    private inline fun <T> account(user: String, block: () -> T): T =
+        locked(ListeningHistoryScope.ListenBrainz(user), block)
+
+    fun history(user: String, calendar: FootprintCalendar, checkActive: () -> Unit): StoredFootprint? = account(user) {
         if (!file(user).isFile) return null
-        return database(user).use { db ->
+        database(user).use { db ->
             val covered = db.meta("covered")?.toLong() ?: return@use null
             val synced = requireNotNull(db.meta("synced")).toLong()
             val stats = db.cachedStats(calendar) ?: db.aggregate(calendar, checkActive).also {
@@ -51,16 +73,16 @@ internal class ListeningFootprintStore(context: Context) {
         }
     }
 
-    fun <T> readLocal(user: String, read: SQLiteDatabase.(Long) -> T): T? {
+    fun <T> readLocal(user: String, read: SQLiteDatabase.(Long) -> T): T? = account(user) {
         if (!file(user).isFile) return null
-        return database(user).use { db ->
+        database(user).use { db ->
             if (db.version != HISTORY_VERSION) null else db.read(requireNotNull(db.meta("history_revision")).toLong())
         }
     }
 
-    fun pending(user: String): FootprintExportRequest? {
+    fun pending(user: String): FootprintExportRequest? = account(user) {
         if (!file(user).isFile) return null
-        return database(user).use { db ->
+        database(user).use { db ->
             db.meta("export")?.let { value ->
                 val json = JSONObject(value)
                 FootprintExportRequest(
@@ -76,7 +98,7 @@ internal class ListeningFootprintStore(context: Context) {
         }
     }
 
-    fun savePending(user: String, request: FootprintExportRequest) {
+    fun savePending(user: String, request: FootprintExportRequest) = account(user) {
         database(user).use { db ->
             db.meta("export", JSONObject().put("fresh_since", request.freshSince)
                 .put("from", request.from).put("to", request.to).put("id", request.id)
@@ -85,9 +107,9 @@ internal class ListeningFootprintStore(context: Context) {
         }
     }
 
-    fun artistMap(user: String, range: FootprintRange): StoredArtistMap? {
+    fun artistMap(user: String, range: FootprintRange): StoredArtistMap? = account(user) {
         if (!file(user).isFile) return null
-        return database(user).use { db ->
+        database(user).use { db ->
             db.meta("map_${range.name}")?.let { value ->
                 val json = JSONObject(value)
                 val map = json.optJSONObject("data")?.let { data ->
@@ -102,7 +124,7 @@ internal class ListeningFootprintStore(context: Context) {
         }
     }
 
-    fun saveArtistMap(user: String, range: FootprintRange, entry: StoredArtistMap) {
+    fun saveArtistMap(user: String, range: FootprintRange, entry: StoredArtistMap) = account(user) {
         val map = entry.value?.let { value ->
             JSONObject().put("from", value.from).put("to", value.to)
                 .put("regions", JSONArray(value.regions.map { region ->
@@ -115,16 +137,16 @@ internal class ListeningFootprintStore(context: Context) {
         }
     }
 
-    fun newArchive(user: String): File = File.createTempFile("export-", ".zip", accountDirectory(user).apply {
-        check(isDirectory || mkdirs())
-    })
+    fun newArchive(user: String): File = account(user) {
+        File.createTempFile("export-", ".zip", accountDirectory(user).apply { check(isDirectory || mkdirs()) })
+    }
 
-    fun removeArchives(user: String) {
+    fun removeArchives(user: String) = account(user) {
         accountDirectory(user).listFiles()?.filter { it.name.startsWith("export-") && it.extension == "zip" }
             ?.forEach { check(it.delete() || !it.exists()) }
     }
 
-    fun delete(user: String) {
+    fun delete(user: String) = account(user) {
         val directory = accountDirectory(user)
         check(!directory.exists() || directory.deleteRecursively())
     }
@@ -137,33 +159,156 @@ internal class ListeningFootprintStore(context: Context) {
         calendar: FootprintCalendar,
         checkActive: () -> Unit,
         read: ((FootprintListen) -> Unit) -> Unit,
-    ): StoredFootprint = database(user).use { db ->
-        db.beginTransaction()
-        try {
-            if (db.version != HISTORY_VERSION) {
-                check(from == null)
-                db.createListeningHistory()
-                db.version = HISTORY_VERSION
-                db.execSQL("DROP TABLE IF EXISTS listens")
+    ): StoredFootprint = account(user) {
+        database(user).use { db ->
+            db.transaction {
+                if (version != HISTORY_VERSION) {
+                    check(from == null && version < HISTORY_VERSION)
+                    createListeningHistory()
+                    version = HISTORY_VERSION
+                    execSQL("DROP TABLE IF EXISTS listens")
+                }
+                val cached = from?.let { cachedStats(calendar) }
+                val before = if (cached != null) aggregate(calendar, checkActive, from, coveredThrough) else null
+                replaceListeningHistory(from, coveredThrough, checkActive, read)
+                val stats = if (cached == null || before == null) aggregate(calendar, checkActive)
+                    else cached.replacing(before, aggregate(calendar, checkActive, from, coveredThrough))
+                meta("covered", coveredThrough.toString())
+                meta("synced", syncedAt.toString())
+                saveStats(stats)
+                delete("metadata", "name = 'export'", null)
+                storedHistory(coveredThrough, syncedAt, stats).also { checkActive() }
             }
-            val cached = from?.let { db.cachedStats(calendar) }
-            val before = if (cached != null) db.aggregate(calendar, checkActive, from, coveredThrough) else null
-            db.replaceListeningHistory(from, coveredThrough, checkActive, read)
-            val stats = if (cached == null || before == null) db.aggregate(calendar, checkActive)
-                else cached.replacing(before, db.aggregate(calendar, checkActive, from, coveredThrough))
-            db.meta("covered", coveredThrough.toString())
-            db.meta("synced", syncedAt.toString())
-            db.meta("summary", stats.toJson().toString())
-            val revision = (db.meta("history_revision")?.toLong() ?: 0L) + 1
-            db.meta("history_revision", revision.toString())
-            db.delete("metadata", "name = 'export'", null)
-            val history = db.storedHistory(coveredThrough, syncedAt, stats)
-            checkActive()
-            db.setTransactionSuccessful()
-            history
-        } finally {
-            db.endTransaction()
         }
+    }
+
+    fun appendConfirmed(user: String, listen: FootprintListen, calendar: FootprintCalendar): StoredFootprint? = account(user) {
+        if (!file(user).isFile) return@account null
+        database(user).use { db ->
+            if (db.version != HISTORY_VERSION) return@use null
+            val covered = db.meta("covered")?.toLong() ?: return@use null
+            val synced = db.meta("synced")?.toLong() ?: return@use null
+            db.transaction {
+                val cached = cachedStats(calendar)
+                val before = cached?.let { aggregate(calendar, {}, listen.at, listen.at) }
+                val inserted = appendConfirmedListen(listen)
+                val stats = when {
+                    cached == null -> aggregate(calendar, {})
+                    !inserted -> cached
+                    else -> cached.replacing(requireNotNull(before), aggregate(calendar, {}, listen.at, listen.at))
+                }
+                if (inserted) saveStats(stats)
+                storedHistory(covered, synced, stats)
+            }
+        }
+    }
+
+    fun <T> readDevice(read: (SQLiteDatabase?, Long) -> T): T = locked(device) {
+        val revision = localRevision.value
+        if (!deviceFile.isFile) return@locked read(null, revision)
+        openLocalHistory(deviceFile).use { read(it, revision) }
+    }
+
+    fun deviceFootprint(calendar: FootprintCalendar, checkActive: () -> Unit): StoredFootprint? =
+        readDevice { db, revision ->
+            db ?: return@readDevice null
+            val latest = db.rawQuery("SELECT MAX(at) FROM history_plays", null).use {
+                if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else return@readDevice null
+            }
+            val stats = db.cachedStats(calendar) ?: db.aggregate(calendar, checkActive).also {
+                db.meta("summary", it.toJson().toString())
+            }
+            StoredFootprint(latest, latest, stats, revision, db.listeningMemoryTracks(stats))
+        }
+
+    fun appendDevice(
+        event: LocalListeningEvent,
+        generation: Long,
+        calendar: FootprintCalendar,
+        allowed: () -> Boolean,
+    ): Boolean = locked(device) {
+        if (generation != localCaptureGeneration || !allowed()) return@locked false
+        mutateDevice(event.at, calendar) { appendLocalListen(event) }
+    }
+
+    fun deleteDevice(at: Long, event: String, calendar: FootprintCalendar): Boolean = locked(device) {
+        if (!deviceFile.isFile) return@locked false
+        mutateDevice(at, calendar) { deleteLocalListen(at, event) }
+    }
+
+    private fun mutateDevice(at: Long, calendar: FootprintCalendar, mutate: SQLiteDatabase.() -> Boolean): Boolean {
+        val changed = openLocalHistory(deviceFile).use { db ->
+            db.transaction {
+                val cached = cachedStats(calendar)
+                val before = cached?.let { aggregate(calendar, {}, at, at) }
+                if (!mutate()) return@transaction false
+                val stats = if (cached == null || before == null) aggregate(calendar, {})
+                    else cached.replacing(before, aggregate(calendar, {}, at, at))
+                saveStats(stats)
+                true
+            }
+        }
+        if (changed) mutableLocalRevision.value++
+        return changed
+    }
+
+    fun clearDevice(): Long = locked(device) {
+        deleteListeningDatabase(deviceFile)
+        captureGeneration.incrementAndGet()
+        (++mutableLocalRevision.value)
+    }
+
+    fun snapshotDevice(destination: File): Long = locked(device) {
+        if (!deviceFile.isFile) {
+            return@locked openLocalHistory(destination).use { 0L }
+        }
+        openLocalHistory(deviceFile).use {
+            it.writeListeningSnapshot(destination)
+            it.listeningTotalCount()
+        }
+    }
+
+    fun mergeDevice(source: File, calendar: FootprintCalendar, checkActive: () -> Unit): Long = locked(device) {
+        val added = openLocalHistory(deviceFile).use { db ->
+            openListeningDatabaseReadOnly(source).use { incoming ->
+                db.transaction {
+                    mergeLocalListens(incoming, checkActive).also {
+                        if (it > 0) saveStats(aggregate(calendar, checkActive))
+                        checkActive()
+                    }
+                }
+            }
+        }
+        if (added > 0L) mutableLocalRevision.value++
+        added
+    }
+
+    fun replaceDevice(source: File, calendar: FootprintCalendar, checkActive: () -> Unit): Long {
+        // Rebuild derived values on the validated temporary copy before swapping the live file.
+        val count = openLocalHistory(source).use { db ->
+            db.transaction {
+                rebuildLocalRuns(checkActive)
+                saveStats(aggregate(calendar, checkActive))
+                listeningTotalCount()
+            }
+        }
+        return locked(device) {
+            checkActive()
+            replaceListeningDatabase(deviceFile, source, { rollback -> snapshotDeviceFile(rollback) }) {
+                openLocalHistory(deviceFile).use { check(it.listeningTotalCount() == count) }
+            }
+            captureGeneration.incrementAndGet()
+            mutableLocalRevision.value++
+            count
+        }
+    }
+
+    private fun snapshotDeviceFile(rollback: File) =
+        openLocalHistory(deviceFile).use { it.writeListeningSnapshot(rollback) }
+
+    private fun SQLiteDatabase.saveStats(stats: FootprintStats) {
+        meta("summary", stats.toJson().toString())
+        meta("history_revision", ((meta("history_revision")?.toLongOrNull() ?: 0L) + 1).toString())
     }
 
     private fun SQLiteDatabase.storedHistory(covered: Long, synced: Long, stats: FootprintStats): StoredFootprint =
@@ -200,6 +345,10 @@ internal class ListeningFootprintStore(context: Context) {
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
         try {
             db.execSQL("CREATE TABLE IF NOT EXISTS metadata (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
+            if (db.version == 2) db.transaction {
+                migrateListeningHistoryV2()
+                version = HISTORY_VERSION
+            }
         } catch (failure: Exception) {
             db.close()
             throw failure
@@ -207,10 +356,30 @@ internal class ListeningFootprintStore(context: Context) {
         return db
     }
 
-    private fun accountDirectory(user: String) = File(root, listeningAccountKey(user))
+    private fun accountDirectory(user: String) = File(root, "footprint/${listeningAccountKey(user)}")
     private fun file(user: String) = File(accountDirectory(user), "footprint.db")
+    private val deviceFile = File(root, "local_history/history.db")
+
+    companion object {
+        private var instance: ListeningFootprintStore? = null
+
+        @Synchronized
+        fun of(context: Context): ListeningFootprintStore {
+            val app = context.applicationContext
+            return instance?.takeIf { it.context === app }
+                ?: ListeningFootprintStore(app).also { instance = it }
+        }
+    }
 }
 
+internal fun openLocalHistory(file: File): SQLiteDatabase = openListeningDatabase(file, ListeningDatabaseKind.HISTORY) { db ->
+    db.createLocalHistorySchema()
+}
+
+internal fun SQLiteDatabase.createLocalHistorySchema(version: Int = HISTORY_VERSION) {
+    execSQL("CREATE TABLE metadata (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
+    createListeningHistory(version)
+}
 internal fun readFootprintArchive(file: File, user: String, consume: (FootprintListen) -> Unit) {
     ZipFile(file).use { zip ->
         val owner = requireNotNull(zip.getEntry("user.json"))
@@ -237,7 +406,7 @@ internal fun readFootprintArchive(file: File, user: String, consume: (FootprintL
 }
 
 private const val MAX_LISTEN_LINE = 1_048_576L
-private const val HISTORY_VERSION = 2
+internal const val HISTORY_VERSION = 3
 private val LISTEN_ENTRY = Regex("listens/\\d{4}/\\d{1,2}\\.jsonl")
 
 private fun SQLiteDatabase.meta(key: String): String? =

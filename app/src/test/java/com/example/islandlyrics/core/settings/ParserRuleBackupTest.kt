@@ -23,8 +23,10 @@
 package com.example.islandlyrics.core.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ParserRuleBackupTest {
@@ -96,5 +98,26 @@ class ParserRuleBackupTest {
         )
         val restoredTemplate = org.json.JSONObject(SettingsBackupManager.backupTemplateToInternalJson(checkNotNull(template)))
         assertEquals(true, restoredTemplate.getBoolean("useListenBrainzScrobble"))
+    }
+
+    @Test
+    fun restoringOldPlayerRulesPreservesLocalOptInButAnExplicitFalseRevokesIt() {
+        fun restore(raw: String): org.json.JSONObject = org.json.JSONArray(
+            SettingsBackupManager.backupParserArrayToParserRulesJson(SettingsBackupManager.parserRulesJsonToBackupArray(raw))
+        ).getJSONObject(0)
+
+        val prior = org.json.JSONObject("""{"useLocalListening":true}""")
+        val old = restore("""[{"pkg":"com.example.player"}]""")
+        assertFalse(old.has("useLocalListening"))
+        preserveLocalListeningPermission(old, prior)
+        assertTrue(old.getBoolean("useLocalListening"))
+
+        val explicit = restore("""[{"pkg":"com.example.player","useLocalListening":false}]""")
+        preserveLocalListeningPermission(explicit, prior)
+        assertFalse(explicit.getBoolean("useLocalListening"))
+
+        val template = SettingsBackupManager.backupTemplateFromInternalJson("""{"useLocalListening":true}""")
+        val roundTrip = org.json.JSONObject(SettingsBackupManager.backupTemplateToInternalJson(checkNotNull(template)))
+        assertTrue(roundTrip.getBoolean("useLocalListening"))
     }
 }

@@ -402,7 +402,7 @@
     <string name="listening_sync_profile">プロフィールを開く</string>
     <string name="listening_sync_edit_credentials">認証情報を編集</string>
     <string name="listening_sync_disconnect">接続を解除</string>
-    <string name="listening_sync_disconnect_history">このアカウントの認証情報と端末内の再生履歴キャッシュを消去し、処理中のリクエストを取り消します。</string>
+    <string name="listening_sync_disconnect_history">このアカウントの認証情報と端末内の再生履歴キャッシュを消去します。保留中のアップロードは、このアカウントに再接続すると再開します。</string>
     <string name="listening_sync_disconnect_credentials">このアカウントの認証情報を消去し、処理中のリクエストを取り消します。</string>
     <string name="listening_sync_disconnect_failed">アカウントの接続を解除できませんでした</string>
     <string name="listening_sync_disconnected">アカウントの接続を解除しました</string>
@@ -510,6 +510,9 @@
     <string name="listening_sync_artist_count">%1$s · %2$s 回</string>
     <string name="listening_sync_play_count">%1$s 回</string>
     <string name="listening_sync_playing_now">再生中</string>
+    <string name="listening_sync_pending_upload">送信待ち</string>
+    <string name="listening_sync_pending_confirmation">確認待ち</string>
+    <string name="listening_sync_upload_rejected">送信拒否</string>
     <string name="listening_sync_just_now">たった今</string>
     <string name="listening_sync_minutes">%1$d 分前</string>
     <string name="listening_sync_hours">%1$d 時間前</string>
@@ -531,7 +534,7 @@
     <string name="listening_sync_lastfm_home">Last.fm を開く</string>
     <string name="listening_sync_playback_conditions">曲の長さの半分または4分のうち、先に達した時点で再生履歴を送信します。</string>
     <string name="listening_sync_privacy">認証情報は端末で暗号化されます。ListenBrainz に送信した再生履歴は公開されます。統計キャッシュは端末内でアカウントごとに保存され、接続解除時に消去されます。</string>
-    <string name="lastfm_settings_summary">再生履歴を Last.fm と ListenBrainz に同期</string>
+    <string name="lastfm_settings_summary">端末に記録、または Last.fm と ListenBrainz に同期</string>
     <string name="lastfm_description">Capsulyricは、パーサールールでLast.fmが有効になっているアプリのみをスクロブルします。曲名、アーティスト、アルバム、再生時間、タイムスタンプがLast.fmに送信される場合があります。API認証情報とセッションキーは端末内で暗号化され、Androidバックアップから除外されます。通常のデータエクスポートからも除外され、暗号化機密データバックアップを明示的に選択してパスワードを設定した場合にのみ含まれます。</string>
     <string name="lastfm_privacy_title">データとプライバシー</string>
     <string name="lastfm_privacy_body">曲の情報と再生時刻が選択したサービスに送信されます。</string>
@@ -839,7 +842,7 @@
     <string name="faq_a_access_diagnostics">A：<b>キャッシュ管理</b>と<b>オンライン歌詞の再検索</b>（デバッグ）は設定内の<b>「歌詞ツール」</b>カテゴリにあります（カスタム照合は再検索画面内）。また、「このアプリについて」画面のヘッダー画像を7回連続でタップすると、設定下部に<b>「デバッグツール」</b>（<b>診断ツール</b>や<b>実験室</b>）が表示されます。</string>
     <string name="faq_q_offline_mode_online_lyrics">Q：完全オフラインモードはオンライン歌詞に影響しますか？</string>
     <string name="faq_a_offline_mode_online_lyrics">A：はい。<b>「完全オフラインモード」</b>を有効にすると、すべてのオンライン歌詞リクエストが無効化され、アップデート確認や通信を伴う機能もブロックされます。\n\n
-オンライン歌詞を使用したい場合は、まず完全オフラインモードを無効にしてください。</string>
+オンライン歌詞を使用したい場合は、まず完全オフラインモードを無効にしてください。\n\n端末への記録を有効にしてプレーヤーを許可すれば、完全オフラインモードでも再生履歴の記録と閲覧ができます。</string>
     <string name="faq_cat_func">機能トラブルシューティング</string>
     <string name="faq_q_no_lyrics">Q：設定完了後も歌詞アイランドが表示されない場合は？</string>
     <string name="faq_a_no_lyrics">A： 以下の手順でトラブルシューティングを行ってください：\n\n
@@ -1387,7 +1390,7 @@
     <string name="cache_management_clear_image_cache">画像キャッシュを消去</string>
     <string name="cache_management_danger_zone">危険ゾーン</string>
     <string name="cache_management_clear_all_title">すべてのキャッシュを消去</string>
-    <string name="cache_management_clear_all_desc">すべての歌詞・画像キャッシュを削除します</string>
+    <string name="cache_management_clear_all_desc">歌詞、画像、アルバム画像のキャッシュを消去します。この操作は取り消せません。</string>
     <string name="cache_management_clear_all">すべて消去</string>
     <string name="cache_management_clear_all_app_data_title">すべてのアプリデータを消去</string>
     <string name="cache_management_clear_all_app_data_desc">すべてのアプリ設定、解析ルール、歌詞キャッシュ、ログイン情報を完全に消去します。アプリは消去後に終了し初期状態に戻ります。</string>
@@ -1596,4 +1599,60 @@
     <string name="lyrimuse_import_recovery_failed">インポートに失敗し、元の歌詞を復元できませんでした。歌詞キャッシュを確認するか、バックアップを復元してください。</string>
     <string name="lyrimuse_import_lastfm_done">Last.fm のログイン情報をインポートしました。</string>
     <string name="lyrimuse_import_lastfm_failed">Last.fm のログイン情報を保存できませんでした。完了済みの歌詞インポートは保持されます。</string>
+
+    <string name="local_listening_title">端末の再生履歴</string>
+    <string name="local_listening_enable">端末に再生履歴を記録</string>
+    <string name="local_listening_player">端末に記録</string>
+    <string name="local_listening_player_description">端末への記録を有効にすると、このプレーヤーで条件を満たした再生を保存します。</string>
+    <string name="local_listening_player_template">このテンプレートから作成する新しいルールに、端末への記録を許可します。</string>
+    <string name="local_listening_active">記録中</string>
+    <string name="local_listening_disabled">端末への記録はオフです</string>
+    <string name="local_listening_empty">有効になっています。再生履歴はまだありません</string>
+    <string name="local_listening_service_paused">一時停止中。再生の監視がオフです</string>
+    <string name="local_listening_permission_paused">一時停止中。記録には通知へのアクセスが必要です</string>
+    <string name="local_listening_players_paused">一時停止中。解析ルールでプレーヤーへの記録を許可してください</string>
+    <string name="local_listening_settings">端末の再生履歴設定</string>
+    <string name="local_listening_data_help">長さが判明している 30 秒以上の曲が対象です。履歴は端末に保存され、バックアップと復元から手動で書き出せます。</string>
+    <string name="local_listening_clear">端末の再生履歴を消去</string>
+    <string name="local_listening_clear_keep_covers">端末の再生履歴と統計をすべて消去します。ListenBrainz 用のアルバム画像は保持します。</string>
+    <string name="local_listening_clear_with_covers">端末の再生履歴と統計、共有アルバム画像をすべて消去します。</string>
+    <string name="local_listening_clear_confirm">端末の再生履歴を完全に消去しますか？この操作は取り消せません。</string>
+    <string name="local_listening_continue">続ける</string>
+    <string name="local_listening_cleared">端末の再生履歴を消去しました</string>
+    <string name="local_listening_clear_failed">端末の再生データの消去を完了できませんでした</string>
+    <string name="local_listening_record_actions">再生履歴の操作</string>
+    <string name="local_listening_delete">この再生履歴を削除</string>
+    <string name="local_listening_delete_message">%2$s に記録された「%1$s」の再生履歴を削除しますか？</string>
+    <string name="local_listening_delete_failed">この再生履歴を削除できませんでした</string>
+    <string name="local_listening_read_failed">端末の再生履歴を読み込めませんでした</string>
+    <string name="local_listening_last_recorded">最終記録 %1$s</string>
+    <string name="local_listening_search_summary">再生履歴を端末に保存し、オフラインで統計を確認</string>
+    <string name="listening_covers_title">アルバム画像キャッシュ</string>
+    <string name="listening_covers_count">キャッシュ済みの画像</string>
+    <string name="listening_covers_clear">アルバム画像を消去</string>
+    <string name="listening_covers_cleared">アルバム画像キャッシュを消去しました</string>
+    <string name="listening_covers_clear_failed">アルバム画像キャッシュを消去できませんでした</string>
+    <string name="backup_listening_category">端末の再生データ</string>
+    <string name="backup_listening_history">再生履歴</string>
+    <string name="backup_listening_privacy">これらの項目には個人の再生履歴が含まれる場合があります。ZIP を入手した人は内容を読み取れます。</string>
+    <string name="backup_listening_restore_mode">再生データを復元</string>
+    <string name="backup_listening_merge">端末のデータと統合</string>
+    <string name="backup_listening_replace">端末の選択したデータを置き換える</string>
+    <string name="backup_listening_item_count">%1$s（%2$d 件）</string>
+    <string name="backup_listening_upgrade">この再生データを復元するには Capsulyric を更新してください。</string>
+    <string name="backup_listening_invalid">バックアップ内の再生データベースを検証できませんでした。</string>
+    <string name="backup_listening_history_failed">端末の再生履歴を復元できませんでした。</string>
+    <string name="backup_listening_covers_failed">アルバム画像を復元できませんでした。</string>
+    <string name="backup_listening_history_restored">復元した再生履歴：%1$d 件</string>
+    <string name="backup_listening_covers_restored">復元したアルバム画像：%1$d 件</string>
+    <string name="backup_progress_listening_validate">再生データベースを検証中</string>
+    <string name="backup_progress_listening_migrate">バックアップのデータベース構造を更新中</string>
+    <string name="backup_progress_listening_history">端末の再生履歴を復元中</string>
+    <string name="backup_progress_listening_covers">アルバム画像を復元中</string>
+    <string name="backup_dialog_expand_category">カテゴリを開く</string>
+    <string name="backup_dialog_collapse_category">カテゴリを閉じる</string>
+    <string name="backup_listening_history_exported">書き出した再生履歴：%1$d 件</string>
+    <string name="backup_listening_covers_exported">書き出したアルバム画像：%1$d 件</string>
+    <string name="local_listening_toolbar">端末内</string>
+    <string name="local_listening_players_hint">解析ルールで記録を許可するプレーヤーを選びます。</string>
 </resources>

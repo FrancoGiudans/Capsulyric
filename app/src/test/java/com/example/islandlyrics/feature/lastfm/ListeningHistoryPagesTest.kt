@@ -1,10 +1,14 @@
 package com.example.islandlyrics.feature.lastfm
 
 import com.example.islandlyrics.integration.scrobble.ListeningRecord
+import com.example.islandlyrics.integration.scrobble.ListeningDashboard
+import com.example.islandlyrics.integration.scrobble.ListeningHistoryScope
+import com.example.islandlyrics.integration.scrobble.ListeningSnapshotValue
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.LocalHistoryGroup
 import com.example.islandlyrics.integration.scrobble.LocalHistoryPage
 import com.example.islandlyrics.integration.scrobble.LocalHistoryRequest
+import com.example.islandlyrics.lyrics.state.LyricRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -67,6 +71,40 @@ class ListeningHistoryPagesTest {
         assertEquals(100L, rows.first().repeatCount)
         assertEquals(key, rows.last().moreFrom)
         assertEquals(records, rows.map(ListeningHistoryRow::record))
+    }
+
+    @Test
+    fun onlyExplicitDeviceOwnershipShowsLivePlaybackWhileOffline() {
+        val track = ListeningTrack("Track", "Artist")
+        val live = ListeningSnapshotValue<ListeningTrack?>(track, 1L)
+        val device = ListeningDashboard(playingNow = live, historyScope = ListeningHistoryScope.Device)
+        val cloud = ListeningDashboard(playingNow = live, historyScope = ListeningHistoryScope.ListenBrainz("local"))
+        assertEquals(track, device.currentTrack(1000L, offline = true))
+        assertNull(cloud.currentTrack(1000L, offline = true))
+        assertNull(ListeningDashboard(playingNow = live).currentTrack(1000L, offline = true))
+    }
+
+    @Test
+    fun currentArtworkMatchesNormalizedTrackMetadataWhenCloudOmitsAlbum() {
+        val current = LyricRepository.MediaInfo("Track", "Beyoncé", "player", 180_000L, album = "Release")
+        val cloud = ListeningTrack(" TRACK ", "BEYONCE\u0301", recordingMbid = "cloud-id")
+
+        assertTrue(cloud.matchesPlayingArtwork(current, current.albumArtKey))
+        assertTrue(cloud.copy(album = " RELEASE ").matchesPlayingArtwork(current, current.albumArtKey))
+        assertFalse(cloud.copy(album = "Another release").matchesPlayingArtwork(current, current.albumArtKey))
+        assertFalse(cloud.copy(artist = "Another artist").matchesPlayingArtwork(current, current.albumArtKey))
+    }
+
+    @Test
+    fun currentArtworkRejectsThePreviousCoverOrRowAfterChangingSongs() {
+        val previous = LyricRepository.MediaInfo("First", "Artist", "player", 180_000L, album = "Release")
+        val current = previous.copy(title = "Second")
+        val currentRow = ListeningTrack(current.title, current.artist, current.album)
+        val previousRow = ListeningTrack(previous.title, previous.artist, previous.album)
+
+        assertFalse(currentRow.matchesPlayingArtwork(current, previous.albumArtKey))
+        assertFalse(previousRow.matchesPlayingArtwork(current, current.albumArtKey))
+        assertTrue(currentRow.matchesPlayingArtwork(current, current.albumArtKey))
     }
 
     private fun records(count: Int) = List(count) { index ->

@@ -170,6 +170,7 @@ fun MiuixParserRuleEditorScreen(
                     receiveLyriconRomanization = next.receiveLyriconRomanization,
                     useLastFmScrobble = next.useLastFmScrobble,
                     useListenBrainzScrobble = next.useListenBrainzScrobble,
+                    useLocalListening = next.useLocalListening,
                 )
             }
         }
@@ -300,22 +301,30 @@ fun MiuixParserRuleEditorScreen(
                 )
             }
 
-            if (!isTemplate) {
-                Spacer(modifier = Modifier.height(16.dp))
-                SmallTitle(text = stringResource(R.string.parser_lastfm_header))
-                Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    SuperSwitch(
-                        title = stringResource(R.string.parser_lastfm_scrobble),
-                        summary = stringResource(R.string.parser_lastfm_scrobble_desc),
-                        checked = state.useLastFmScrobble,
-                        onCheckedChange = { updateSourceState(state.copy(useLastFmScrobble = it)) }
-                    )
-                    SuperSwitch(
-                        title = stringResource(R.string.parser_listenbrainz_scrobble),
-                        summary = stringResource(R.string.parser_lastfm_scrobble_desc),
-                        checked = state.useListenBrainzScrobble,
-                        onCheckedChange = { updateSourceState(state.copy(useListenBrainzScrobble = it)) }
-                    )
+            Spacer(modifier = Modifier.height(16.dp))
+            SmallTitle(text = stringResource(R.string.parser_lastfm_header))
+            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                SuperSwitch(
+                    title = stringResource(R.string.local_listening_player),
+                    summary = stringResource(
+                        if (isTemplate) R.string.local_listening_player_template else R.string.local_listening_player_description
+                    ),
+                    checked = state.useLocalListening,
+                    onCheckedChange = { updateSourceState(state.copy(useLocalListening = it)) }
+                )
+                if (!isTemplate) {
+                        SuperSwitch(
+                            title = stringResource(R.string.parser_lastfm_scrobble),
+                            summary = stringResource(R.string.parser_lastfm_scrobble_desc),
+                            checked = state.useLastFmScrobble,
+                            onCheckedChange = { updateSourceState(state.copy(useLastFmScrobble = it)) }
+                        )
+                        SuperSwitch(
+                            title = stringResource(R.string.parser_listenbrainz_scrobble),
+                            summary = stringResource(R.string.parser_lastfm_scrobble_desc),
+                            checked = state.useListenBrainzScrobble,
+                            onCheckedChange = { updateSourceState(state.copy(useListenBrainzScrobble = it)) }
+                        )
                 }
             }
 
