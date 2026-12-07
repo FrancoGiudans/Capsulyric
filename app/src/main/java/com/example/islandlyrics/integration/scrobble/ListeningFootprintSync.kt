@@ -86,15 +86,97 @@ internal class ListeningFootprintSync(
             if (!isCurrent(account)) null else store.readLocal(requireNotNull(account.userName), read)
         }
 
-    suspend fun mergeConfirmed(account: ListenBrainzSecureStore.Account, listen: FootprintListen): ConfirmedListenWrite =
+    suspend fun mergeConfirmed(account: ListenBrainzSecureStore.Account, listens: List<FootprintListen>): ConfirmedListenWrite =
         lock.withLock {
             if (!isCurrent(account) || historyJob?.isActive == true) return@withLock ConfirmedListenWrite.RETRY
             if (accounts.historyConsent(account) != ListeningHistoryConsent.ALLOWED) return@withLock ConfirmedListenWrite.RECENT
-            val history = store.appendConfirmed(requireNotNull(account.userName), listen, footprintCalendar())
+            val history = store.appendConfirmed(requireNotNull(account.userName), listens, footprintCalendar())
                 ?: return@withLock ConfirmedListenWrite.RECENT
             mutableState.value = stateFor(account).copy(history = history)
             ConfirmedListenWrite.HISTORY
         }
+
+    suspend fun readMirrorForTransfer(
+        account: ListenBrainzSecureStore.Account,
+        online: Boolean,
+        requireFreshOnline: Boolean,
+        onPhase: (FootprintPhase) -> Unit = {},
+        consume: (HistoryTransferPlay) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val job = coroutineContext.job
+        val user = requireNotNull(account.userName)
+        val accountKey = listeningAccountKey(user)
+        fun allowed() = !invalidating && accounts.getAccount() == account &&
+            accounts.historyConsent(account) == ListeningHistoryConsent.ALLOWED && job.isActive
+        if (accounts.getAccount() != account) throw HistoryTransferFailure(HistoryTransferIssue.ACCOUNT)
+        if (accounts.historyConsent(account) != ListeningHistoryConsent.ALLOWED) {
+            throw HistoryTransferFailure(HistoryTransferIssue.CONSENT)
+        }
+
+        while (true) {
+            val running = lock.withLock {
+                if (!allowed()) throw HistoryTransferFailure(
+                    if (accounts.getAccount() != account) HistoryTransferIssue.ACCOUNT else HistoryTransferIssue.CONSENT,
+                )
+                historyJob?.takeIf { it.isActive }.also { if (it == null) historyJob = job }
+            } ?: break
+            mutableState.value.phase?.let(onPhase)
+            running.join()
+        }
+
+        try {
+            val (initial, pending) = lock.withLock {
+                if (!allowed()) throw HistoryTransferFailure(
+                    if (accounts.getAccount() != account) HistoryTransferIssue.ACCOUNT else HistoryTransferIssue.CONSENT,
+                )
+                store.removeArchives(user)
+                val history = store.history(user, footprintCalendar(), job::ensureActive)
+                val export = store.pending(user)?.takeIf { it.from == null || history?.revision != null }
+                val current = stateFor(account).copy(history = history, pending = export, needsHistoryConfirmation = false)
+                mutableState.value = current
+                history to export
+            }
+            val complete = initial?.takeIf { it.revision != null && pending == null }
+            if (complete == null) {
+                if (!online) throw HistoryTransferFailure(HistoryTransferIssue.OFFLINE)
+                val task = HistoryTask(account, job, onPhase)
+                if (pending != null) task.importExport(pending.copy(paused = false))
+                else task.loadHistory(initial)
+            } else if (online) {
+                if (requireFreshOnline || epochNow() - complete.syncedAt >= 30L) {
+                    try {
+                        HistoryTask(account, job, onPhase).incremental(complete)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        if (requireFreshOnline) throw failure
+                    }
+                }
+            } else if (requireFreshOnline) {
+                throw HistoryTransferFailure(HistoryTransferIssue.OFFLINE)
+            }
+
+            val loaded = lock.withLock {
+                if (!allowed()) throw HistoryTransferFailure(
+                    if (accounts.getAccount() != account) HistoryTransferIssue.ACCOUNT else HistoryTransferIssue.CONSENT,
+                )
+                store.readLocal(user) {
+                    visitMirrorPlays(accountKey, job::ensureActive, consume)
+                    true
+                }
+            }
+            if (loaded != true) throw HistoryTransferFailure(HistoryTransferIssue.OFFLINE)
+        } finally {
+            withContext(NonCancellable) {
+                lock.withLock {
+                    if (historyJob === job) {
+                        historyJob = null
+                        mutableState.value = mutableState.value.copy(phase = null)
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun load(
         account: ListenBrainzSecureStore.Account,
@@ -276,6 +358,7 @@ internal class ListeningFootprintSync(
     private inner class HistoryTask(
         val account: ListenBrainzSecureStore.Account,
         val job: Job,
+        val onPhase: (FootprintPhase) -> Unit = {},
     ) {
         val user = requireNotNull(account.userName)
 
@@ -291,6 +374,7 @@ internal class ListeningFootprintSync(
 
         private suspend fun phase(phase: FootprintPhase) = active {
             mutableState.value = mutableState.value.copy(phase = phase, failure = null)
+            onPhase(phase)
         }
 
         suspend fun loadHistory(previous: StoredFootprint?) {
@@ -354,49 +438,56 @@ internal class ListeningFootprintSync(
             if (pending.from == null) incremental(history)
         }
 
-        private suspend fun awaitExport(request: FootprintExportRequest): Pair<FootprintExportRequest, ListenBrainzExport> {
+        private suspend fun awaitExport(
+            request: FootprintExportRequest,
+            allowed: () -> Boolean = { isCurrent(account) && accounts.historyConsent(account) == ListeningHistoryConsent.ALLOWED && job.isActive },
+            persist: suspend (FootprintExportRequest) -> Unit = ::save,
+        ): Pair<FootprintExportRequest, ListenBrainzExport> {
             var pending = request
+            fun ListenBrainzExport.matches(now: Long): Boolean = usable(pending, now)
             while (true) {
                 delay((pending.checkAfter - epochNow()).coerceIn(0, 130) * 1_000)
-                val saved = pending.id?.let { api.exportStatus(account.token, it) }
+                checkActive()
+                if (!allowed()) throw HistoryTransferFailure(HistoryTransferIssue.CONSENT)
+                val saved = pending.id?.let { api.exportStatus(account.token, it, allowed) }
                 if (saved?.status == ListenBrainzExportStatus.FAILED) {
-                    save(pending.copy(id = null, paused = true))
+                    persist(pending.copy(id = null, paused = true))
                     throw ExportFailed()
                 }
-                val export = if (saved != null && saved.usable(pending, epochNow())) saved else {
-                    val available = api.exports(account.token)
-                    val reusable = available.firstOrNull { it.usable(pending, epochNow()) }
+                val export = if (saved != null && saved.matches(epochNow())) saved else {
+                    val available = api.exports(account.token, allowed)
+                    val reusable = available.firstOrNull { it.matches(epochNow()) }
                     if (reusable == null && available.any(ListenBrainzExport::pending)) {
-                        pending = postpone(pending, null)
+                        pending = postpone(pending, null).also { persist(it) }
                         continue
                     }
                     reusable ?: run {
                         // Save a backoff before POST. If the connection drops, the next attempt lists first.
                         pending = pending.copy(id = null, checkAfter = epochNow() + pending.pollSeconds)
-                        save(pending)
-                        api.createExport(account.token, pending.from, pending.to)
+                        persist(pending)
+                        api.createExport(account.token, pending.from, pending.to, allowed)
                     }
                 }
                 when (export.status) {
                     ListenBrainzExportStatus.COMPLETED -> {
-                        require(export.usable(pending, epochNow()))
+                        require(export.matches(epochNow()))
                         pending = pending.copy(id = export.id, checkAfter = 0)
-                        save(pending)
+                        persist(pending)
                         return pending to export
                     }
                     ListenBrainzExportStatus.FAILED -> {
-                        save(pending.copy(id = null, paused = true))
+                        persist(pending.copy(id = null, paused = true))
                         throw ExportFailed()
                     }
-                    else -> pending = postpone(pending, export.id)
+                    else -> pending = postpone(pending, export.id).also { persist(it) }
                 }
             }
         }
 
-        private suspend fun postpone(request: FootprintExportRequest, id: Long?): FootprintExportRequest {
+        private fun postpone(request: FootprintExportRequest, id: Long?): FootprintExportRequest {
             val interval = request.pollSeconds
             return request.copy(id = id, checkAfter = epochNow() + interval + Random.nextLong(0, 7),
-                pollSeconds = (interval * 2).coerceAtMost(120)).also { save(it) }
+                pollSeconds = (interval * 2).coerceAtMost(120))
         }
 
         private suspend fun save(request: FootprintExportRequest) = active {

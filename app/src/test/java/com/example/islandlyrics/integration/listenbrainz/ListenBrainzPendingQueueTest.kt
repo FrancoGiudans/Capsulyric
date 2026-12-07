@@ -22,6 +22,7 @@ package com.example.islandlyrics.integration.listenbrainz
 import com.example.islandlyrics.integration.scrobble.ListeningPage
 import com.example.islandlyrics.integration.scrobble.ListeningRecord
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
+import com.example.islandlyrics.integration.scrobble.HistoryTransferPlay
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -39,6 +40,31 @@ class ListenBrainzPendingQueueTest {
 
     private fun open() = ListenBrainzPendingQueue(directory.root) { now }
     private fun record() = ListeningRecord(entry.track, entry.listenedAt, "server-msid")
+
+    @Test fun pendingHistorySurvivesReopenAndBlocksAnOverlappingLiveSend() = runBlocking {
+        val play = HistoryTransferPlay(entry.toTransferEvent().copy(event = ByteArray(16) { 7 }))
+        open().saveHistory(user, listOf(play))
+        val reopened = open()
+        assertEquals(play.key, reopened.historyRecords(user).single().key)
+        assertTrue(reopened.historyRecords("other-account").isEmpty())
+        assertTrue(reopened.records(user).isEmpty())
+        reopened.enqueue(user, entry)
+        reopened.process(user, entry.id, { true }, submit = { error("Historical request may have reached the server") },
+            readBack = { Result.success(ListeningPage(emptyList(), 0, null, null)) },
+            confirm = { error("No receipt") }, historyConflict = { true })
+        assertEquals(PendingListenPhase.READY, reopened.records(user).single().phase)
+        assertEquals(play.key, open().historyRecords(user).single().key)
+    }
+
+    @Test fun overlappingHistoryWithAMissingAlbumCanConfirmTheLiveEntry() = runBlocking {
+        val queue = open()
+        queue.enqueue(user, entry)
+        val fromHistory = record().copy(track = entry.track.copy(album = null))
+        queue.process(user, entry.id, { true }, submit = { error("The history already contains this listen") },
+            readBack = { Result.success(ListeningPage(listOf(fromHistory), 1, entry.listenedAt, entry.listenedAt)) },
+            confirm = { it == fromHistory }, historyConflict = { true })
+        assertTrue(queue.records(user).isEmpty())
+    }
 
     @Test fun offlineTracksSurviveReopenAndStayWithTheirAccount() = runBlocking {
         val firstQueue = open()

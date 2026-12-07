@@ -22,8 +22,12 @@ package com.example.islandlyrics.integration.listenbrainz
 import com.example.islandlyrics.integration.scrobble.ListeningPage
 import com.example.islandlyrics.integration.scrobble.ListeningRecord
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
+import com.example.islandlyrics.integration.scrobble.HistoryTransferPlay
+import com.example.islandlyrics.integration.scrobble.compatibleHistoryTrack
 import com.example.islandlyrics.integration.scrobble.listeningAccountKey
 import com.example.islandlyrics.integration.scrobble.normalized
+import com.example.islandlyrics.integration.scrobble.toTransferJson
+import com.example.islandlyrics.integration.scrobble.toTransferPlay
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -32,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal enum class PendingListenPhase { READY, UNCONFIRMED, ACCEPTED, REJECTED }
@@ -80,6 +85,29 @@ internal class ListenBrainzPendingQueue(
         if (!file(user, listen.id).isFile) write(user, listen)
     }
 
+    suspend fun <T> withHistoryDelivery(block: suspend () -> T): T = delivery.withLock { block() }
+
+    @Synchronized
+    fun historyRecords(user: String): List<HistoryTransferPlay> {
+        val file = historyFile(user)
+        if (!file.isFile) return emptyList()
+        val data = JSONObject(file.readText())
+        require(data.getInt("version") == 1)
+        val rows = data.getJSONArray("pending")
+        return List(rows.length()) { rows.getJSONObject(it).toTransferPlay() }
+    }
+
+    @Synchronized
+    fun saveHistory(user: String, records: List<HistoryTransferPlay>) {
+        val file = historyFile(user)
+        if (records.isEmpty()) {
+            if (Files.deleteIfExists(file.toPath())) mutableRevision.value++
+        } else {
+            writeAtomically(file, JSONObject().put("version", 1)
+                .put("pending", JSONArray(records.map { it.toTransferJson() })))
+        }
+    }
+
     suspend fun process(
         user: String,
         id: String,
@@ -87,17 +115,24 @@ internal class ListenBrainzPendingQueue(
         submit: suspend (PendingListenBrainzListen) -> Result<Unit>,
         readBack: suspend (Long) -> Result<ListeningPage>,
         confirm: suspend (ListeningRecord) -> Boolean,
+        historyConflict: (PendingListenBrainzListen) -> Boolean = { false },
         onAccepted: () -> Unit = {},
     ): Unit = delivery.withLock {
         val entry = current(user, id) ?: return@withLock
         if (entry.phase == PendingListenPhase.REJECTED || entry.retryAt > now() || !canSend(entry)) return@withLock
 
-        if (entry.phase != PendingListenPhase.READY) {
+        val overlappingHistory = historyConflict(entry)
+        if (entry.phase != PendingListenPhase.READY || overlappingHistory) {
             val page = readBack(entry.listenedAt + 1).getOrElse { failure ->
                 write(user, entry.retry(now(), waitSeconds = failure.retrySeconds()))
                 return@withLock
             }
-            val record = page.records.firstOrNull(entry::matches)
+            val record = page.records.firstOrNull(entry::matches) ?: if (overlappingHistory) {
+                page.records.singleOrNull {
+                    it.listenedAt == entry.listenedAt && it.recordingMsid != null &&
+                        compatibleHistoryTrack(entry.toTransferEvent(), entry.copy(track = it.track).toTransferEvent())
+                }
+            } else null
             if (record != null) {
                 val accepted = entry.copy(phase = PendingListenPhase.ACCEPTED)
                 if (entry.phase != accepted.phase) write(user, accepted)
@@ -107,7 +142,7 @@ internal class ListenBrainzPendingQueue(
             // A full page ending at this second may omit another listen with the same timestamp.
             val completeSecond = page.rawCount == page.records.size &&
                 (page.rawCount < PENDING_LISTEN_VERIFICATION_LIMIT || page.oldestAt?.let { it < entry.listenedAt } == true)
-            if (entry.phase == PendingListenPhase.ACCEPTED || !completeSecond) {
+            if (entry.phase == PendingListenPhase.ACCEPTED || overlappingHistory || !completeSecond) {
                 write(user, entry.retry(now()))
                 return@withLock
             }
@@ -137,15 +172,18 @@ internal class ListenBrainzPendingQueue(
 
     @Synchronized
     private fun write(user: String, entry: PendingListenBrainzListen) {
-        val file = file(user, entry.id)
+        val json = JSONObject().put("version", 1).put("at", entry.listenedAt)
+            .put("title", entry.track.title).put("artist", entry.track.artist).put("album", entry.track.album)
+            .put("duration", entry.durationMs).put("player", entry.playerPackage)
+            .put("phase", entry.phase.name).put("attempts", entry.attempts).put("retry_at", entry.retryAt)
+        writeAtomically(file(user, entry.id), json)
+    }
+
+    private fun writeAtomically(file: File, json: JSONObject) {
         val directory = requireNotNull(file.parentFile)
         check(directory.isDirectory || directory.mkdirs())
         val staging = File(directory, "${file.name}.new")
         try {
-            val json = JSONObject().put("version", 1).put("at", entry.listenedAt)
-                .put("title", entry.track.title).put("artist", entry.track.artist).put("album", entry.track.album)
-                .put("duration", entry.durationMs).put("player", entry.playerPackage)
-                .put("phase", entry.phase.name).put("attempts", entry.attempts).put("retry_at", entry.retryAt)
             staging.outputStream().use { stream ->
                 stream.write(json.toString().toByteArray(Charsets.UTF_8))
                 stream.fd.sync()
@@ -176,6 +214,7 @@ internal class ListenBrainzPendingQueue(
     }
 
     private fun file(user: String, id: String) = File(directory(user), "$id.json")
+    private fun historyFile(user: String) = File(directory(user), "history.pending")
     private fun directory(user: String) = File(root, listeningAccountKey(user))
 }
 

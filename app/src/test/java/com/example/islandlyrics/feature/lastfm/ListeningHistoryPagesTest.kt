@@ -1,5 +1,7 @@
 package com.example.islandlyrics.feature.lastfm
 
+import com.example.islandlyrics.R
+import com.example.islandlyrics.integration.scrobble.HistoryTransferDirection
 import com.example.islandlyrics.integration.scrobble.ListeningRecord
 import com.example.islandlyrics.integration.scrobble.ListeningDashboard
 import com.example.islandlyrics.integration.scrobble.ListeningHistoryScope
@@ -16,6 +18,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ListeningHistoryPagesTest {
+    @Test
+    fun historyTransferOptionsFollowTheCurrentArchive() {
+        assertEquals(
+            listOf(
+                HistoryTransferOption(HistoryTransferDirection.APPLE_TO_DEVICE, R.string.history_transfer_from_apple),
+                HistoryTransferOption(HistoryTransferDirection.BRAINZ_TO_DEVICE, R.string.history_transfer_from_brainz),
+                HistoryTransferOption(HistoryTransferDirection.DEVICE_TO_BRAINZ, R.string.history_transfer_to_brainz),
+            ),
+            ListeningSyncPlatform.DEVICE.historyTransferOptions,
+        )
+        assertEquals(
+            listOf(
+                HistoryTransferOption(HistoryTransferDirection.DEVICE_TO_BRAINZ, R.string.history_transfer_from_device),
+                HistoryTransferOption(HistoryTransferDirection.BRAINZ_TO_DEVICE, R.string.history_transfer_to_device),
+            ),
+            ListeningSyncPlatform.LISTENBRAINZ.historyTransferOptions,
+        )
+        assertTrue(ListeningSyncPlatform.LAST_FM.historyTransferOptions.isEmpty())
+    }
+
     @Test
     fun latestHundredRecordsSupplyFiveCompletePagesWithoutOverlap() {
         val records = records(100)

@@ -47,6 +47,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -54,6 +55,9 @@ internal class ListenBrainzApiClient(
     private val client: OkHttpClient = sharedClient,
     private val networkAllowed: () -> Boolean,
 ) {
+    private val importClient by lazy {
+        client.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
+    }
     suspend fun validateToken(token: String): Result<String> {
         return request(token, endpoint("validate-token")).mapCatching { value ->
             val response = requireNotNull(value)
@@ -90,6 +94,31 @@ internal class ListenBrainzApiClient(
             }
             ListeningPage(records, rows.length(), newest, oldest)
         }
+    }
+
+    /** max_ts is exclusive. Replay the last second of a full page before accepting it. */
+    suspend fun visitHistoryRange(
+        token: String,
+        user: String,
+        from: Long,
+        until: Long,
+        allowed: () -> Boolean,
+        consume: (List<ListeningRecord>) -> Unit,
+    ): Boolean {
+        var before = until
+        repeat(10) {
+            val page = listens(token, user, before, FOOTPRINT_PAGE_LIMIT, allowed).getOrThrow()
+            val oldest = page.oldestAt
+            if (page.rawCount != page.records.size) return false
+            if (page.rawCount < FOOTPRINT_PAGE_LIMIT || oldest == null || oldest < from) {
+                consume(page.records.filter { it.listenedAt >= from })
+                return true
+            }
+            if (oldest + 1 >= before) return false
+            consume(page.records.filter { it.listenedAt > oldest })
+            before = oldest + 1
+        }
+        return false
     }
 
     suspend fun playingNow(token: String, user: String): Result<ListeningTrack?> =
@@ -143,29 +172,29 @@ internal class ListenBrainzApiClient(
             .sortedWith(compareByDescending<FootprintRegion> { it.count }.thenBy { it.code }))
     }
 
-    suspend fun exports(token: String): List<ListenBrainzExport> =
-        requireNotNull(call(token, exportEndpoint("list")) { response ->
+    suspend fun exports(token: String, allowed: () -> Boolean = { true }): List<ListenBrainzExport> =
+        requireNotNull(call(token, exportEndpoint("list"), canSend = allowed) { response ->
             val rows = JSONArray(response.body.string())
             List(rows.length()) { index -> rows.getJSONObject(index).toListenBrainzExport() }
         }.getOrThrow())
 
-    suspend fun createExport(token: String, from: Long?, to: Long?): ListenBrainzExport {
+    suspend fun createExport(token: String, from: Long?, to: Long?, allowed: () -> Boolean = { true }): ListenBrainzExport {
         val body = if (from == null && to == null) "".toRequestBody()
         else JSONObject().put("start_time", from).put("end_time", to).toString().toRequestBody(JSON)
-        return requireNotNull(call(token, exportEndpoint(trailingSlash = true), body = body) {
+        return requireNotNull(call(token, exportEndpoint(trailingSlash = true), body = body, canSend = allowed) {
             JSONObject(it.body.string()).toListenBrainzExport()
         }.getOrThrow())
     }
 
-    suspend fun exportStatus(token: String, id: Long): ListenBrainzExport? =
+    suspend fun exportStatus(token: String, id: Long, allowed: () -> Boolean = { true }): ListenBrainzExport? =
         try {
-            requireNotNull(request(token, exportEndpoint(id.toString())).getOrThrow()).toListenBrainzExport()
+            requireNotNull(request(token, exportEndpoint(id.toString()), canSend = allowed).getOrThrow()).toListenBrainzExport()
         } catch (failure: HttpFailure) {
             if (failure.status == 404) null else throw failure
         }
 
-    suspend fun downloadExport(token: String, id: Long, destination: File): Unit =
-        requireNotNull(call(token, exportEndpoint(id.toString(), "download")) { response ->
+    suspend fun downloadExport(token: String, id: Long, destination: File, allowed: () -> Boolean = { true }): Unit =
+        requireNotNull(call(token, exportEndpoint(id.toString(), "download"), canSend = allowed) { response ->
             val type = response.body.contentType()
             require(type?.type == "application" && type.subtype == "zip")
             val bytes = destination.outputStream().use { output ->
@@ -211,18 +240,28 @@ internal class ListenBrainzApiClient(
         listenedAt: Long?,
         canSend: () -> Boolean,
     ): Result<Unit> {
-        val metadata = JSONObject()
-            .put("track_name", title)
-            .put("artist_name", artist)
-            .put("release_name", album)
-        if (durationMs > 0) {
-            metadata.put("additional_info", JSONObject().put("duration_ms", durationMs))
-        }
-        val listen = JSONObject().put("track_metadata", metadata).put("listened_at", listenedAt)
+        val listen = listenJson(title, artist, album, durationMs, listenedAt)
         val body = JSONObject()
             .put("listen_type", if (listenedAt == null) "playing_now" else "single")
             .put("payload", JSONArray().put(listen))
         return request(token, endpoint("submit-listens"), body, canSend).map { }
+    }
+
+    suspend fun submitHistory(
+        token: String,
+        plays: List<com.example.islandlyrics.integration.scrobble.HistoryTransferPlay>,
+        allowed: () -> Boolean,
+    ): Result<Unit> {
+        val body = JSONObject().put("listen_type", "import").put("payload", JSONArray(plays.map {
+            listenJson(it.track.title, it.track.artist, it.track.album, it.event.durationMs ?: 0, it.at)
+        }))
+        return request(token, endpoint("submit-listens"), body, allowed, retryTransport = false).map { }
+    }
+
+    private fun listenJson(title: String, artist: String, album: String?, durationMs: Long, at: Long?): JSONObject {
+        val metadata = JSONObject().put("track_name", title).put("artist_name", artist).put("release_name", album)
+        if (durationMs > 0) metadata.put("additional_info", JSONObject().put("duration_ms", durationMs))
+        return JSONObject().put("track_metadata", metadata).put("listened_at", at)
     }
 
     private suspend fun request(
@@ -231,8 +270,17 @@ internal class ListenBrainzApiClient(
         body: JSONObject? = null,
         canSend: () -> Boolean = { true },
         allowNoContent: Boolean = false,
-    ): Result<JSONObject?> = call(token, url, body?.toString()?.toRequestBody(JSON), canSend, allowNoContent) {
-        JSONObject(it.body.string())
+        retryTransport: Boolean = true,
+    ): Result<JSONObject?> {
+        val payload = body?.toString()?.toRequestBody(JSON)?.let { content ->
+            if (retryTransport) content else object : RequestBody() {
+                override fun contentType() = content.contentType()
+                override fun contentLength() = content.contentLength()
+                override fun isOneShot() = true
+                override fun writeTo(sink: BufferedSink) = content.writeTo(sink)
+            }
+        }
+        return call(token, url, payload, canSend, allowNoContent, retryTransport) { JSONObject(it.body.string()) }
     }
 
     private suspend fun <T : Any> call(
@@ -241,6 +289,7 @@ internal class ListenBrainzApiClient(
         body: RequestBody? = null,
         canSend: () -> Boolean = { true },
         allowNoContent: Boolean = false,
+        retryTransport: Boolean = true,
         read: (Response) -> T,
     ): Result<T?> {
         val result = requestLock.withLock {
@@ -250,7 +299,7 @@ internal class ListenBrainzApiClient(
             }
             delay((nextRequestAt - now).coerceAtLeast(0))
             if (!networkAllowed() || !canSend()) {
-                return@withLock Result.failure(IOException("ListenBrainz request is no longer allowed"))
+                return@withLock Result.failure(RequestBlocked())
             }
             val request = runCatching {
                 Request.Builder().url(url)
@@ -260,7 +309,7 @@ internal class ListenBrainzApiClient(
                     .build()
             }.getOrElse { return@withLock Result.failure(it) }
             nextRequestAt = SystemClock.elapsedRealtime() + 1_000
-            val opened = execute(request).getOrElse { return@withLock Result.failure(it) }
+            val opened = execute(request, retryTransport).getOrElse { return@withLock Result.failure(it) }
             val response = opened.response
             val limited = response.code == 429
             if (limited || response.headers["X-RateLimit-Remaining"]?.toLongOrNull() == 0L) {
@@ -304,9 +353,9 @@ internal class ListenBrainzApiClient(
 
     private data class OpenResponse(val call: Call, val response: Response)
 
-    private suspend fun execute(request: Request): Result<OpenResponse> =
+    private suspend fun execute(request: Request, retryTransport: Boolean): Result<OpenResponse> =
         suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(request)
+            val call = (if (retryTransport) client else importClient).newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
@@ -321,6 +370,7 @@ internal class ListenBrainzApiClient(
 
     internal class RateLimited(val retryAfterSeconds: Long) : IOException("ListenBrainz is rate limited")
     internal class HttpFailure(val status: Int) : IOException("ListenBrainz HTTP $status")
+    internal class RequestBlocked : IOException("ListenBrainz request is no longer allowed")
 
     private fun endpoint(path: String): HttpUrl = API.newBuilder().addPathSegment(path).build()
 
@@ -441,6 +491,8 @@ private fun JSONObject.readTrack(): ListeningTrack? {
         releaseMbid = release,
         coverReleaseMbid = coverRelease,
         coverId = coverId,
+        durationMs = info?.optLong("duration_ms")?.takeIf { it > 0L }
+            ?: info?.optLong("duration")?.takeIf { it in 1..2_073_600L }?.times(1_000L),
     )
 }
 

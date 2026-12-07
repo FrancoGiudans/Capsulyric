@@ -476,6 +476,21 @@ class ListeningSyncBackupTest {
         val v3Merged = SettingsBackupManager.importFromZip(context, v3Uri, selected)
         assertTrue(v3Merged.error ?: v3Merged.listeningErrors.toString(), v3Merged.success)
         assertEquals(1L, v3Merged.listeningHistoryCount)
+
+        val v4Db = File(files, "v4.db")
+        SQLiteDatabase.openOrCreateDatabase(v4Db, null).use { db ->
+            db.createLocalHistorySchema(4)
+            db.execSQL("PRAGMA application_id=" + ListeningDatabaseKind.HISTORY.appId)
+            db.version = 4
+            db.appendLocalListen(LocalListeningEvent(107L, ByteArray(16) { 7 },
+                ListeningTrack("V4 Song", "V4 Artist"), null, null, null))
+        }
+        val v4Uri = Uri.fromFile(File(files, "v4.zip"))
+        writeListeningZip(checkNotNull(v4Uri.path), v4Db,
+            listeningDatabaseEntry(ListeningDatabaseKind.HISTORY, v4Db, 1).copy(schema = 4))
+        val v4Merged = SettingsBackupManager.importFromZip(context, v4Uri, selected)
+        assertTrue(v4Merged.error ?: v4Merged.listeningErrors.toString(), v4Merged.success)
+        assertEquals(1L, v4Merged.listeningHistoryCount)
     }
 
     @Test fun mergeImportUnionsRulesPreservingDestinationNameAndRejectsTamperedMergeRows() = runBlocking {

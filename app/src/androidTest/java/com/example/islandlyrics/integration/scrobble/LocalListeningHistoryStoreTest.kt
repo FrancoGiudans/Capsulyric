@@ -55,6 +55,57 @@ class LocalListeningHistoryStoreTest {
         root.deleteRecursively()
     }
 
+    @Test fun repeatedBrainzMirrorImportsKeepOnlyOnePlayPerSourceAndPreserveCovers() {
+        val config = LocalCanonicalConfig()
+        val user = "listener"
+        val owner = listeningAccountKey(user)
+        val coverRelease = "11111111-2222-3333-4444-555555555555"
+        val richFirst = first.copy(coverReleaseMbid = coverRelease, coverId = 99L, durationMs = 200_000L)
+        val a = event(100, 1, first)
+        val c = event(300, 3, second)
+        assertTrue(append(a, config))
+        assertTrue(append(c, config))
+        val mirrorA = FootprintListen(100, "msid:a", first)
+        val mirrorB = FootprintListen(180, "msid:b", richFirst)
+        val mirrorC = FootprintListen(300, "msid:c", second)
+        store.replace(user, null, 400L, 400L, calendar, {}) { emit ->
+            listOf(mirrorA, mirrorB, mirrorC).forEach(emit)
+        }
+        store.rememberHistorySources(listOf(HistoryTransferPlay(a).key to mirrorA.asHistoryTransferPlay(owner).sources.single()))
+        HistoryTransferStage(context).use { stage ->
+            store.readLocal(user) {
+                stage.write(HistoryTransferSlot.SOURCE) { insert ->
+                    visitMirrorPlays(owner, {}, insert::invoke)
+                }
+            }
+            val initial = store.importDevice(
+                stage = stage,
+                generation = store.localCaptureGeneration,
+                calendar = calendar,
+                config = config,
+                checkActive = {},
+                beforeCommit = {},
+                isPending = { false },
+                slot = HistoryTransferSlot.SOURCE,
+            )
+            assertEquals(1, initial.toAdd)
+            assertEquals(2, initial.present)
+            val repeat = store.importDevice(
+                stage = stage,
+                generation = store.localCaptureGeneration,
+                calendar = calendar,
+                config = config,
+                checkActive = {},
+                beforeCommit = {},
+                isPending = { false },
+                slot = HistoryTransferSlot.SOURCE,
+            )
+            assertEquals(0, repeat.toAdd)
+            assertEquals(3, repeat.present)
+            assertEquals(3L, store.deviceFootprint(calendar) {}?.stats?.todayCount)
+        }
+    }
+
     @Test fun insertingIntoAMiddleRunAndDeletingTheInterruptionKeepsStatsAndReferencesConsistent() {
         val noSplit = LocalCanonicalConfig(autoNormalize = true, splitArtists = false)
         val original = event(100, 1, first)

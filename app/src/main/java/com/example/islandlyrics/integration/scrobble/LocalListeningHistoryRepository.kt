@@ -94,6 +94,48 @@ internal class LocalListeningHistoryRepository private constructor(private val c
             } == true
         }
 
+    fun stageTransferSource(stage: HistoryTransferStage, check: () -> Unit) =
+        store.readDevice { db, _ ->
+            stage.write(HistoryTransferSlot.SOURCE) { insert ->
+                db?.visitTransferPlays { play ->
+                    check()
+                    insert(play)
+                }
+            }
+        }
+
+    fun importTransfer(
+        stage: HistoryTransferStage,
+        generation: Long,
+        check: () -> Unit,
+        beforeCommit: () -> Unit = {},
+        isPending: (HistoryTransferPlay) -> Boolean = { false },
+        slot: HistoryTransferSlot = HistoryTransferSlot.SOURCE,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+    ): HistoryTransferCounts =
+        store.importDevice(stage, generation, footprintCalendar(), canonicalConfig, check, beforeCommit, isPending, slot, onProgress)
+
+    fun activeTransferPlays(plays: List<HistoryTransferPlay>, expectedGeneration: Long): List<HistoryTransferPlay> =
+        store.readDevice { db, _ ->
+            if (expectedGeneration != store.localCaptureGeneration) throw HistoryTransferFailure(HistoryTransferIssue.CHANGED)
+            plays.mapNotNull { db?.readTransferPlay(it.key) }
+        }
+
+    fun rememberTransferSources(pairs: List<Pair<HistoryPlayKey, HistorySourceKey>>) = store.rememberHistorySources(pairs)
+
+    fun hasBrainzTransferLink(account: String, event: LocalListeningEvent): Boolean = store.readDevice { db, _ ->
+        db ?: return@readDevice false
+        var linked = 0
+        db.visitLocalListens(HistoryTransferRange(event.at, event.at + 1)) { candidate ->
+            if (compatibleHistoryTrack(event, candidate) &&
+                db.historySourceLinks(HistoryTransferPlay(candidate).key).any {
+                    it.first.source == HistorySource.BRAINZ && it.first.account == account
+                }
+            ) linked++
+        }
+        linked > 0
+    }
+
     suspend fun dashboard(
         previous: ListeningDashboard,
         calendar: FootprintCalendar,

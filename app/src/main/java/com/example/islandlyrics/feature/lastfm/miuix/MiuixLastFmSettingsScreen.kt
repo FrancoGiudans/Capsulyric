@@ -172,7 +172,6 @@ fun MiuixLastFmSettingsScreen(
             MiuixBlurTopAppBar(
                 title = title,
                 largeTitle = title,
-                titlePadding = 6.dp,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     if (showBackButton) IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
@@ -287,8 +286,11 @@ fun MiuixLastFmSettingsScreen(
                 }
             }
         }
-        if (sync.isDevice) MiuixLocalListeningDialogs(sync)
-        else MiuixAccountOverlay(sync, dashboard, footprint)
+        when {
+            sync.overlay == ListeningSyncOverlay.HISTORY_TRANSFER -> MiuixHistoryTransferDialogs(sync)
+            sync.isDevice -> MiuixLocalListeningDialogs(sync)
+            else -> MiuixAccountOverlay(sync, dashboard, footprint)
+        }
     }
 }
 
@@ -783,6 +785,10 @@ private fun MiuixAccountOverlay(
                         enabled = !sync.historyOffline && !sync.busy && footprint.phase == null,
                         onClick = { sync.startFootprint(rebuild = true) })
                 }
+            }
+            if (overlay == ListeningSyncOverlay.ACCOUNT && sync.platform.historyTransferOptions.isNotEmpty()) {
+                ArrowPreference(title = stringResource(R.string.history_transfer_title), enabled = !sync.busy,
+                    onClick = sync::openTransfer)
             }
             if (sync.hasCredentials) TextButton(
                 text = stringResource(R.string.listening_sync_disconnect),

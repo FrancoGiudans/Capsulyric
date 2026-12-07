@@ -14,6 +14,8 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,6 +53,14 @@ import com.example.islandlyrics.integration.listenbrainz.PendingListenPhase
 import com.example.islandlyrics.integration.scrobble.FootprintCalendar
 import com.example.islandlyrics.integration.scrobble.FootprintCommand
 import com.example.islandlyrics.integration.scrobble.FootprintRange
+import com.example.islandlyrics.integration.scrobble.HistoryTransferCloudPlan
+import com.example.islandlyrics.integration.scrobble.HistoryTransferCounts
+import com.example.islandlyrics.integration.scrobble.HistoryTransferDirection
+import com.example.islandlyrics.integration.scrobble.HistoryTransferFailure
+import com.example.islandlyrics.integration.scrobble.HistoryTransferIssue
+import com.example.islandlyrics.integration.scrobble.HistoryTransferPhase
+import com.example.islandlyrics.integration.scrobble.HistoryTransferProgress
+import com.example.islandlyrics.integration.scrobble.ListeningHistoryTransfer
 import com.example.islandlyrics.integration.scrobble.ListeningChartDimension
 import com.example.islandlyrics.integration.scrobble.ListeningChartKey
 import com.example.islandlyrics.integration.scrobble.ListeningChartRange
@@ -89,6 +99,11 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal data class HistoryTransferOption(
+    val direction: HistoryTransferDirection,
+    @StringRes val label: Int,
+)
+
 internal enum class ListeningSyncPlatform(
     val preference: String,
     @StringRes val label: Int,
@@ -97,6 +112,7 @@ internal enum class ListeningSyncPlatform(
     val hasHistory: Boolean = false,
     val hasRegions: Boolean = false,
     val usesNetwork: Boolean = true,
+    val historyTransferOptions: List<HistoryTransferOption> = emptyList(),
 ) {
     LISTENBRAINZ(
         AppPreferences.Keys.LISTENBRAINZ_ENABLED,
@@ -104,6 +120,10 @@ internal enum class ListeningSyncPlatform(
         R.string.parser_listenbrainz_scrobble,
         hasHistory = true,
         hasRegions = true,
+        historyTransferOptions = listOf(
+            HistoryTransferOption(HistoryTransferDirection.DEVICE_TO_BRAINZ, R.string.history_transfer_from_device),
+            HistoryTransferOption(HistoryTransferDirection.BRAINZ_TO_DEVICE, R.string.history_transfer_to_device),
+        ),
     ),
     LAST_FM(
         AppPreferences.Keys.LASTFM_ENABLED,
@@ -117,6 +137,11 @@ internal enum class ListeningSyncPlatform(
         requiresAccount = false,
         hasHistory = true,
         usesNetwork = false,
+        historyTransferOptions = listOf(
+            HistoryTransferOption(HistoryTransferDirection.APPLE_TO_DEVICE, R.string.history_transfer_from_apple),
+            HistoryTransferOption(HistoryTransferDirection.BRAINZ_TO_DEVICE, R.string.history_transfer_from_brainz),
+            HistoryTransferOption(HistoryTransferDirection.DEVICE_TO_BRAINZ, R.string.history_transfer_to_brainz),
+        ),
     );
 
     @get:StringRes
@@ -134,6 +159,84 @@ internal enum class ListeningSyncTab(@StringRes val label: Int) {
 internal enum class ListeningSyncOverlay {
     ACCOUNT, CREDENTIALS, DISCONNECT, HISTORY_CONSENT,
     LOCAL_SETTINGS, LOCAL_DELETE, LOCAL_CLEAR, LOCAL_CLEAR_CONFIRM, LOCAL_MERGE_MANAGER,
+    HISTORY_TRANSFER,
+}
+
+@StringRes
+internal fun HistoryTransferDirection.label(): Int = when (this) {
+    HistoryTransferDirection.APPLE_TO_DEVICE -> R.string.history_transfer_from_apple
+    HistoryTransferDirection.BRAINZ_TO_DEVICE -> R.string.history_transfer_from_brainz
+    HistoryTransferDirection.DEVICE_TO_BRAINZ -> R.string.history_transfer_to_brainz
+}
+
+@StringRes
+internal fun HistoryTransferPhase.label(): Int = when (this) {
+    HistoryTransferPhase.READING_FILES -> R.string.history_transfer_phase_reading
+    HistoryTransferPhase.SYNCING_CLOUD -> R.string.history_transfer_phase_syncing
+    HistoryTransferPhase.EXPORTING_CLOUD -> R.string.history_transfer_phase_exporting
+    HistoryTransferPhase.DOWNLOADING_CLOUD -> R.string.history_transfer_phase_downloading
+    HistoryTransferPhase.MATCHING -> R.string.history_transfer_phase_matching
+    HistoryTransferPhase.WRITING_LOCAL -> R.string.history_transfer_phase_writing
+    HistoryTransferPhase.UPLOADING_CLOUD -> R.string.history_transfer_phase_uploading
+    HistoryTransferPhase.VERIFYING_CLOUD -> R.string.history_transfer_phase_verifying
+}
+
+@Composable
+internal fun rememberHistoryTransferPicker(state: ListeningSyncSettingsState): () -> Unit {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
+        state.importAppleFiles(files)
+    }
+    return { picker.launch(arrayOf("*/*")) }
+}
+
+@Composable
+internal fun historyTransferResultLines(state: ListeningSyncSettingsState): List<String> {
+    val counts = state.transferResult ?: return emptyList()
+    val direction = state.transferDirection ?: return emptyList()
+    val lines = ArrayList<String>(4)
+    if (direction == HistoryTransferDirection.DEVICE_TO_BRAINZ) {
+        val user = state.listenBrainzAccount?.userName.orEmpty()
+        if (counts.toAdd > 0) {
+            lines.add(stringResource(R.string.history_transfer_push_done, user, counts.toAdd))
+            if (counts.present > 0) lines.add(stringResource(R.string.history_transfer_skipped_existing, counts.present))
+        } else if (!counts.incomplete && counts.rejected == 0) {
+            lines.add(stringResource(R.string.history_transfer_push_none, user, counts.present))
+        }
+    } else {
+        if (counts.toAdd > 0) {
+            lines.add(stringResource(R.string.history_transfer_import_done, counts.toAdd))
+            if (counts.present > 0) lines.add(stringResource(R.string.history_transfer_skipped_existing, counts.present))
+        } else {
+            lines.add(stringResource(R.string.history_transfer_import_none, counts.present))
+        }
+    }
+    if (counts.review > 0) {
+        lines.add(stringResource(R.string.history_transfer_skipped_review, counts.review))
+    }
+    if (direction == HistoryTransferDirection.APPLE_TO_DEVICE &&
+        (counts.short != 0 || counts.missingArtist != 0 || counts.invalid != 0 || counts.skipped != 0)
+    ) {
+        lines.add(stringResource(R.string.history_transfer_skips, counts.short, counts.missingArtist,
+            counts.invalid + counts.skipped))
+    }
+    if (counts.pending > 0) lines.add(stringResource(R.string.history_transfer_waiting, counts.pending))
+    if (counts.rejected > 0) lines.add(stringResource(R.string.history_transfer_rejected, counts.rejected))
+    if (counts.incomplete) lines.add(stringResource(R.string.history_transfer_incomplete))
+    return lines
+}
+
+@Composable
+internal fun historyTransferCloudPlanLines(plan: HistoryTransferCloudPlan): List<String> {
+    val user = plan.account.userName.orEmpty()
+    val counts = plan.counts
+    return buildList {
+        add(stringResource(R.string.history_transfer_account, user))
+        add(stringResource(R.string.history_transfer_cloud_confirm_count, counts.toAdd))
+        if (counts.present > 0 || counts.review > 0) {
+            add(stringResource(R.string.history_transfer_cloud_confirm_excluded, counts.present, counts.review))
+        }
+        add(stringResource(R.string.history_transfer_cloud_confirm_note))
+    }
 }
 
 internal data class LocalListeningConfirmation(
@@ -191,6 +294,7 @@ internal fun rememberListeningSyncSettingsState(targetItemKey: String? = null): 
         prefs.registerOnSharedPreferenceChangeListener(listener)
         state.devicePreferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose {
+            state.disposeTransfer()
             prefs.unregisterOnSharedPreferenceChangeListener(listener)
             state.devicePreferences.unregisterOnSharedPreferenceChangeListener(listener)
             connectivity.unregisterNetworkCallback(networkListener)
@@ -278,6 +382,7 @@ internal class ListeningSyncSettingsState(
     private val lastFmApi = LastFmApiClient(networkAllowed = { !OfflineModeManager.isEnabled(context) })
     private val repository by lazy { ListeningSyncReadRepository.of(context) }
     private val device = LocalListeningHistoryRepository.of(context)
+    private val transfer by lazy { ListeningHistoryTransfer(context) }
     private val pendingQueue = ListenBrainzUploads.of(context).pending
     private val notices = mutableStateMapOf<ListeningSyncPlatform, Int>()
     private var handledRefreshRequest = 0
@@ -367,6 +472,22 @@ internal class ListeningSyncSettingsState(
 
     var overlay by mutableStateOf<ListeningSyncOverlay?>(null)
         private set
+    var transferDirection by mutableStateOf<HistoryTransferDirection?>(null)
+        private set
+    var transferProgress by mutableStateOf<HistoryTransferProgress?>(null)
+        private set
+    var transferCloudPlan by mutableStateOf<HistoryTransferCloudPlan?>(null)
+        private set
+    var transferResult by mutableStateOf<HistoryTransferCounts?>(null)
+        private set
+    var transferError by mutableStateOf<Int?>(null)
+        private set
+    var transferNeedsAccount by mutableStateOf(false)
+        private set
+    var transferNeedsConsent by mutableStateOf(false)
+        private set
+    private var transferJob by mutableStateOf<Job?>(null)
+    val transferBusy get() = transferJob != null
     var helpExpanded by mutableStateOf(false)
     var cleaningHistory by mutableStateOf(false)
         private set
@@ -817,6 +938,220 @@ internal class ListeningSyncSettingsState(
         overlay = if (isDevice) ListeningSyncOverlay.LOCAL_SETTINGS else ListeningSyncOverlay.ACCOUNT
     }
 
+    @StringRes
+    fun transferDialogTitle(): Int {
+        val direction = transferDirection ?: return R.string.history_transfer_title
+        return platform.historyTransferOptions.firstOrNull { it.direction == direction }?.label ?: direction.label()
+    }
+
+    fun openTransfer() {
+        val settings = if (isDevice) ListeningSyncOverlay.LOCAL_SETTINGS else ListeningSyncOverlay.ACCOUNT
+        if (overlay != settings || busy || platform.historyTransferOptions.isEmpty()) return
+        disposeTransfer()
+        overlay = ListeningSyncOverlay.HISTORY_TRANSFER
+    }
+
+    fun dismissTransfer() {
+        if (overlay != ListeningSyncOverlay.HISTORY_TRANSFER) return
+        closeOverlay()
+        openSettings()
+    }
+
+    fun finishTransfer() {
+        if (overlay != ListeningSyncOverlay.HISTORY_TRANSFER || transferBusy) return
+        val pushedToBrainz = transferDirection == HistoryTransferDirection.DEVICE_TO_BRAINZ &&
+            (transferResult?.toAdd ?: 0) > 0
+        closeOverlay()
+        if (pushedToBrainz && platform == ListeningSyncPlatform.LISTENBRAINZ) {
+            refreshHistory()
+        }
+    }
+
+    fun cancelTransfer() {
+        if (overlay != ListeningSyncOverlay.HISTORY_TRANSFER) return
+        transferJob?.cancel()
+        transferJob = null
+        dismissTransfer()
+    }
+
+    fun openApplePrivacyPage(launchContext: Context) {
+        openLink(launchContext, APPLE_PRIVACY_URL, ListeningSyncPlatform.DEVICE)
+    }
+
+    fun selectTransferDirection(direction: HistoryTransferDirection) {
+        if (overlay != ListeningSyncOverlay.HISTORY_TRANSFER || transferBusy ||
+            platform.historyTransferOptions.none { it.direction == direction }
+        ) return
+        transferCloudPlan?.close()
+        transferCloudPlan = null
+        transferResult = null
+        transferError = null
+        transferNeedsAccount = false
+        transferNeedsConsent = false
+        transferDirection = direction
+        if (direction == HistoryTransferDirection.APPLE_TO_DEVICE) return
+        startBrainzTransferFlow(direction)
+    }
+
+    private fun startBrainzTransferFlow(direction: HistoryTransferDirection) {
+        val account = listenBrainzAccount?.takeIf { it.userName != null }
+        if (account == null) {
+            transferNeedsAccount = true
+            return
+        }
+        runTransfer {
+            val allowed = withContext(Dispatchers.IO) {
+                listenBrainzStore.historyConsent(account) == ListeningHistoryConsent.ALLOWED
+            }
+            if (!allowed) {
+                transferNeedsConsent = true
+                return@runTransfer
+            }
+            executeBrainzDirection(direction, account)
+        }
+    }
+
+    fun allowAndContinueTransfer() {
+        val direction = transferDirection ?: return
+        val account = listenBrainzAccount?.takeIf { it.userName != null } ?: run {
+            transferNeedsConsent = false
+            transferNeedsAccount = true
+            return
+        }
+        runTransfer {
+            if (!repository.footprint.chooseHistory(account, allow = true, onlyIfOffered = false)) {
+                throw HistoryTransferFailure(HistoryTransferIssue.ACCOUNT)
+            }
+            transferNeedsConsent = false
+            executeBrainzDirection(direction, account)
+        }
+    }
+
+    fun retryTransfer() {
+        val direction = transferDirection ?: return
+        if (transferBusy || direction == HistoryTransferDirection.APPLE_TO_DEVICE) return
+        transferError = null
+        transferResult = null
+        startBrainzTransferFlow(direction)
+    }
+
+    private suspend fun executeBrainzDirection(
+        direction: HistoryTransferDirection,
+        account: ListenBrainzSecureStore.Account,
+    ) {
+        when (direction) {
+            HistoryTransferDirection.BRAINZ_TO_DEVICE -> {
+                transferResult = transfer.importBrainzToDevice(
+                    account = account,
+                    networkAvailable = historyNetworkAvailable,
+                    onProgress = ::reportTransferProgress,
+                )
+            }
+            HistoryTransferDirection.DEVICE_TO_BRAINZ -> {
+                val plan = transfer.prepareDeviceToBrainz(
+                    account = account,
+                    networkAvailable = historyNetworkAvailable,
+                    onProgress = ::reportTransferProgress,
+                )
+                if (plan.canConfirm) {
+                    transferCloudPlan = plan
+                } else {
+                    val counts = plan.counts
+                    plan.close()
+                    transferResult = counts
+                }
+            }
+            HistoryTransferDirection.APPLE_TO_DEVICE -> Unit
+        }
+    }
+
+    fun openTransferAccount() {
+        if (overlay != ListeningSyncOverlay.HISTORY_TRANSFER) return
+        closeOverlay()
+        selectPlatform(ListeningSyncPlatform.LISTENBRAINZ)
+        login()
+    }
+
+    fun importAppleFiles(files: List<Uri>) {
+        if (transferDirection != HistoryTransferDirection.APPLE_TO_DEVICE || files.isEmpty() || transferBusy) return
+        runTransfer {
+            transferResult = transfer.importAppleToDevice(files, ::reportTransferProgress)
+        }
+    }
+
+    fun confirmTransfer() {
+        if (transferBusy) return
+        val plan = transferCloudPlan?.takeIf { it.canConfirm } ?: return
+        runTransfer {
+            transferCloudPlan = null
+            try {
+                transferResult = transfer.confirmDeviceToBrainz(
+                    plan = plan,
+                    networkAvailable = historyNetworkAvailable,
+                    onProgress = ::reportTransferProgress,
+                )
+            } finally {
+                plan.close()
+            }
+        }
+    }
+
+    private fun reportTransferProgress(progress: HistoryTransferProgress) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            transferProgress = progress
+        } else {
+            scope.launch(Dispatchers.Main.immediate) {
+                if (transferBusy) transferProgress = progress
+            }
+        }
+    }
+
+    fun disposeTransfer() {
+        transferJob?.cancel()
+        transferJob = null
+        transferCloudPlan?.close()
+        transferCloudPlan = null
+        transferProgress = null
+        transferDirection = null
+        transferResult = null
+        transferError = null
+        transferNeedsAccount = false
+        transferNeedsConsent = false
+    }
+
+    private fun runTransfer(block: suspend () -> Unit) {
+        if (transferBusy || overlay != ListeningSyncOverlay.HISTORY_TRANSFER) return
+        transferError = null
+        transferResult = null
+        transferProgress = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: HistoryTransferFailure) {
+                when (failure.issue) {
+                    HistoryTransferIssue.ACCOUNT -> transferNeedsAccount = true
+                    HistoryTransferIssue.CONSENT -> transferNeedsConsent = true
+                    HistoryTransferIssue.FORMAT -> transferError = R.string.history_transfer_format_error
+                    HistoryTransferIssue.CHANGED -> transferError = R.string.history_transfer_changed
+                    HistoryTransferIssue.OFFLINE -> transferError = R.string.history_transfer_offline
+                    HistoryTransferIssue.RATE_LIMITED -> transferError = R.string.listening_sync_rate_limited
+                }
+            } catch (failure: Exception) {
+                transferError = R.string.history_transfer_failed
+                AppLogger.getInstance().e("ListeningHistory", "Could not complete the history transfer", failure)
+            } finally {
+                if (transferJob === coroutineContext.job) {
+                    transferJob = null
+                    transferProgress = null
+                }
+            }
+        }
+        transferJob = job
+        job.start()
+    }
+
     fun requestLocalDelete(record: ListeningRecord) {
         if (!canDeleteRecord || record.localKey == null || busy) return
         pendingLocalRecord = record
@@ -877,6 +1212,7 @@ internal class ListeningSyncSettingsState(
     }
 
     fun closeOverlay() {
+        if (overlay == ListeningSyncOverlay.HISTORY_TRANSFER) disposeTransfer()
         if (overlay == ListeningSyncOverlay.CREDENTIALS) {
             token = ""
             apiKey = lastFmCredentials.apiKey
@@ -982,7 +1318,7 @@ internal class ListeningSyncSettingsState(
     private suspend fun offerHistory(account: ListenBrainzSecureStore.Account) {
         val choice = withContext(Dispatchers.IO) { listenBrainzStore.historyConsent(account) }
         if (choice == ListeningHistoryConsent.OFFER && listenBrainzAccount == account &&
-            platform == ListeningSyncPlatform.LISTENBRAINZ
+            platform == ListeningSyncPlatform.LISTENBRAINZ && overlay != ListeningSyncOverlay.HISTORY_TRANSFER
         ) overlay = ListeningSyncOverlay.HISTORY_CONSENT
     }
 
@@ -1117,6 +1453,7 @@ internal class ListeningSyncSettingsState(
 
     companion object {
         const val LAST_FM_HOME = "https://www.last.fm/"
+        const val APPLE_PRIVACY_URL = "https://privacy.apple.com/"
         internal const val LAST_PLATFORM = "listening_sync_last_viewed_platform"
         // Both settings entry points run account operations on the main thread.
         private val accountTasks = mutableMapOf<ListeningSyncPlatform, Job>()

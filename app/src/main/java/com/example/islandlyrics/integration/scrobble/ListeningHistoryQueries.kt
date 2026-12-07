@@ -55,7 +55,7 @@ internal fun SQLiteDatabase.createListeningHistory(version: Int = HISTORY_VERSIO
     execSQL("""CREATE TABLE IF NOT EXISTS history_credits (
         id INTEGER PRIMARY KEY, signature BLOB NOT NULL UNIQUE, label TEXT NOT NULL
     )""")
-    val v4 = version >= LOCAL_HISTORY_VERSION
+    val v4 = version >= LOCAL_MERGE_VERSION
     val artistExtra = if (v4) ", canonical_key BLOB, group_id INTEGER" else ""
     val releaseExtra = if (v4) ", raw_artist TEXT, group_id INTEGER" else ""
     val trackExtra = if (v4) ", group_id INTEGER, isrc TEXT, provider_track_ref TEXT" else ""
@@ -150,9 +150,12 @@ internal fun SQLiteDatabase.appendLocalListen(
     return true
 }
 
-internal fun SQLiteDatabase.appendConfirmedListen(listen: FootprintListen): Boolean {
-    val bounds = historyRunBounds(listen.at, listen.at)
-    val inserted = HistoryWriter(this).use { it.add(listen) }
+internal fun SQLiteDatabase.appendConfirmedListens(listens: List<FootprintListen>): Boolean {
+    val bounds = historyRunBounds(listens.minOf(FootprintListen::at), listens.maxOf(FootprintListen::at))
+    var inserted = false
+    HistoryWriter(this).use { writer ->
+        for (listen in listens) if (writer.add(listen)) inserted = true
+    }
     if (inserted) rebuildRuns(bounds) {}
     return inserted
 }
@@ -168,11 +171,17 @@ internal fun SQLiteDatabase.mergeLocalListens(
     HistoryWriter(this).use { writer ->
         source.visitLocalListens { event ->
             checkActive()
-            if (writer.add(event)) {
+            val sourcePlay = HistoryPlayKey(event.at, event.event.toHistoryHex())
+            val links = if (source.hasHistoryImportLinks()) source.historySourceLinks(sourcePlay) else emptyList()
+            val linked = links.mapNotNull { findHistorySource(it.first) }.distinct()
+            if (linked.size > 1) return@visitLocalListens
+            val target = linked.singleOrNull() ?: sourcePlay
+            if (linked.isEmpty() && writer.add(event)) {
                 first = minOf(first, event.at)
                 last = maxOf(last, event.at)
                 inserted++
             }
+            for ((key, created) in links) linkHistorySource(key, target, created && target == sourcePlay)
         }
     }
     if (hasLocalMergeSchema()) {
@@ -193,6 +202,10 @@ internal fun SQLiteDatabase.deleteLocalListen(at: Long, event: String): Boolean 
     val track = rawQuery("SELECT track FROM history_plays WHERE (at, event) = ${position.sql}", null)
         .use { if (it.moveToFirst()) it.getLong(0) else return false }
     val bounds = historyRunBounds(at, at)
+    if (hasHistoryImportLinks()) {
+        delete("history_import_links", "local_at = ? AND hex(local_event) = ?",
+            arrayOf(at.toString(), event))
+    }
     execSQL("DELETE FROM history_plays WHERE (at, event) = ${position.sql}")
     pruneLocalTrack(track)
     rebuildRuns(bounds) {}
@@ -232,11 +245,25 @@ private fun SQLiteDatabase.historyRunBounds(from: Long, through: Long): String {
         .joinToString(" AND ")
 }
 
-private fun SQLiteDatabase.visitLocalListens(consume: (LocalListeningEvent) -> Unit) {
+internal fun SQLiteDatabase.visitLocalListens(
+    range: HistoryTransferRange? = null,
+    key: HistoryPlayKey? = null,
+    consume: (LocalListeningEvent) -> Unit,
+) {
     val extra = if (hasLocalMergeSchema()) ", t.isrc, t.provider_track_ref" else ""
+    val args = when {
+        key != null -> arrayOf(key.at.toString(), key.event.uppercase(java.util.Locale.ROOT))
+        range != null -> arrayOf(range.from.toString(), range.until.toString())
+        else -> null
+    }
+    val where = when {
+        key != null -> "WHERE p.at = ? AND hex(p.event) = ?"
+        range != null -> "WHERE p.at >= ? AND p.at < ?"
+        else -> ""
+    }
     rawQuery("""SELECT p.at, p.event, t.title, c.label, r.title, p.player_package, p.duration_ms, p.listened_ms$extra
         FROM history_plays p JOIN history_tracks t ON t.id = p.track JOIN history_credits c ON c.id = t.credit
-        LEFT JOIN history_releases r ON r.id = t.release ORDER BY p.at, p.event""", null).use { rows ->
+        LEFT JOIN history_releases r ON r.id = t.release $where ORDER BY p.at, p.event""", args).use { rows ->
         val hasExtra = hasLocalMergeSchema()
         while (rows.moveToNext()) {
             consume(LocalListeningEvent(rows.getLong(0), rows.getBlob(1),
@@ -246,6 +273,226 @@ private fun SQLiteDatabase.visitLocalListens(consume: (LocalListeningEvent) -> U
                 if (hasExtra) rows.getString(9) else null))
         }
     }
+}
+
+internal fun SQLiteDatabase.visitMirrorPlays(
+    accountKey: String,
+    checkActive: () -> Unit,
+    consume: (HistoryTransferPlay) -> Unit,
+) {
+    rawQuery("""SELECT p.at, p.event, t.title, c.label, r.title, p.duration_ms
+        FROM history_plays p JOIN history_tracks t ON t.id = p.track JOIN history_credits c ON c.id = t.credit
+        LEFT JOIN history_releases r ON r.id = t.release ORDER BY p.at, p.event""", null).use { rows ->
+        var index = 0
+        while (rows.moveToNext()) {
+            if (index++ and 127 == 0) checkActive()
+            val at = rows.getLong(0)
+            val sourceId = rows.getBlob(1).toHistoryHex()
+            val durationMs = rows.takeUnless { it.isNull(5) }?.getLong(5)
+                ?.takeIf { it in LOCAL_MIN_DURATION_MS..2_073_600_000L }
+            // Local history backup validation requires MBID and cover columns in history.db to stay null.
+            val track = ListeningTrack(
+                title = rows.getString(2),
+                artist = rows.getString(3),
+                album = rows.getString(4),
+                durationMs = durationMs,
+            )
+            val localEvent = historySourceDigest("listenbrainz", accountKey, sourceId).historyHexBytes()
+            val event = LocalListeningEvent(at, localEvent, track, null, durationMs, null)
+            val source = HistorySourceKey(HistorySource.BRAINZ, accountKey, at, sourceId)
+            consume(HistoryTransferPlay(event, listOf(source), fromBrainz = true))
+        }
+    }
+}
+
+internal fun SQLiteDatabase.createHistoryImportLinks() {
+    execSQL("""CREATE TABLE history_import_links (
+        source INTEGER NOT NULL, account TEXT NOT NULL, source_at INTEGER NOT NULL, source_event TEXT NOT NULL,
+        local_at INTEGER NOT NULL, local_event BLOB NOT NULL, created_play INTEGER NOT NULL,
+        PRIMARY KEY (source, account, source_at, source_event)
+    ) WITHOUT ROWID""")
+    execSQL("CREATE INDEX history_import_local ON history_import_links(local_at, local_event)")
+    execSQL("""CREATE UNIQUE INDEX history_import_brainz_play ON history_import_links(account, local_at, local_event)
+        WHERE source = 2""")
+}
+
+internal fun SQLiteDatabase.hasHistoryImportLinks(): Boolean = version >= LOCAL_HISTORY_VERSION
+
+private fun HistorySourceKey.sqlArgs() = arrayOf(source.code.toString(), account, at.toString(), id)
+
+internal fun SQLiteDatabase.findHistorySource(key: HistorySourceKey): HistoryPlayKey? =
+    rawQuery("""SELECT local_at, lower(hex(local_event)) FROM history_import_links
+        WHERE source = ? AND account = ? AND source_at = ? AND source_event = ?""", key.sqlArgs()).use {
+        if (it.moveToFirst()) HistoryPlayKey(it.getLong(0), it.getString(1)) else null
+    }
+
+internal fun SQLiteDatabase.historySourceLinks(key: HistoryPlayKey): List<Pair<HistorySourceKey, Boolean>> =
+    rawQuery("""SELECT source, account, source_at, source_event, created_play FROM history_import_links
+        WHERE local_at = ? AND hex(local_event) = ?""",
+        arrayOf(key.at.toString(), key.event.uppercase(java.util.Locale.ROOT))).use { rows ->
+        buildList {
+            while (rows.moveToNext()) {
+                val source = HistorySource.entries.first { it.code == rows.getInt(0) }
+                add(HistorySourceKey(source, rows.getString(1), rows.getLong(2), rows.getString(3)) to (rows.getInt(4) != 0))
+            }
+        }
+    }
+
+internal fun SQLiteDatabase.linkHistorySource(source: HistorySourceKey, local: HistoryPlayKey, createdPlay: Boolean) {
+    execSQL("""INSERT OR IGNORE INTO history_import_links
+        (source, account, source_at, source_event, local_at, local_event, created_play) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        arrayOf(source.source.code, source.account, source.at, source.id, local.at, local.event.historyHexBytes(),
+            if (createdPlay) 1 else 0))
+}
+
+internal fun SQLiteDatabase.readTransferPlay(key: HistoryPlayKey): HistoryTransferPlay? {
+    var result: HistoryTransferPlay? = null
+    visitLocalListens(key = key) { event ->
+        val links = historySourceLinks(key)
+        result = HistoryTransferPlay(event, links.map { it.first }, links.any { it.first.source == HistorySource.BRAINZ && it.second })
+    }
+    return result
+}
+
+internal fun SQLiteDatabase.visitTransferPlays(
+    range: HistoryTransferRange? = null,
+    consume: (HistoryTransferPlay) -> Unit,
+) {
+    visitLocalListens(range) { event ->
+        val key = HistoryPlayKey(event.at, event.event.toHistoryHex())
+        val links = historySourceLinks(key)
+        consume(HistoryTransferPlay(event, links.map { it.first },
+            links.any { it.first.source == HistorySource.BRAINZ && it.second }))
+    }
+}
+
+private fun SQLiteDatabase.nearTransferPlays(at: Long, radius: Long = HISTORY_REVIEW_SECONDS): List<HistoryTransferPlay> =
+    buildList {
+        visitLocalListens(HistoryTransferRange((at - radius).coerceAtLeast(0),
+            (at + radius + 1).coerceAtMost(MAX_LISTENING_EPOCH_SECONDS + 1))) { add(HistoryTransferPlay(it)) }
+    }
+
+internal fun SQLiteDatabase.inspectHistoryTransfer(play: HistoryTransferPlay, sourcePeers: List<HistoryTransferPlay>): HistoryTransferDecision {
+    val linked = play.sources.mapNotNull(::findHistorySource).distinct()
+    if (linked.size > 1) return HistoryTransferDecision(HistoryTransferMatch.REVIEW)
+    linked.singleOrNull()?.let { key ->
+        return HistoryTransferDecision(HistoryTransferMatch.PRESENT, checkNotNull(readTransferPlay(key)))
+    }
+    val decision = decideHistoryTransfer(play, nearTransferPlays(play.at), sourcePeers)
+    val target = decision.existing ?: return decision
+    val brainz = play.sources.singleOrNull { it.source == HistorySource.BRAINZ }
+    if (brainz != null && historySourceLinks(target.key).any {
+            it.first.source == HistorySource.BRAINZ && it.first.account == brainz.account && it.first != brainz
+        }
+    ) return HistoryTransferDecision(HistoryTransferMatch.REVIEW)
+    return decision
+}
+
+internal fun SQLiteDatabase.applyHistoryTransfer(
+    stage: HistoryTransferStage,
+    config: LocalCanonicalConfig,
+    checkActive: () -> Unit,
+    isPending: (HistoryTransferPlay) -> Boolean,
+    slot: HistoryTransferSlot = HistoryTransferSlot.PLAN,
+    onProgress: (Int, Int) -> Unit = { _, _ -> },
+): HistoryTransferCounts {
+    var counts = HistoryTransferCounts()
+    val total = stage.count(slot)
+    var processed = 0
+    val duplicateSourceTimes = stage.duplicateTimes(HistoryTransferSlot.SOURCE)
+    val hasSourceStmt = compileStatement("""SELECT EXISTS(SELECT 1 FROM history_import_links
+        WHERE source = ? AND account = ? AND source_at = ? AND source_event = ?)""")
+    val hasNearbyStmt = compileStatement("SELECT EXISTS(SELECT 1 FROM history_plays WHERE at BETWEEN ? AND ?)")
+    val linkStmt = compileStatement("""INSERT OR IGNORE INTO history_import_links
+        (source, account, source_at, source_event, local_at, local_event, created_play) VALUES (?, ?, ?, ?, ?, ?, ?)""")
+
+    fun sourceExists(key: HistorySourceKey): Boolean {
+        hasSourceStmt.bindLong(1, key.source.code.toLong())
+        hasSourceStmt.bindString(2, key.account)
+        hasSourceStmt.bindLong(3, key.at)
+        hasSourceStmt.bindString(4, key.id)
+        return hasSourceStmt.simpleQueryForLong() != 0L
+    }
+
+    fun hasNearbyPlay(at: Long): Boolean {
+        hasNearbyStmt.bindLong(1, (at - HISTORY_REVIEW_SECONDS).coerceAtLeast(0))
+        hasNearbyStmt.bindLong(2, (at + HISTORY_REVIEW_SECONDS).coerceAtMost(MAX_LISTENING_EPOCH_SECONDS))
+        return hasNearbyStmt.simpleQueryForLong() != 0L
+    }
+
+    fun saveLink(source: HistorySourceKey, local: HistoryPlayKey, localBytes: ByteArray, createdPlay: Boolean) {
+        linkStmt.bindLong(1, source.source.code.toLong())
+        linkStmt.bindString(2, source.account)
+        linkStmt.bindLong(3, source.at)
+        linkStmt.bindString(4, source.id)
+        linkStmt.bindLong(5, local.at)
+        linkStmt.bindBlob(6, localBytes)
+        linkStmt.bindLong(7, if (createdPlay) 1L else 0L)
+        linkStmt.executeInsert()
+    }
+
+    try {
+        HistoryWriter(this).use { writer ->
+            stage.visit(slot) { play ->
+                checkActive()
+                if (isPending(play)) {
+                    counts = counts.copy(pending = counts.pending + 1)
+                } else {
+                    val peers = if (play.at in duplicateSourceTimes) {
+                        stage.near(HistoryTransferSlot.SOURCE, play.at, radius = 0)
+                    } else listOf(play)
+                    val anyLinked = play.sources.any(::sourceExists)
+                    val decision = if (!anyLinked && !hasNearbyPlay(play.at)) {
+                        decideHistoryTransfer(play, emptyList(), peers)
+                    } else {
+                        inspectHistoryTransfer(play, peers)
+                    }
+                    val match = when (decision.match) {
+                        HistoryTransferMatch.NEW -> {
+                            if (!play.approvedNew) HistoryTransferMatch.REVIEW
+                            else if (writer.add(play.event)) {
+                                play.sources.forEach { saveLink(it, play.key, play.event.event, createdPlay = true) }
+                                HistoryTransferMatch.NEW
+                            } else {
+                                play.sources.forEach { saveLink(it, play.key, play.event.event, createdPlay = false) }
+                                HistoryTransferMatch.PRESENT
+                            }
+                        }
+                        HistoryTransferMatch.PRESENT -> {
+                            val target = checkNotNull(decision.existing)
+                            play.sources.forEach { saveLink(it, target.key, target.event.event, createdPlay = false) }
+                            HistoryTransferMatch.PRESENT
+                        }
+                        HistoryTransferMatch.REVIEW -> HistoryTransferMatch.REVIEW
+                    }
+                    counts = counts.count(match)
+                }
+                processed++
+                if (processed == total || processed and 127 == 0) onProgress(processed, total)
+            }
+        }
+    } finally {
+        linkStmt.close()
+        hasNearbyStmt.close()
+        hasSourceStmt.close()
+    }
+    if (counts.toAdd > 0) {
+        rebuildLocalCanonical(config, checkActive)
+        rebuildLocalRuns(checkActive)
+    }
+    return counts
+}
+
+internal fun SQLiteDatabase.absorbImportedCapture(event: LocalListeningEvent): Boolean {
+    val candidates = nearTransferPlays(event.at, radius = 0)
+        .filter { compatibleHistoryTrack(event, it.event) }
+    val target = candidates.singleOrNull()?.takeIf { it.event.playerPackage == null } ?: return false
+    if (historySourceLinks(target.key).none { it.second }) return false
+    execSQL("""UPDATE history_plays SET player_package = ?, duration_ms = COALESCE(duration_ms, ?),
+        listened_ms = MAX(COALESCE(listened_ms, 0), COALESCE(?, 0))
+        WHERE at = ? AND event = ?""",
+        arrayOf(event.playerPackage, event.durationMs, event.listenedMs, target.at, target.event.event))
+    return true
 }
 
 private data class PlayPosition(val at: Long, val event: String) {
@@ -324,7 +571,12 @@ private class HistoryWriter(private val db: SQLiteDatabase) : AutoCloseable {
     private val digest = MessageDigest.getInstance("SHA-256")
 
     fun add(listen: FootprintListen): Boolean =
-        add(listen.at, hash(listen.recordingKey).copyOf(16), listen.track ?: EMPTY_TRACK)
+        add(
+            at = listen.at,
+            event = hash(listen.recordingKey).copyOf(16),
+            metadata = listen.track ?: EMPTY_TRACK,
+            durationMs = listen.track?.durationMs?.takeIf { it in LOCAL_MIN_DURATION_MS..2_073_600_000L },
+        )
 
     fun add(event: LocalListeningEvent): Boolean {
         playExists.bindLong(1, event.at)

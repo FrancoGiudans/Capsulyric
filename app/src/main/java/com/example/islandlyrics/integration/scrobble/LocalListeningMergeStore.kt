@@ -25,7 +25,8 @@ import com.example.islandlyrics.lyrics.online.selection.JapaneseRomajiMatcher
 import com.example.islandlyrics.lyrics.online.selection.MatchNormalizer
 import java.security.SecureRandom
 
-internal const val LOCAL_HISTORY_VERSION = 4
+internal const val LOCAL_MERGE_VERSION = 4
+internal const val LOCAL_HISTORY_VERSION = 5
 internal const val CANONICAL_CONFIG_META_KEY = "canonical_config"
 
 internal data class LocalMergeMemberInput(
@@ -187,7 +188,7 @@ internal fun SQLiteDatabase.writeLocalCanonicalConfig(config: LocalCanonicalConf
     execSQL("INSERT OR REPLACE INTO metadata(name, value) VALUES (?, ?)", arrayOf(CANONICAL_CONFIG_META_KEY, config.encode()))
 }
 
-internal fun SQLiteDatabase.hasLocalMergeSchema(): Boolean = version >= LOCAL_HISTORY_VERSION
+internal fun SQLiteDatabase.hasLocalMergeSchema(): Boolean = version >= LOCAL_MERGE_VERSION
 
 internal fun SQLiteDatabase.rebuildLocalCanonical(
     config: LocalCanonicalConfig,
@@ -892,6 +893,7 @@ internal fun SQLiteDatabase.removeLocalMergeExclusion(
 }
 
 internal fun SQLiteDatabase.clearLocalPlaysKeepingRules() {
+    if (hasHistoryImportLinks()) delete("history_import_links", null, null)
     for (table in listOf("plays", "tracks", "releases", "credit_artists", "credits", "artists")) {
         delete("history_$table", null, null)
     }

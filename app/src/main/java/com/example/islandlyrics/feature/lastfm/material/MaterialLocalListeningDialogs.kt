@@ -20,10 +20,13 @@
 package com.example.islandlyrics.feature.lastfm.material
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +37,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -54,9 +58,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.islandlyrics.R
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
+import com.example.islandlyrics.feature.lastfm.historyTransferCloudPlanLines
+import com.example.islandlyrics.feature.lastfm.historyTransferResultLines
+import com.example.islandlyrics.feature.lastfm.label
+import com.example.islandlyrics.feature.lastfm.listeningCount
+import com.example.islandlyrics.feature.lastfm.rememberHistoryTransferPicker
+import com.example.islandlyrics.integration.scrobble.HistoryTransferDirection
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 
@@ -181,6 +192,11 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
                     supportingContent = { Text(stringResource(R.string.local_listening_players_hint)) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.history_transfer_title)) },
+                    modifier = Modifier.clickable(enabled = !state.busy, role = Role.Button, onClick = state::openTransfer),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
                 Text(stringResource(R.string.local_listening_data_help),
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = state::requestLocalClear, enabled = state.canClearLocal,
@@ -220,6 +236,148 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
             TextButton(onClick = confirm.onConfirm) {
                 Text(stringResource(confirm.action),
                     color = if (confirm.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            }
+        },
+    )
+}
+
+@Composable
+internal fun MaterialHistoryTransferDialogs(state: ListeningSyncSettingsState) {
+    val context = LocalContext.current
+    val pickFiles = rememberHistoryTransferPicker(state)
+    val direction = state.transferDirection
+    if (direction == null) {
+        MaterialBlurAlertDialog(
+            onDismissRequest = state::dismissTransfer,
+            title = { Text(stringResource(R.string.history_transfer_title)) },
+            text = {
+                Column {
+                    for (option in state.platform.historyTransferOptions) {
+                        TextButton(
+                            onClick = { state.selectTransferDirection(option.direction) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(option.label)) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = state::dismissTransfer) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
+        return
+    }
+
+    val isApple = direction == HistoryTransferDirection.APPLE_TO_DEVICE
+    val error = state.transferError
+    val plan = state.transferCloudPlan
+    MaterialBlurAlertDialog(
+        onDismissRequest = { if (!state.transferBusy) state.dismissTransfer() },
+        properties = DialogProperties(
+            dismissOnBackPress = !state.transferBusy,
+            dismissOnClickOutside = !state.transferBusy,
+        ),
+        title = { Text(stringResource(state.transferDialogTitle())) },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    state.transferBusy -> {
+                        val progress = state.transferProgress
+                        Text(stringResource(progress?.phase?.label() ?: R.string.history_transfer_working))
+                        Spacer(Modifier.height(4.dp))
+                        val fraction = progress?.fraction
+                        if (fraction == null) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        } else {
+                            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                        }
+                        val total = progress?.total?.takeIf { it > 0 }
+                        if (total != null) {
+                            Text(
+                                text = stringResource(
+                                    R.string.history_transfer_progress_count,
+                                    listeningCount(progress.processed.toLong()),
+                                    listeningCount(total.toLong()),
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    state.transferResult != null -> {
+                        historyTransferResultLines(state).forEachIndexed { index, line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (index == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    error != null -> {
+                        Text(stringResource(error), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    plan != null -> {
+                        historyTransferCloudPlanLines(plan).forEachIndexed { index, line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (index <= 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    state.transferNeedsAccount -> {
+                        Text(stringResource(R.string.history_transfer_account_required), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    state.transferNeedsConsent -> {
+                        Text(stringResource(R.string.history_transfer_consent), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    isApple -> {
+                        Text(stringResource(R.string.history_transfer_apple_guide_intro), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = stringResource(R.string.history_transfer_apple_guide_steps),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = { state.openApplePrivacyPage(context) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.history_transfer_apple_request_data))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                state.transferBusy -> {
+                    TextButton(onClick = state::cancelTransfer) { Text(stringResource(android.R.string.cancel)) }
+                }
+                state.transferResult != null -> {
+                    TextButton(onClick = state::finishTransfer) { Text(stringResource(R.string.lab_lyricify_import_done)) }
+                }
+                error != null -> {
+                    TextButton(onClick = if (isApple) pickFiles else state::retryTransfer) {
+                        Text(stringResource(if (isApple) R.string.history_transfer_reselect_file else R.string.history_transfer_retry))
+                    }
+                }
+                plan != null -> {
+                    TextButton(onClick = state::confirmTransfer) { Text(stringResource(R.string.history_transfer_start_upload)) }
+                }
+                state.transferNeedsAccount -> {
+                    TextButton(onClick = state::openTransferAccount) { Text(stringResource(R.string.history_transfer_open_account)) }
+                }
+                state.transferNeedsConsent -> {
+                    TextButton(onClick = state::allowAndContinueTransfer) { Text(stringResource(R.string.history_transfer_allow)) }
+                }
+                isApple -> {
+                    TextButton(onClick = pickFiles) { Text(stringResource(R.string.history_transfer_files)) }
+                }
+            }
+        },
+        dismissButton = {
+            if (!state.transferBusy && state.transferResult == null) {
+                TextButton(onClick = state::dismissTransfer) { Text(stringResource(android.R.string.cancel)) }
             }
         },
     )

@@ -183,7 +183,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
         }
     }
 
-    fun appendConfirmed(user: String, listen: FootprintListen, calendar: FootprintCalendar): StoredFootprint? = account(user) {
+    fun appendConfirmed(user: String, listens: List<FootprintListen>, calendar: FootprintCalendar): StoredFootprint? = account(user) {
         if (!file(user).isFile) return@account null
         database(user).use { db ->
             if (db.version != HISTORY_VERSION) return@use null
@@ -191,12 +191,14 @@ internal class ListeningFootprintStore private constructor(private val context: 
             val synced = db.meta("synced")?.toLong() ?: return@use null
             db.transaction {
                 val cached = cachedStats(calendar)
-                val before = cached?.let { aggregate(calendar, {}, listen.at, listen.at) }
-                val inserted = appendConfirmedListen(listen)
+                val first = listens.minOf(FootprintListen::at)
+                val last = listens.maxOf(FootprintListen::at)
+                val before = cached?.let { aggregate(calendar, {}, first, last) }
+                val inserted = appendConfirmedListens(listens)
                 val stats = when {
                     cached == null -> aggregate(calendar, {})
                     !inserted -> cached
-                    else -> cached.replacing(requireNotNull(before), aggregate(calendar, {}, listen.at, listen.at))
+                    else -> cached.replacing(requireNotNull(before), aggregate(calendar, {}, first, last))
                 }
                 if (inserted) saveStats(stats)
                 storedHistory(covered, synced, stats)
@@ -238,7 +240,44 @@ internal class ListeningFootprintStore private constructor(private val context: 
         allowed: () -> Boolean,
     ): Boolean = locked(device) {
         if (generation != localCaptureGeneration || !allowed()) return@locked false
-        mutateDevice(event.at, calendar, config) { appendLocalListen(event, config) }
+        mutateDevice(event.at, calendar, config) { absorbImportedCapture(event) || appendLocalListen(event, config) }
+    }
+
+    fun importDevice(
+        stage: HistoryTransferStage,
+        generation: Long,
+        calendar: FootprintCalendar,
+        config: LocalCanonicalConfig,
+        checkActive: () -> Unit,
+        beforeCommit: () -> Unit,
+        isPending: (HistoryTransferPlay) -> Boolean,
+        slot: HistoryTransferSlot = HistoryTransferSlot.PLAN,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+    ): HistoryTransferCounts = locked(device) {
+        checkActive()
+        if (generation != localCaptureGeneration) throw HistoryTransferFailure(HistoryTransferIssue.CHANGED)
+        val result = openLocalHistory(deviceFile, config).use { db ->
+            db.transaction {
+                val counts = applyHistoryTransfer(stage, config, checkActive, isPending, slot, onProgress)
+                if (counts.toAdd > 0) saveStats(aggregate(calendar, checkActive))
+                checkActive()
+                beforeCommit()
+                counts
+            }
+        }
+        if (result.toAdd > 0) mutableLocalRevision.value++
+        result
+    }
+
+    fun rememberHistorySources(pairs: List<Pair<HistoryPlayKey, HistorySourceKey>>) = locked(device) {
+        if (!deviceFile.isFile || pairs.isEmpty()) return@locked
+        openLocalHistory(deviceFile, currentLocalConfig()).use { db ->
+            db.transaction {
+                for ((local, source) in pairs) {
+                    if (readTransferPlay(local) != null) linkHistorySource(source, local, createdPlay = false)
+                }
+            }
+        }
     }
 
     fun deleteDevice(at: Long, event: String, calendar: FootprintCalendar): Boolean = locked(device) {
@@ -389,7 +428,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
     }
 
     private fun SQLiteDatabase.storedHistory(covered: Long, synced: Long, stats: FootprintStats): StoredFootprint =
-        if (version == HISTORY_VERSION) {
+        if (version >= HISTORY_VERSION) {
             StoredFootprint(covered, synced, stats, requireNotNull(meta("history_revision")).toLong(),
                 listeningMemoryTracks(stats))
         } else StoredFootprint(covered, synced, stats)
@@ -405,7 +444,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
         through: Long? = null,
     ): FootprintStats =
         footprintStats(calendar) { consume ->
-            val table = if (version == HISTORY_VERSION) "history_plays" else "listens"
+            val table = if (version >= HISTORY_VERSION) "history_plays" else "listens"
             val where = if (from == null) "" else "WHERE at BETWEEN $from AND ${requireNotNull(through)}"
             rawQuery("SELECT at, COUNT(*) FROM $table $where GROUP BY at", null).use { rows ->
                 while (rows.moveToNext()) {
@@ -456,9 +495,7 @@ internal fun openLocalHistory(
     file = file,
     kind = ListeningDatabaseKind.HISTORY,
     migrate = { db, from ->
-        check(from in 2 until LOCAL_HISTORY_VERSION) { "Unsupported local history schema version: $from" }
-        if (from < 3) db.migrateListeningHistoryV2()
-        if (from < LOCAL_HISTORY_VERSION) db.migrateLocalHistoryV3ToV4(config)
+        db.migrateLocalHistory(from, config)
     },
 ) { db ->
     db.createLocalHistorySchema(LOCAL_HISTORY_VERSION)
@@ -467,7 +504,15 @@ internal fun openLocalHistory(
 internal fun SQLiteDatabase.createLocalHistorySchema(version: Int = LOCAL_HISTORY_VERSION) {
     execSQL("CREATE TABLE metadata (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
     createListeningHistory(version)
-    if (version >= LOCAL_HISTORY_VERSION) createLocalMergeSchema()
+    if (version >= LOCAL_MERGE_VERSION) createLocalMergeSchema()
+    if (version >= LOCAL_HISTORY_VERSION) createHistoryImportLinks()
+}
+
+internal fun SQLiteDatabase.migrateLocalHistory(from: Int, config: LocalCanonicalConfig = LocalCanonicalConfig()) {
+    check(from in 2 until LOCAL_HISTORY_VERSION) { "Unsupported local history schema version: $from" }
+    if (from < 3) migrateListeningHistoryV2()
+    if (from < LOCAL_MERGE_VERSION) migrateLocalHistoryV3ToV4(config)
+    createHistoryImportLinks()
 }
 internal fun readFootprintArchive(file: File, user: String, consume: (FootprintListen) -> Unit) {
     ZipFile(file).use { zip ->

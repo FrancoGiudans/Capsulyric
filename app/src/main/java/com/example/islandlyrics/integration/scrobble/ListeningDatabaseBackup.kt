@@ -110,8 +110,7 @@ internal suspend fun prepareListeningDatabase(
         onMigration()
         openListeningDatabaseWritable(file).use { db ->
             db.transaction {
-                if (entry.schema < 3) migrateListeningHistoryV2()
-                if (entry.schema < LOCAL_HISTORY_VERSION) migrateLocalHistoryV3ToV4()
+                migrateLocalHistory(entry.schema)
                 version = LOCAL_HISTORY_VERSION
             }
         }
@@ -190,12 +189,22 @@ private fun SQLiteDatabase.validateLocalHistoryValues(schema: Int) {
         SELECT 1 FROM history_credit_artists ca WHERE ca.credit = c.id) LIMIT 1""")
     requireNoRows("""SELECT 1 FROM history_credit_artists ca LEFT JOIN history_credits c ON c.id = ca.credit
         LEFT JOIN history_artists a ON a.id = ca.artist WHERE c.id IS NULL OR a.id IS NULL LIMIT 1""")
-    val allowedMeta = if (schema >= LOCAL_HISTORY_VERSION) {
+    val allowedMeta = if (schema >= LOCAL_MERGE_VERSION) {
         "('summary', 'history_revision', '$CANONICAL_CONFIG_META_KEY')"
     } else "('summary', 'history_revision')"
     requireNoRows("""SELECT 1 FROM metadata WHERE name NOT IN $allowedMeta
         OR length(CAST(value AS BLOB)) > 524288 LIMIT 1""")
-    if (schema >= LOCAL_HISTORY_VERSION) validateLocalMergeTables()
+    if (schema >= LOCAL_MERGE_VERSION) validateLocalMergeTables()
+    if (schema >= LOCAL_HISTORY_VERSION) {
+        requireNoRows("""SELECT 1 FROM history_import_links l LEFT JOIN history_plays p
+            ON p.at = l.local_at AND p.event = l.local_event
+            WHERE p.at IS NULL OR typeof(l.source_at) != 'integer' OR l.source_at NOT BETWEEN 0 AND $MAX_LISTENING_EPOCH_SECONDS
+            OR l.source NOT IN (1, 2) OR l.created_play NOT IN (0, 1)
+            OR typeof(l.source_event) != 'text' OR length(l.source_event) != 32 OR l.source_event GLOB '*[^0-9a-f]*'
+            OR (l.source = 1 AND l.account != '') OR
+            (l.source = 2 AND (typeof(l.account) != 'text' OR length(l.account) != 64 OR l.account GLOB '*[^0-9a-f]*'))
+            LIMIT 1""")
+    }
 }
 
 private fun invalidText(column: String) =

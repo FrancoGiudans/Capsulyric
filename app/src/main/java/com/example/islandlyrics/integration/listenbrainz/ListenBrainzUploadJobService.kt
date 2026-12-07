@@ -32,6 +32,11 @@ import android.net.NetworkCapabilities
 import com.example.islandlyrics.core.logging.AppLogger
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.integration.scrobble.ListeningSyncReadRepository
+import com.example.islandlyrics.integration.scrobble.LocalListeningHistoryRepository
+import com.example.islandlyrics.integration.scrobble.LocalListeningEvent
+import com.example.islandlyrics.integration.scrobble.HISTORY_REVIEW_SECONDS
+import com.example.islandlyrics.integration.scrobble.listeningAccountKey
+import com.example.islandlyrics.integration.scrobble.resemblesHistoryTrack
 import com.example.islandlyrics.rules.ParserRuleHelper
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -157,6 +162,12 @@ internal class ListenBrainzUploads private constructor(private val context: Cont
                 }
             },
             confirm = { record -> ListeningSyncReadRepository.of(context).confirmSubmittedListen(account, record) },
+            historyConflict = { entry ->
+                val event = entry.toTransferEvent()
+                pending.historyRecords(user).any {
+                    kotlin.math.abs(it.at - event.at) <= HISTORY_REVIEW_SECONDS && resemblesHistoryTrack(it.event, event)
+                } || LocalListeningHistoryRepository.of(context).hasBrainzTransferLink(listeningAccountKey(user), event)
+            },
             onAccepted = onAccepted,
         )
     }
@@ -176,6 +187,9 @@ internal class ListenBrainzUploads private constructor(private val context: Cont
         }
     }
 }
+
+internal fun PendingListenBrainzListen.toTransferEvent() =
+    LocalListeningEvent(listenedAt, byteArrayOf(), track, playerPackage, durationMs, null)
 
 class ListenBrainzUploadJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

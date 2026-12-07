@@ -229,24 +229,27 @@ internal class ListeningSyncReadRepository(
     val dashboard = mutableDashboard.asStateFlow()
 
     suspend fun confirmSubmittedListen(account: ListenBrainzSecureStore.Account, record: ListeningRecord): Boolean =
+        confirmSubmittedListens(account, listOf(record))
+
+    suspend fun confirmSubmittedListens(account: ListenBrainzSecureStore.Account, records: List<ListeningRecord>): Boolean =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 if (accounts.getAccount() != account) return@withLock false
-                when (footprint.mergeConfirmed(account, record.toFootprintListen())) {
+                when (footprint.mergeConfirmed(account, records.map { it.toFootprintListen() })) {
                     ConfirmedListenWrite.RETRY -> return@withLock false
                     ConfirmedListenWrite.HISTORY -> Unit
-                    ConfirmedListenWrite.RECENT -> rememberConfirmedRecent(account, record)
+                    ConfirmedListenWrite.RECENT -> rememberConfirmedRecent(account, records)
                 }
                 mutableSubmissions.tryEmit(account)
                 true
             }
         }
 
-    private fun rememberConfirmedRecent(account: ListenBrainzSecureStore.Account, record: ListeningRecord) {
+    private fun rememberConfirmedRecent(account: ListenBrainzSecureStore.Account, records: List<ListeningRecord>) {
         val user = requireNotNull(account.userName)
         val snapshot = store.read(user)
         val recent = snapshot.recent?.value.orEmpty()
-        val merged = (listOf(record) + recent).distinctBy(ListeningRecord::key)
+        val merged = (records + recent).distinctBy(ListeningRecord::key)
             .sortedByDescending(ListeningRecord::listenedAt).take(LISTENING_RECENT_LIMIT)
         if (merged == recent) return
         val updated = snapshot.copy(recent = ListeningSnapshotValue(merged, 0L))

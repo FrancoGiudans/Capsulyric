@@ -484,7 +484,7 @@ internal class ListeningPlay(initialSample: ListeningSample) {
     }
 
     private fun qualifies(minimumDurationMs: Long, elapsed: Long): Boolean =
-        sample.durationMs >= minimumDurationMs && elapsed >= minOf(sample.durationMs / 2, 240_000L)
+        qualifiesListening(sample.durationMs, elapsed, minimumDurationMs)
 
     private fun isContinuous(before: ListeningSample, next: ListeningSample, played: Long): Boolean {
         val interval = next.sampledAtMs - before.sampledAtMs
@@ -494,4 +494,7 @@ internal class ListeningPlay(initialSample: ListeningSample) {
     }
 }
 
-private const val LOCAL_MIN_DURATION_MS = 30_000L
+internal const val LOCAL_MIN_DURATION_MS = 30_000L
+
+internal fun qualifiesListening(durationMs: Long, listenedMs: Long, minimumDurationMs: Long = LOCAL_MIN_DURATION_MS): Boolean =
+    durationMs >= minimumDurationMs && listenedMs >= minOf(durationMs / 2, 240_000L)

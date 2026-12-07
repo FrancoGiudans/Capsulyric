@@ -309,8 +309,11 @@ fun LastFmSettingsScreen(
                 }
             }
         }
-        if (sync.isDevice) MaterialLocalListeningDialogs(sync)
-        else MaterialAccountOverlay(sync, dashboard, footprint)
+        when {
+            sync.overlay == ListeningSyncOverlay.HISTORY_TRANSFER -> MaterialHistoryTransferDialogs(sync)
+            sync.isDevice -> MaterialLocalListeningDialogs(sync)
+            else -> MaterialAccountOverlay(sync, dashboard, footprint)
+        }
     }
 }
 
@@ -853,6 +856,9 @@ private fun MaterialAccountOverlay(
                         sync.startFootprint(rebuild = true)
                     }
                 }
+            }
+            if (overlay == ListeningSyncOverlay.ACCOUNT && sync.platform.historyTransferOptions.isNotEmpty()) {
+                MaterialAccountAction(R.string.history_transfer_title, enabled = !sync.busy, onClick = sync::openTransfer)
             }
             if (sync.hasCredentials) {
                 MaterialAccountAction(R.string.listening_sync_disconnect, destructive = true, onClick = sync::confirmDisconnect)
