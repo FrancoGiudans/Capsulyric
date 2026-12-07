@@ -109,40 +109,44 @@ internal fun MiuixLocalListeningMergeScreen(
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
 
-    MiuixBlurScaffold(
-        topBar = {
-            MiuixBlurTopAppBar(
-                title = title,
-                largeTitle = title,
-                titlePadding = 6.dp,
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
-                        MiuixBackIcon(contentDescription = stringResource(R.string.listening_sync_back))
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = merge::refreshOverview,
-                        enabled = !merge.loadingOverview && !merge.busy,
-                        modifier = Modifier.padding(end = 8.dp),
-                    ) {
-                        if (merge.loadingOverview) CircularProgressIndicator(Modifier.size(20.dp))
-                        else Icon(MiuixIcons.Refresh, stringResource(R.string.local_merge_rescan), Modifier.size(20.dp))
-                    }
-                },
-            )
-        },
-        popupHost = { MiuixPopupHost() },
-    ) { padding ->
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val readableWidth = LocalAppWindowLayout.current.maxReadableWidth
-            val inset = if (readableWidth != Dp.Unspecified && maxWidth > readableWidth) (maxWidth - readableWidth) / 2 else 0.dp
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val readableWidth = LocalAppWindowLayout.current.maxReadableWidth
+        val inset = if (readableWidth != Dp.Unspecified && maxWidth > readableWidth) (maxWidth - readableWidth) / 2 else 0.dp
+        val contentPadding = inset + 16.dp
+        MiuixBlurScaffold(
+            topBar = {
+                MiuixBlurTopAppBar(
+                    title = title,
+                    largeTitle = title,
+                    titlePadding = contentPadding,
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
+                            MiuixBackIcon(contentDescription = stringResource(R.string.listening_sync_back))
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = merge::refreshOverview,
+                            enabled = !merge.loadingOverview && !merge.busy,
+                            modifier = Modifier.padding(end = 8.dp),
+                        ) {
+                            if (merge.loadingOverview) {
+                                CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
+                            } else {
+                                Icon(MiuixIcons.Refresh, stringResource(R.string.local_merge_rescan), Modifier.size(20.dp))
+                            }
+                        }
+                    },
+                )
+            },
+            popupHost = { MiuixPopupHost() },
+        ) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().imePadding().miuixPageScroll(scrollBehavior),
                 contentPadding = padding.adaptiveContentPadding(
                     layoutDirection = LocalLayoutDirection.current,
-                    extraTop = 12.dp, extraStart = inset + 16.dp, extraEnd = inset + 16.dp, extraBottom = 24.dp,
+                    extraTop = 12.dp, extraStart = contentPadding, extraEnd = contentPadding, extraBottom = 24.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -252,8 +256,8 @@ internal fun MiuixLocalListeningMergeScreen(
                     )
                 }
             }
+            MiuixLocalMergeModals(merge)
         }
-        MiuixLocalMergeModals(merge)
     }
 }
 
