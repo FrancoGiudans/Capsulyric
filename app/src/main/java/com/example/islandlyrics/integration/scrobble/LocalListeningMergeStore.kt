@@ -489,16 +489,15 @@ internal fun SQLiteDatabase.rebuildLocalCanonical(
             for (durCluster in LocalListeningCanonicalizer.clusterByDuration(bucket)) {
                 for (cluster in LocalListeningCanonicalizer.partitionWithExclusions(durCluster, songExclusions)) {
                     val distinctRaw = cluster.mapTo(mutableSetOf()) { it.rawKeyHex }
+                    val clusterBase = if (durCluster.size == bucket.size) {
+                        baseSafe
+                    } else {
+                        "$baseSafe@${cluster.first().medianDurationMs ?: -1L}"
+                    }
                     val canon = if (distinctRaw.size == 1 && durCluster.size == bucket.size) {
                         cluster.first().value.rawKey
-                    } else if (distinctRaw.size == 1) {
-                        LocalListeningCanonicalizer.autoCanonicalKey(
-                            LocalMergeKind.SONG,
-                            "$baseSafe@${cluster.first().medianDurationMs ?: -1L}",
-                            distinctRaw,
-                        )
                     } else {
-                        LocalListeningCanonicalizer.autoCanonicalKey(LocalMergeKind.SONG, baseSafe, distinctRaw)
+                        LocalListeningCanonicalizer.autoCanonicalKey(LocalMergeKind.SONG, clusterBase, distinctRaw)
                     }
                     for (item in cluster) {
                         updateTrack.bindBlob(1, canon)
@@ -586,40 +585,55 @@ internal fun SQLiteDatabase.resolveLocalPlayingSongKey(
     val liveBaseSafe = LocalListeningCanonicalizer.songBaseSafeKey(track.title, track.album, liveArtistKeys)
     val liveRawHex = rawKey.toHexLower()
     val splitAuto = loadSplitAutoMap()[LocalMergeKind.SONG].orEmpty()
-    val candidateKeys = mutableMapOf<String, MutableList<Long>>()
+    val candidateDurs = mutableMapOf<String, MutableMap<Long, Long>>()
     val creditArtists = mutableMapOf<Long, MutableSet<String>>()
     rawQuery(
         """SELECT ca.credit, hex(a.canonical_key) FROM history_credit_artists ca
-        JOIN history_artists a ON a.id = ca.artist""",
+        JOIN history_artists a ON a.id = ca.artist WHERE a.canonical_key IS NOT NULL""",
         null,
     ).use { c ->
         while (c.moveToNext()) {
-            creditArtists.getOrPut(c.getLong(0)) { mutableSetOf() }.add(c.getString(1).lowercase())
+            c.getString(1)?.let { key ->
+                creditArtists.getOrPut(c.getLong(0)) { mutableSetOf() }.add(key.lowercase())
+            }
         }
     }
+    val matchedTracks = mutableMapOf<Long, Boolean>()
     rawQuery(
-        """SELECT t.song_key, t.title, t.credit, c.label, r.title, p.duration_ms
+        """SELECT t.id, t.song_key, t.title, t.credit, c.label, r.title, p.duration_ms, COUNT(*)
         FROM history_tracks t JOIN history_credits c ON c.id = t.credit
         LEFT JOIN history_releases r ON r.id = t.release
-        JOIN history_plays p ON p.track = t.id WHERE t.group_id IS NULL""",
+        JOIN history_plays p ON p.track = t.id WHERE t.group_id IS NULL
+        GROUP BY t.id, p.duration_ms""",
         null,
     ).use { cursor ->
         while (cursor.moveToNext()) {
-            val title = cursor.getString(1)
-            val artistLabel = cursor.getString(3)
-            val tRawHex = LocalListeningCanonicalizer.rawSongKey(title, artistLabel).toHexLower()
-            if (orderedHexPair(liveRawHex, tRawHex) in splitAuto) continue
-            val tArtistKeys = creditArtists[cursor.getLong(2)].orEmpty()
-            val tBaseSafe = LocalListeningCanonicalizer.songBaseSafeKey(title, cursor.getString(4), tArtistKeys)
-            if (tBaseSafe == liveBaseSafe) {
-                val list = candidateKeys.getOrPut(cursor.getBlob(0).toHexLower()) { mutableListOf() }
-                if (!cursor.isNull(5)) list += cursor.getLong(5)
+            val trackId = cursor.getLong(0)
+            val matched = matchedTracks.getOrPut(trackId) {
+                val title = cursor.getString(2)
+                val artistLabel = cursor.getString(4)
+                val tRawHex = LocalListeningCanonicalizer.rawSongKey(title, artistLabel).toHexLower()
+                if (orderedHexPair(liveRawHex, tRawHex) in splitAuto) {
+                    false
+                } else {
+                    val tArtistKeys = creditArtists[cursor.getLong(3)].orEmpty()
+                    val tBaseSafe = LocalListeningCanonicalizer.songBaseSafeKey(title, cursor.getString(5), tArtistKeys)
+                    tBaseSafe == liveBaseSafe
+                }
+            }
+            if (matched) {
+                val map = candidateDurs.getOrPut(cursor.getBlob(1).toHexLower()) { mutableMapOf() }
+                if (!cursor.isNull(6)) {
+                    val d = cursor.getLong(6)
+                    val cnt = cursor.getLong(7)
+                    if (d > 0L && cnt > 0L) map[d] = (map[d] ?: 0L) + cnt
+                }
             }
         }
     }
     val liveDur = track.durationMs?.takeIf { it > 0L }
-    val matching = candidateKeys.filterValues { durs ->
-        val med = LocalListeningCanonicalizer.medianDuration(durs)
+    val matching = candidateDurs.filterValues { durs ->
+        val med = LocalListeningCanonicalizer.weightedMedianDuration(durs)
         if (liveDur == null) true else LocalListeningCanonicalizer.isDurationAutoCompatible(liveDur, med)
     }
     return if (matching.size == 1) matching.keys.first().hexToBytes() else rawKey
@@ -974,7 +988,7 @@ internal fun SQLiteDatabase.readLocalMergeOverview(
             }
         }
     }
-    val autoClusters = loadAutoMergedClusters(kind)
+    val autoClusters = loadAutoMergedClusters(kind, rawStats)
     val (songs, artists, albums) = loadSuggestionEntities(passiveSignals)
     val allExcl = loadAllExclusionsMap()
     val suggestions = LocalListeningCanonicalizer.findSuggestions(kind, songs, artists, albums, allExcl[kind].orEmpty())
@@ -1309,29 +1323,41 @@ private fun SQLiteDatabase.loadRawPlayStats(kind: LocalMergeKind): Map<String, P
         map.mapValues { it.value to null }
     }
     LocalMergeKind.SONG -> rawQuery(
-        """SELECT t.title, c.label, p.duration_ms FROM history_plays p
+        """SELECT t.id, t.title, c.label, p.duration_ms, COUNT(*) FROM history_plays p
         JOIN history_tracks t ON t.id = p.track
-        JOIN history_credits c ON c.id = t.credit WHERE t.title <> ''""",
+        JOIN history_credits c ON c.id = t.credit WHERE t.title <> ''
+        GROUP BY t.id, p.duration_ms""",
         null,
     ).use { c ->
         val counts = mutableMapOf<String, Long>()
-        val durs = mutableMapOf<String, MutableList<Long>>()
+        val durs = mutableMapOf<String, MutableMap<Long, Long>>()
+        val rawKeysByTrack = HashMap<Long, String>()
         while (c.moveToNext()) {
-            val key = LocalListeningCanonicalizer.rawSongKey(c.getString(0), c.getString(1)).toHexLower()
-            counts[key] = (counts[key] ?: 0L) + 1L
-            if (!c.isNull(2)) {
-                val d = c.getLong(2)
-                if (d > 0L) durs.getOrPut(key) { mutableListOf() }.add(d)
+            val trackId = c.getLong(0)
+            val key = rawKeysByTrack.getOrPut(trackId) {
+                LocalListeningCanonicalizer.rawSongKey(c.getString(1), c.getString(2)).toHexLower()
+            }
+            val cnt = c.getLong(4)
+            counts[key] = (counts[key] ?: 0L) + cnt
+            if (!c.isNull(3)) {
+                val d = c.getLong(3)
+                if (d > 0L && cnt > 0L) {
+                    val map = durs.getOrPut(key) { mutableMapOf() }
+                    map[d] = (map[d] ?: 0L) + cnt
+                }
             }
         }
-        counts.mapValues { (k, count) -> count to LocalListeningCanonicalizer.medianDuration(durs[k].orEmpty()) }
+        counts.mapValues { (k, count) -> count to LocalListeningCanonicalizer.weightedMedianDuration(durs[k].orEmpty()) }
     }
 }
 
-private fun SQLiteDatabase.loadAutoMergedClusters(kind: LocalMergeKind): List<LocalAutoMergedCluster> {
+private fun SQLiteDatabase.loadAutoMergedClusters(
+    kind: LocalMergeKind,
+    precomputedRawStats: Map<String, Pair<Long, Long?>>? = null,
+): List<LocalAutoMergedCluster> {
     val clusters = loadAllCandidates(kind).filter { it.groupId == null && it.variantCount > 1 }
     if (clusters.isEmpty()) return emptyList()
-    val rawStats = loadRawPlayStats(kind)
+    val rawStats = precomputedRawStats ?: loadRawPlayStats(kind)
     return clusters.map { item ->
         LocalAutoMergedCluster(
             kind = kind,
@@ -1461,36 +1487,45 @@ private fun SQLiteDatabase.loadAllCandidates(kind: LocalMergeKind): List<LocalMe
             data class SongAcc(
                 var groupId: Long? = null,
                 var total: Long = 0L,
-                val durations: MutableList<Long> = mutableListOf(),
+                val durationCounts: MutableMap<Long, Long> = mutableMapOf(),
                 val members: MutableMap<String, SongRaw> = linkedMapOf(),
             )
             val map = linkedMapOf<String, SongAcc>()
+            val rawKeysByTrack = HashMap<Long, String>()
             rawQuery(
-                """SELECT lower(hex(t.song_key)), t.group_id, t.title, c.label, r.title, p.at, p.duration_ms
+                """SELECT t.id, lower(hex(t.song_key)), t.group_id, t.title, c.label, r.title,
+                    p.duration_ms, COUNT(*), MAX(p.at)
                 FROM history_plays p JOIN history_tracks t ON t.id = p.track
                 JOIN history_credits c ON c.id = t.credit
                 LEFT JOIN history_releases r ON r.id = t.release
-                WHERE t.title <> ''""",
+                WHERE t.title <> ''
+                GROUP BY t.id, p.duration_ms""",
                 null,
             ).use { c ->
                 while (c.moveToNext()) {
-                    val ck = c.getString(0)
-                    val gid = if (c.isNull(1)) null else c.getLong(1)
-                    val title = c.getString(2)
-                    val artist = c.getString(3)
-                    val album = c.getString(4)
-                    val at = c.getLong(5)
-                    val rk = LocalListeningCanonicalizer.rawSongKey(title, artist).toHexLower()
+                    val trackId = c.getLong(0)
+                    val ck = c.getString(1)
+                    val gid = if (c.isNull(2)) null else c.getLong(2)
+                    val title = c.getString(3)
+                    val artist = c.getString(4)
+                    val album = c.getString(5)
+                    val cnt = c.getLong(7)
+                    val maxAt = c.getLong(8)
+                    val rk = rawKeysByTrack.getOrPut(trackId) {
+                        LocalListeningCanonicalizer.rawSongKey(title, artist).toHexLower()
+                    }
                     val acc = map.getOrPut(ck) { SongAcc(gid) }
                     if (gid != null) acc.groupId = gid
-                    acc.total += 1L
+                    acc.total += cnt
                     if (!c.isNull(6)) {
                         val d = c.getLong(6)
-                        if (d > 0L) acc.durations += d
+                        if (d > 0L && cnt > 0L) {
+                            acc.durationCounts[d] = (acc.durationCounts[d] ?: 0L) + cnt
+                        }
                     }
                     val prev = acc.members[rk]
-                    acc.members[rk] = if (prev == null) SongRaw(title, artist, album, 1L, at)
-                    else prev.copy(count = prev.count + 1L, latest = maxOf(prev.latest, at), album = prev.album ?: album)
+                    acc.members[rk] = if (prev == null) SongRaw(title, artist, album, cnt, maxAt)
+                    else prev.copy(count = prev.count + cnt, latest = maxOf(prev.latest, maxAt), album = prev.album ?: album)
                 }
             }
             map.entries.map { (ck, acc) ->
@@ -1505,7 +1540,7 @@ private fun SQLiteDatabase.loadAllCandidates(kind: LocalMergeKind): List<LocalMe
                     displayArtist = group?.displayArtist ?: best?.artist,
                     displayAlbum = group?.displayAlbum ?: best?.album,
                     playCount = acc.total,
-                    medianDurationMs = LocalListeningCanonicalizer.medianDuration(acc.durations),
+                    medianDurationMs = LocalListeningCanonicalizer.weightedMedianDuration(acc.durationCounts),
                     members = members,
                     variantCount = members.size,
                 )
@@ -1520,29 +1555,39 @@ private fun SQLiteDatabase.loadSuggestionEntities(
     val creditArtists = mutableMapOf<Long, MutableSet<String>>()
     rawQuery(
         """SELECT ca.credit, lower(hex(a.canonical_key))
-        FROM history_credit_artists ca JOIN history_artists a ON a.id = ca.artist""",
+        FROM history_credit_artists ca JOIN history_artists a ON a.id = ca.artist
+        WHERE a.canonical_key IS NOT NULL""",
         null,
     ).use { c ->
-        while (c.moveToNext()) creditArtists.getOrPut(c.getLong(0)) { mutableSetOf() }.add(c.getString(1))
+        while (c.moveToNext()) {
+            c.getString(1)?.let { key ->
+                creditArtists.getOrPut(c.getLong(0)) { mutableSetOf() }.add(key)
+            }
+        }
     }
 
     val songArtists = mutableMapOf<String, MutableSet<String>>()
     val songIsrcs = mutableMapOf<String, MutableSet<String>>()
     val songProviders = mutableMapOf<String, MutableSet<String>>()
     val songPlayers = mutableMapOf<String, MutableSet<String>>()
+    val rawKeysByTrack = HashMap<Long, String>()
     rawQuery(
-        """SELECT lower(hex(t.song_key)), t.credit, t.isrc, t.provider_track_ref, p.player_package, t.title, c.label
+        """SELECT t.id, lower(hex(t.song_key)), t.credit, t.isrc, t.provider_track_ref, p.player_package, t.title, c.label
         FROM history_plays p JOIN history_tracks t ON t.id = p.track
-        JOIN history_credits c ON c.id = t.credit WHERE t.title <> ''""",
+        JOIN history_credits c ON c.id = t.credit WHERE t.title <> ''
+        GROUP BY t.id, p.player_package""",
         null,
     ).use { c ->
         while (c.moveToNext()) {
-            val ck = c.getString(0)
-            creditArtists[c.getLong(1)]?.let { songArtists.getOrPut(ck) { mutableSetOf() }.addAll(it) }
-            c.getString(2)?.let { songIsrcs.getOrPut(ck) { mutableSetOf() }.add(it) }
-            c.getString(3)?.let { songProviders.getOrPut(ck) { mutableSetOf() }.add(it) }
-            c.getString(4)?.takeIf { it.isNotBlank() }?.let { songPlayers.getOrPut(ck) { mutableSetOf() }.add(it) }
-            val rk = LocalListeningCanonicalizer.rawSongKey(c.getString(5), c.getString(6)).toHexLower()
+            val trackId = c.getLong(0)
+            val ck = c.getString(1)
+            creditArtists[c.getLong(2)]?.let { songArtists.getOrPut(ck) { mutableSetOf() }.addAll(it) }
+            c.getString(3)?.let { songIsrcs.getOrPut(ck) { mutableSetOf() }.add(it) }
+            c.getString(4)?.let { songProviders.getOrPut(ck) { mutableSetOf() }.add(it) }
+            c.getString(5)?.takeIf { it.isNotBlank() }?.let { songPlayers.getOrPut(ck) { mutableSetOf() }.add(it) }
+            val rk = rawKeysByTrack.getOrPut(trackId) {
+                LocalListeningCanonicalizer.rawSongKey(c.getString(6), c.getString(7)).toHexLower()
+            }
             passiveSignals[rk]?.let { (extraIsrc, extraProv) ->
                 if (extraIsrc.isNotEmpty()) songIsrcs.getOrPut(ck) { mutableSetOf() }.addAll(extraIsrc)
                 if (extraProv.isNotEmpty()) songProviders.getOrPut(ck) { mutableSetOf() }.addAll(extraProv)

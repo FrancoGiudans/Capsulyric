@@ -81,6 +81,8 @@ internal class ListenBrainzApiClient(
             require(rows.length() <= count)
             var newest: Long? = null
             var oldest: Long? = null
+            var skippedCount = 0
+            val skippedTimestamps = mutableSetOf<Long>()
             val records = buildList {
                 for (index in 0 until rows.length()) {
                     val row = rows.getJSONObject(index)
@@ -88,11 +90,16 @@ internal class ListenBrainzApiClient(
                     require(timestamp >= 0 && timestamp <= (oldest ?: before - 1))
                     if (newest == null) newest = timestamp
                     oldest = timestamp
-                    val track = row.readTrack() ?: continue
+                    val track = row.readTrack()
+                    if (track == null) {
+                        skippedCount++
+                        skippedTimestamps.add(timestamp)
+                        continue
+                    }
                     add(ListeningRecord(track, timestamp, row.recordingMsid()))
                 }
             }
-            ListeningPage(records, rows.length(), newest, oldest)
+            ListeningPage(records, rows.length(), newest, oldest, skippedCount, skippedTimestamps)
         }
     }
 
@@ -109,7 +116,9 @@ internal class ListenBrainzApiClient(
         repeat(10) {
             val page = listens(token, user, before, FOOTPRINT_PAGE_LIMIT, allowed).getOrThrow()
             val oldest = page.oldestAt
-            if (page.rawCount != page.records.size) return false
+            if (page.rawCount != page.records.size + page.skippedCount || page.skippedTimestamps.any { it >= from }) {
+                return false
+            }
             if (page.rawCount < FOOTPRINT_PAGE_LIMIT || oldest == null || oldest < from) {
                 consume(page.records.filter { it.listenedAt >= from })
                 return true

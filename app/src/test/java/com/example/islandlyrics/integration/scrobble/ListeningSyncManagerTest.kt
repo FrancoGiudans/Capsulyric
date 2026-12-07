@@ -115,6 +115,42 @@ class ListeningSyncManagerTest {
         assertFalse(event.event.contentEquals(repeat.event))
     }
 
+    @Test fun extrapolatedStaticPlaybackStateAdvancesContinuouslyAndRespectsDurationAndSeeks() {
+        val durationMs = 120_000L
+        val play = ListeningPlay(sample(0, 0).copy(durationMs = durationMs))
+        assertEquals(ListeningUpdate.NOW_PLAYING, play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
+
+        // Standard MediaSession players emit PlaybackState once and keep position=0, lastPositionUpdateTime=1_000.
+        for (second in 1L..61L) {
+            val nowMs = second * 1_000L
+            val pos = requireNotNull(
+                extrapolatePlaybackPositionMs(
+                    positionMs = 0L,
+                    lastPositionUpdateTimeMs = 1_000L,
+                    playbackSpeed = 1f,
+                    nowMs = nowMs,
+                    durationMs = durationMs,
+                )
+            )
+            play.advance(sample(second, 0).copy(positionMs = pos, sampledAtMs = nowMs), cloud = true, local = true)
+        }
+        assertEquals(60_000L, play.listenedMs)
+        assertEquals(60_000L, play.localListenedMs)
+        assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
+        assertTrue(play.reserveLocalListen())
+
+        // A user seek jumps position discontinuously and must not be credited as continuous playback.
+        val seekPos = requireNotNull(
+            extrapolatePlaybackPositionMs(95_000L, 62_000L, 1f, 62_000L, durationMs)
+        )
+        play.advance(sample(62, 0).copy(positionMs = seekPos, sampledAtMs = 62_000L), cloud = true, local = true)
+        assertEquals(60_000L, play.listenedMs)
+
+        // Stuck STATE_PLAYING past duration + grace margin is rejected.
+        assertEquals(durationMs, extrapolatePlaybackPositionMs(0L, 1_000L, 1f, 123_000L, durationMs))
+        assertNull(extrapolatePlaybackPositionMs(0L, 1_000L, 1f, 127_000L, durationMs))
+    }
+
     private fun sample(second: Long = 0, positionSeconds: Long = 0) = ListeningSample(
         packageName = "com.example.player",
         title = "Track",

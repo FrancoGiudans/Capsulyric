@@ -178,6 +178,73 @@ class ListenBrainzPendingQueueTest {
         assertEquals(waiting, queue.records(user).single())
     }
 
+    @Test fun corruptFilesDoNotBreakValidPendingQueueOrHistory() = runBlocking {
+        val queue = open()
+        queue.enqueue(user, entry)
+        val accountDir = directory.root.listFiles()!!.single()
+        java.io.File(accountDir, "broken.json").writeText("{not-json")
+        java.io.File(accountDir, "history.pending").writeText("{corrupt")
+
+        assertEquals(listOf(entry), queue.records(user))
+        assertTrue(queue.historyRecords(user).isEmpty())
+    }
+
+    @Test fun skippedRowAtEarlierSecondDoesNotBlockUnconfirmedRetryWhileSameSecondWaits() = runBlocking {
+        val queue = open()
+        queue.enqueue(user, entry)
+        queue.process(user, entry.id, { true }, submit = { Result.failure(IOException("Timeout")) },
+            readBack = { error("Initial attempt should upload") }, confirm = { error("No readback") })
+        assertEquals(PendingListenPhase.UNCONFIRMED, queue.records(user).single().phase)
+
+        now += 60
+        val sameSecondSkipped = ListeningPage(
+            records = emptyList(),
+            rawCount = 1,
+            newestAt = entry.listenedAt,
+            oldestAt = entry.listenedAt,
+            skippedCount = 1,
+            skippedTimestamps = setOf(entry.listenedAt),
+        )
+        queue.process(user, entry.id, { true }, submit = { error("Same second had skipped row") },
+            readBack = { Result.success(sameSecondSkipped) }, confirm = { error("No record") })
+        assertEquals(PendingListenPhase.UNCONFIRMED, queue.records(user).single().phase)
+
+        now += 120
+        val earlierSkipped = ListeningPage(
+            records = listOf(record().copy(listenedAt = entry.listenedAt - 2, track = ListeningTrack("Earlier", "Other"))),
+            rawCount = 2,
+            newestAt = entry.listenedAt - 2,
+            oldestAt = entry.listenedAt - 5,
+            skippedCount = 1,
+            skippedTimestamps = setOf(entry.listenedAt - 5),
+        )
+        var uploaded = false
+        queue.process(user, entry.id, { true }, submit = { uploaded = true; Result.success(Unit) },
+            readBack = { Result.success(earlierSkipped) }, confirm = { error("No match") })
+        assertTrue(uploaded)
+        assertEquals(PendingListenPhase.ACCEPTED, queue.records(user).single().phase)
+    }
+
+    @Test fun acceptedListenExpiresAfterMaxAttemptsAndTtlOnCompleteReadBack() = runBlocking {
+        val queue = open()
+        queue.enqueue(user, entry)
+        queue.process(user, entry.id, { true }, submit = { Result.success(Unit) },
+            readBack = { error("Initial upload") }, confirm = { error("No readback") })
+        assertEquals(PendingListenPhase.ACCEPTED, queue.records(user).single().phase)
+
+        repeat(6) {
+            now += 600
+            queue.process(user, entry.id, { true }, submit = { error("Already accepted") },
+                readBack = { Result.success(page()) }, confirm = { error("No record") })
+        }
+        assertEquals(PendingListenPhase.ACCEPTED, queue.records(user).single().phase)
+
+        now += 24 * 3_600L
+        queue.process(user, entry.id, { true }, submit = { error("Already accepted") },
+            readBack = { Result.success(page()) }, confirm = { error("No record") })
+        assertTrue(queue.records(user).isEmpty())
+    }
+
     private fun page(vararg records: ListeningRecord) = ListeningPage(
         records.toList(), records.size, records.firstOrNull()?.listenedAt, records.lastOrNull()?.listenedAt,
     )

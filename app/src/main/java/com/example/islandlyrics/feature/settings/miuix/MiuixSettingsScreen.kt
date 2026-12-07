@@ -1375,16 +1375,28 @@ internal fun MiuixSettingsScreen(
             )
         }
 
-        val exportPublicCategories = BackupCategories.ALL_CATEGORIES.map { cat ->
-            if (cat.id == "parser_rules") cat.copy(subGroups = BackupCategories.parserAppSubGroups(context))
-            else cat
+        val exportPublicCategories = if (showExportCategoryDialog) {
+            BackupCategories.ALL_CATEGORIES.map { cat ->
+                if (cat.id == "parser_rules") cat.copy(subGroups = BackupCategories.parserAppSubGroups(context))
+                else cat
+            }
+        } else {
+            emptyList()
         }
-        val exportCategories = exportPublicCategories + BackupCategories.LOCAL_LISTENING + listOfNotNull(
-            SettingsBackupManager.sensitiveExportCategory(context)
-        )
-        val defaultExportLeafIds = exportPublicCategories.flatMap { category ->
-            if (category.subGroups.isNotEmpty()) category.subGroups.map { it.id } else listOf(category.id)
-        }.toSet()
+        val exportCategories = if (showExportCategoryDialog) {
+            exportPublicCategories + BackupCategories.LOCAL_LISTENING + listOfNotNull(
+                SettingsBackupManager.sensitiveExportCategory(context)
+            )
+        } else {
+            emptyList()
+        }
+        val defaultExportLeafIds = if (showExportCategoryDialog) {
+            exportPublicCategories.flatMap { category ->
+                if (category.subGroups.isNotEmpty()) category.subGroups.map { it.id } else listOf(category.id)
+            }.toSet()
+        } else {
+            emptySet()
+        }
 
         // Backup category export dialog
         MiuixBackupCategoryDialog(

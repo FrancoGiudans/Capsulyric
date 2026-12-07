@@ -266,4 +266,27 @@ class LocalListeningCanonicalizerTest {
         assertEquals(1, albumSuggestions.size)
         assertTrue(LocalSuggestionReason.ALBUM_EDITION_VARIANT in albumSuggestions[0].reasons)
     }
+
+    @Test
+    fun weightedMedianDurationMatchesExactMedianAndPreservesClusterSeparation() {
+        assertEquals(
+            LocalListeningCanonicalizer.medianDuration(listOf(180_000L, 180_000L, 240_000L, 300_000L)),
+            LocalListeningCanonicalizer.weightedMedianDuration(mapOf(180_000L to 2L, 240_000L to 1L, 300_000L to 1L)),
+        )
+        assertEquals(
+            LocalListeningCanonicalizer.medianDuration(listOf(180_000L, 240_000L, 240_000L)),
+            LocalListeningCanonicalizer.weightedMedianDuration(mapOf(180_000L to 1L, 240_000L to 2L)),
+        )
+        assertEquals(null, LocalListeningCanonicalizer.weightedMedianDuration(mapOf(0L to 5L)))
+
+        assertEquals(
+            listOf("AC/DC", "Earth, Wind & Fire"),
+            LocalListeningCanonicalizer.splitArtists("AC/DC & Earth, Wind & Fire", splitEnabled = true),
+        )
+
+        val rawSet = setOf("rk1", "rk2")
+        val shortKey = LocalListeningCanonicalizer.autoCanonicalKey(LocalMergeKind.SONG, "song@180000", rawSet)
+        val longKey = LocalListeningCanonicalizer.autoCanonicalKey(LocalMergeKind.SONG, "song@270000", rawSet)
+        assertTrue(!shortKey.contentEquals(longKey))
+    }
 }

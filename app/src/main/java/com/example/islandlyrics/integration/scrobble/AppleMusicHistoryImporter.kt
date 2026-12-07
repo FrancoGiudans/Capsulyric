@@ -11,7 +11,7 @@ import java.time.format.DateTimeParseException
 import java.util.Locale
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
-import org.json.JSONArray
+import kotlin.coroutines.cancellation.CancellationException
 import org.json.JSONObject
 
 internal data class ApplePlaybackFragment(
@@ -44,10 +44,14 @@ internal class AppleMusicHistoryImporter {
         AppleColumns(AppleCsv(read).next().orEmpty()).isActivity
     }.getOrDefault(false)
 
-    fun importMetadataStream(raw: InputStream, checkActive: () -> Unit = {}) {
+    fun importMetadataStream(
+        raw: InputStream,
+        checkActive: () -> Unit = {},
+        maxStreamBytes: Long = MAX_APPLE_STREAM_BYTES,
+    ) {
         visitAppleStreams(
             raw = raw,
-            budget = AppleStreamBudget(),
+            budget = AppleStreamBudget(maxBytes = maxStreamBytes),
             depth = 0,
             includeLibraryJson = true,
             checkActive = checkActive,
@@ -65,7 +69,7 @@ internal class AppleMusicHistoryImporter {
         var counts = HistoryTransferCounts()
         visitAppleStreams(
             raw = raw,
-            budget = AppleStreamBudget(),
+            budget = AppleStreamBudget(maxBytes = MAX_APPLE_STREAM_BYTES),
             depth = 0,
             includeLibraryJson = false,
             checkActive = checkActive,
@@ -88,42 +92,56 @@ internal class AppleMusicHistoryImporter {
 
     private fun readMetadataIfApplicable(read: Reader, checkActive: () -> Unit) {
         val csv = AppleCsv(read)
-        val header = runCatching { csv.next() }.getOrNull() ?: return
+        val header = nextCsvOrNull(csv) ?: return
         val columns = AppleColumns(header)
         if (columns.isMetadata) consumeMetadataRows(csv, columns, checkActive)
     }
 
     internal fun readLibraryTracksJson(read: Reader, checkActive: () -> Unit = {}) {
-        val text = runCatching { read.readTextWithLimit(MAX_LIBRARY_JSON_CHARS) }.getOrNull() ?: return
-        val array = runCatching { JSONArray(text) }.getOrNull() ?: return
-        for (index in 0 until array.length()) {
-            if (index and 127 == 0) checkActive()
-            val item = array.optJSONObject(index) ?: continue
-            val title = item.optString("Title").trim()
-            val artist = item.optString("Artist").trim()
-            val album = item.optString("Album").trim().takeIf(String::isNotEmpty)
-            val albumArtist = item.optString("Album Artist").trim().takeIf(String::isNotEmpty)
-            val isCompilation = item.optBoolean("Is Part of Compilation")
-            if (title.isEmpty() || artist.isEmpty()) continue
-            if (listOf(title, artist, album.orEmpty()).any { it.length > MAX_LISTENING_TEXT_BYTES }) continue
-            val normTitle = title.normalized()
-            val normBase = stripTrailingBrackets(title).normalized()
-            rememberUnique(artistByTitle, normTitle, artist)
-            if (normBase.isNotEmpty()) rememberUnique(artistByBaseTitle, normBase, artist)
-            if (album != null) {
-                val normAlbum = album.normalized()
-                rememberUnique(artistByAlbumTitle, normAlbum to normTitle, artist)
-                if (normBase.isNotEmpty()) rememberUnique(artistByAlbumTitle, normAlbum to normBase, artist)
-                if (albumArtist != null && !isCompilation && !isVariousArtists(albumArtist) &&
-                    albumArtist.length <= MAX_LISTENING_TEXT_BYTES
-                ) {
-                    rememberUnique(albumArtistByAlbum, normAlbum, albumArtist)
+        val parser = AppleLibraryJsonArrayReader(read)
+        try {
+            if (!parser.beginArray()) return
+            var index = 0
+            while (parser.hasNextObject()) {
+                if (index and 127 == 0) checkActive()
+                index++
+                if (index > MAX_LIBRARY_TRACK_RECORDS) {
+                    parser.skipObject()
+                    continue
+                }
+                val item = parser.readTrackObject(RELEVANT_LIBRARY_KEYS)
+                val title = item["Title"]?.trim().orEmpty()
+                val artist = item["Artist"]?.trim().orEmpty()
+                val album = item["Album"]?.trim()?.takeIf(String::isNotEmpty)
+                val albumArtist = item["Album Artist"]?.trim()?.takeIf(String::isNotEmpty)
+                val isCompilation = item["Is Part of Compilation"]?.equals("true", ignoreCase = true) == true
+                if (title.isEmpty() || artist.isEmpty()) continue
+                if (listOf(title, artist, album.orEmpty()).any { it.length > MAX_LISTENING_TEXT_BYTES }) continue
+                val normTitle = title.normalized()
+                val normBase = stripTrailingBrackets(title).normalized()
+                rememberUnique(artistByTitle, normTitle, artist)
+                if (normBase.isNotEmpty()) rememberUnique(artistByBaseTitle, normBase, artist)
+                if (album != null) {
+                    val normAlbum = album.normalized()
+                    rememberUnique(artistByAlbumTitle, normAlbum to normTitle, artist)
+                    if (normBase.isNotEmpty()) rememberUnique(artistByAlbumTitle, normAlbum to normBase, artist)
+                    if (albumArtist != null && !isCompilation && !isVariousArtists(albumArtist) &&
+                        albumArtist.length <= MAX_LISTENING_TEXT_BYTES
+                    ) {
+                        rememberUnique(albumArtistByAlbum, normAlbum, albumArtist)
+                    }
+                }
+                for (idKey in LIBRARY_ID_KEYS) {
+                    val rawId = item[idKey]?.trim()?.takeIf { it.isNotEmpty() && it != "null" && it.length <= 128 }
+                    if (rawId != null) rememberUnique(artistByCatalogId, rawId, artist)
                 }
             }
-            for (idKey in LIBRARY_ID_KEYS) {
-                val rawId = item.opt(idKey)?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != "null" && it.length <= 128 }
-                if (rawId != null) rememberUnique(artistByCatalogId, rawId, artist)
-            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: HistoryTransferFailure) {
+            throw failure
+        } catch (_: Exception) {
+            return
         }
     }
 
@@ -134,7 +152,7 @@ internal class AppleMusicHistoryImporter {
         }
         while (true) {
             checkActive()
-            val row = runCatching { csv.next() }.getOrNull() ?: return
+            val row = nextCsvOrNull(csv) ?: return
             val description = columns.get(row, "Track Description")
             val catalog = columns.catalogId(row)
             if (catalog != null && description != null && description.length <= MAX_LISTENING_TEXT_BYTES * 2) {
@@ -178,7 +196,7 @@ internal class AppleMusicHistoryImporter {
     private fun consumeContainerDetailsRows(csv: AppleCsv, columns: AppleColumns, checkActive: () -> Unit) {
         while (true) {
             checkActive()
-            val row = runCatching { csv.next() }.getOrNull() ?: return
+            val row = nextCsvOrNull(csv) ?: return
             val containerType = columns.get(row, "Container Type")?.uppercase(Locale.ROOT)
             if (containerType != "ALBUM") continue
             val desc = columns.get(row, "Container Description") ?: continue
@@ -231,7 +249,7 @@ internal class AppleMusicHistoryImporter {
         emit: (HistoryTransferPlay) -> Boolean,
     ): HistoryTransferCounts? {
         val csv = AppleCsv(read)
-        val header = runCatching { csv.next() }.getOrNull() ?: return null
+        val header = nextCsvOrNull(csv) ?: return null
         val columns = AppleColumns(header)
         if (!columns.isActivity) return null
         return consumeActivityRows(csv, columns, checkActive, emit)
@@ -363,6 +381,7 @@ internal class AppleMusicHistoryImporter {
         val ARTIST_COLUMNS = arrayOf("Artist Name", "Track Artist Name", "Song Artist Name", "Artist", "Artists")
         val ALBUM_COLUMNS = arrayOf("Album Name", "Album", "Release Name")
         val LIBRARY_ID_KEYS = arrayOf("Apple Music Track Identifier", "Track Identifier", "Purchased Track Identifier")
+        val RELEVANT_LIBRARY_KEYS = setOf("Title", "Artist", "Album", "Album Artist", "Is Part of Compilation") + LIBRARY_ID_KEYS
         val NON_PLAY_EVENTS = setOf("PLAY_START", "LYRIC_DISPLAY", "TIMED_METADATA_PING", "NOW_PLAYING")
         val NON_SONG_TYPES = setOf("VIDEO", "MUSIC_VIDEO", "PODCAST", "PODCAST_EPISODE", "AUDIOBOOK")
         val PAUSE_REASONS = setOf("PAUSE", "PAUSED", "PLAYBACK_PAUSED", "USER_PAUSE", "USER_PAUSED",
@@ -370,7 +389,7 @@ internal class AppleMusicHistoryImporter {
         val VARIOUS_ARTISTS = setOf("various artists", "various", "群星", "合辑", "合輯", "ヴァリアス・アーティスト", "n/a")
         val TRAILING_BRACKETS_REGEX = Regex("""(?:\s*[\(\[（【][^()\[\]（）【】]+[\)\]）】])+\s*$""")
         const val MAX_SINGLE_PLAY_MS = 86_400_000L
-        const val MAX_LIBRARY_JSON_CHARS = 16_000_000
+        const val MAX_LIBRARY_TRACK_RECORDS = 500_000
 
         fun stripTrailingBrackets(title: String): String =
             title.replace(TRAILING_BRACKETS_REGEX, "").trim().ifEmpty { title.trim() }
@@ -399,7 +418,11 @@ internal fun mergeAppleFragments(first: HistoryTransferPlay, next: HistoryTransf
         sources = first.sources + next.sources, fragment = after)
 }
 
-private class AppleStreamBudget(var bytes: Long = 0L, var entries: Int = 0)
+private class AppleStreamBudget(
+    var bytes: Long = 0L,
+    var entries: Int = 0,
+    val maxBytes: Long = MAX_APPLE_STREAM_BYTES,
+)
 
 private const val MAX_APPLE_STREAM_BYTES = 2_000_000_000L
 private const val MAX_APPLE_ZIP_ENTRIES = 2_000
@@ -414,11 +437,11 @@ private fun visitAppleStreams(
     consumeCsv: (Reader) -> Unit,
     consumeLibraryJson: (Reader) -> Unit = {},
 ) {
-    val pushback = PushbackInputStream(raw.buffered(), 4)
-    val header = ByteArray(4)
+    val pushback = PushbackInputStream(raw.buffered(), 8)
+    val header = ByteArray(8)
     var read = 0
-    while (read < 4) {
-        val count = pushback.read(header, read, 4 - read)
+    while (read < 8) {
+        val count = pushback.read(header, read, 8 - read)
         if (count < 0) break
         read += count
     }
@@ -429,7 +452,10 @@ private fun visitAppleStreams(
     val isZip = read >= 4 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
         header[2] == 0x03.toByte() && header[3] == 0x04.toByte()
     if (!isZip) {
-        val firstNonWs = header.take(read).map { it.toInt().toChar() }.firstOrNull { !it.isWhitespace() }
+        val bomOffset = if (read >= 3 && header[0] == 0xEF.toByte() &&
+            header[1] == 0xBB.toByte() && header[2] == 0xBF.toByte()
+        ) 3 else 0
+        val firstNonWs = (bomOffset until read).map { header[it].toInt().toChar() }.firstOrNull { !it.isWhitespace() }
         val reader = BoundedNonClosingInputStream(pushback, budget).reader(Charsets.UTF_8)
         if (includeLibraryJson && firstNonWs == '[') consumeLibraryJson(reader) else consumeCsv(reader)
         return
@@ -468,12 +494,34 @@ private fun visitAppleStreams(
                     )
             }
         }
+        drainBoundedEntry(zip, budget, checkActive)
         try {
             zip.closeEntry()
+        } catch (failure: HistoryTransferFailure) {
+            throw failure
         } catch (_: Exception) {
             throw invalidAppleFile()
         }
     }
+}
+
+private fun drainBoundedEntry(zip: ZipInputStream, budget: AppleStreamBudget, checkActive: () -> Unit) {
+    val bounded = BoundedNonClosingInputStream(zip, budget)
+    val scratch = ByteArray(8192)
+    while (true) {
+        checkActive()
+        if (bounded.read(scratch) < 0) break
+    }
+}
+
+private fun nextCsvOrNull(csv: AppleCsv): List<String>? = try {
+    csv.next()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: HistoryTransferFailure) {
+    throw failure
+} catch (_: Exception) {
+    null
 }
 
 private fun isIgnoredAppleExportPath(fullPath: String, baseName: String): Boolean {
@@ -484,14 +532,180 @@ private fun isIgnoredAppleExportPath(fullPath: String, baseName: String): Boolea
         lowerBase.endsWith("click activity.csv")
 }
 
-private fun Reader.readTextWithLimit(maxChars: Int): String? {
-    val out = StringBuilder()
-    val buf = CharArray(8192)
-    while (true) {
-        val count = read(buf)
-        if (count < 0) return out.toString()
-        if (out.length + count > maxChars) return null
-        out.append(buf, 0, count)
+/** Pure-Kotlin streaming JSON array-of-objects reader so large library exports never allocate a full DOM. */
+private class AppleLibraryJsonArrayReader(read: Reader) {
+    private val input = PushbackReader(read.buffered(), 1)
+    private var firstChar = true
+    private var expectFirstElement = true
+    private var ended = false
+
+    fun beginArray(): Boolean {
+        val ch = nextNonWhitespace()
+        return ch == '['.code
+    }
+
+    fun hasNextObject(): Boolean {
+        if (ended) return false
+        var ch = nextNonWhitespace()
+        if (!expectFirstElement) {
+            if (ch == ','.code) {
+                ch = nextNonWhitespace()
+            } else if (ch == ']'.code) {
+                ended = true
+                return false
+            } else {
+                throw invalidAppleFile()
+            }
+        }
+        expectFirstElement = false
+        while (ch >= 0 && ch != '{'.code) {
+            if (ch == ']'.code) {
+                ended = true
+                return false
+            }
+            skipValueStartingAt(ch)
+            val after = nextNonWhitespace()
+            if (after == ','.code) ch = nextNonWhitespace()
+            else {
+                ended = true
+                return false
+            }
+        }
+        if (ch != '{'.code) {
+            ended = true
+            return false
+        }
+        return true
+    }
+
+    fun skipObject() {
+        skipBraced('{'.code, '}'.code)
+    }
+
+    fun readTrackObject(relevantKeys: Set<String>): Map<String, String> {
+        val out = HashMap<String, String>(relevantKeys.size)
+        var firstField = true
+        while (true) {
+            var ch = nextNonWhitespace()
+            if (firstField && ch == '}'.code) return out
+            if (!firstField) {
+                if (ch == '}'.code) return out
+                if (ch != ','.code) throw invalidAppleFile()
+                ch = nextNonWhitespace()
+            }
+            firstField = false
+            if (ch != '"'.code) throw invalidAppleFile()
+            val key = readJsonString(maxLen = 256)
+            if (nextNonWhitespace() != ':'.code) throw invalidAppleFile()
+            val valStart = nextNonWhitespace()
+            if (key != null && key in relevantKeys) {
+                readScalarValue(valStart)?.let { out[key] = it }
+            } else {
+                skipValueStartingAt(valStart)
+            }
+        }
+    }
+
+    private fun readScalarValue(first: Int): String? = when (first) {
+        '"'.code -> readJsonString(maxLen = MAX_LISTENING_TEXT_BYTES * 2)
+        '{'.code -> { skipBraced('{'.code, '}'.code); null }
+        '['.code -> { skipBraced('['.code, ']'.code); null }
+        else -> {
+            val token = readPrimitiveToken(first)
+            if (token == "null") null else token
+        }
+    }
+
+    private fun skipValueStartingAt(first: Int) {
+        when (first) {
+            '"'.code -> readJsonString(maxLen = -1)
+            '{'.code -> skipBraced('{'.code, '}'.code)
+            '['.code -> skipBraced('['.code, ']'.code)
+            else -> readPrimitiveToken(first)
+        }
+    }
+
+    private fun skipBraced(open: Int, close: Int) {
+        var depth = 1
+        while (depth > 0) {
+            val ch = readChar()
+            if (ch < 0) throw invalidAppleFile()
+            when (ch) {
+                '"'.code -> readJsonString(maxLen = -1)
+                open -> depth++
+                close -> depth--
+            }
+        }
+    }
+
+    private fun readPrimitiveToken(first: Int): String {
+        if (first < 0) throw invalidAppleFile()
+        val sb = StringBuilder()
+        var ch = first
+        while (ch >= 0) {
+            val c = ch.toChar()
+            if (c.isWhitespace() || ch == ','.code || ch == '}'.code || ch == ']'.code) {
+                input.unread(ch)
+                break
+            }
+            if (sb.length < 128) sb.append(c)
+            ch = readChar()
+        }
+        return sb.toString()
+    }
+
+    private fun readJsonString(maxLen: Int): String? {
+        val sb = if (maxLen >= 0) StringBuilder() else null
+        var overflow = false
+        while (true) {
+            val ch = readChar()
+            if (ch < 0) throw invalidAppleFile()
+            if (ch == '"'.code) return if (overflow) null else sb?.toString()
+            val decoded: Char = if (ch == '\\'.code) {
+                when (val esc = readChar()) {
+                    '"'.code -> '"'
+                    '\\'.code -> '\\'
+                    '/'.code -> '/'
+                    'b'.code -> '\b'
+                    'f'.code -> '\u000C'
+                    'n'.code -> '\n'
+                    'r'.code -> '\r'
+                    't'.code -> '\t'
+                    'u'.code -> {
+                        var code = 0
+                        repeat(4) {
+                            val h = readChar()
+                            val d = Character.digit(h, 16)
+                            if (d < 0) throw invalidAppleFile()
+                            code = (code shl 4) or d
+                        }
+                        code.toChar()
+                    }
+                    else -> throw invalidAppleFile()
+                }
+            } else {
+                ch.toChar()
+            }
+            if (sb != null && !overflow) {
+                if (sb.length < maxLen) sb.append(decoded) else overflow = true
+            }
+        }
+    }
+
+    private fun nextNonWhitespace(): Int {
+        while (true) {
+            val ch = readChar()
+            if (ch < 0 || !ch.toChar().isWhitespace()) return ch
+        }
+    }
+
+    private fun readChar(): Int {
+        var ch = input.read()
+        if (firstChar) {
+            firstChar = false
+            if (ch == 0xFEFF) ch = input.read()
+        }
+        return ch
     }
 }
 
@@ -505,7 +719,7 @@ private class BoundedNonClosingInputStream(
         } catch (_: ZipException) {
             throw invalidAppleFile()
         }
-        if (value >= 0 && ++budget.bytes > MAX_APPLE_STREAM_BYTES) throw invalidAppleFile()
+        if (value >= 0 && ++budget.bytes > budget.maxBytes) throw invalidAppleFile()
         return value
     }
 
@@ -517,7 +731,7 @@ private class BoundedNonClosingInputStream(
         }
         if (count > 0) {
             budget.bytes += count
-            if (budget.bytes > MAX_APPLE_STREAM_BYTES) throw invalidAppleFile()
+            if (budget.bytes > budget.maxBytes) throw invalidAppleFile()
         }
         return count
     }

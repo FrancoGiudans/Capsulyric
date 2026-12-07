@@ -88,6 +88,21 @@ internal fun SQLiteDatabase.createListeningHistory(version: Int = HISTORY_VERSIO
 }
 
 internal fun SQLiteDatabase.migrateListeningHistoryV2() {
+    execSQL("""CREATE TABLE history_plays_new (
+        at INTEGER NOT NULL, event BLOB NOT NULL, track INTEGER NOT NULL, run_size INTEGER,
+        player_package TEXT, duration_ms INTEGER, listened_ms INTEGER,
+        PRIMARY KEY (at, event)
+    ) WITHOUT ROWID""")
+    execSQL("""INSERT INTO history_plays_new(at, event, track, run_size)
+        SELECT at, event, track, run_size FROM history_plays""")
+    execSQL("DROP TABLE history_plays")
+    execSQL("ALTER TABLE history_plays_new RENAME TO history_plays")
+    execSQL("CREATE INDEX IF NOT EXISTS history_play_track ON history_plays(track, at)")
+    execSQL("CREATE INDEX IF NOT EXISTS history_run_head ON history_plays(at, event) WHERE run_size IS NOT NULL")
+    createHistoryReferenceIndexes()
+}
+
+internal fun SQLiteDatabase.migrateListeningHistoryV2Legacy() {
     execSQL("ALTER TABLE history_plays ADD COLUMN player_package TEXT")
     execSQL("ALTER TABLE history_plays ADD COLUMN duration_ms INTEGER")
     execSQL("ALTER TABLE history_plays ADD COLUMN listened_ms INTEGER")
@@ -1037,7 +1052,7 @@ private fun SQLiteDatabase.localHistoryRanks(
                 JOIN history_credit_artists ca ON ca.artist = a.id
                 JOIN history_tracks t ON t.credit = ca.credit
                 JOIN history_plays p ON p.track = t.id
-                WHERE a.name <> ''
+                WHERE a.name <> '' AND a.canonical_key IN (SELECT ck FROM counts)
                 GROUP BY a.id
             )
             SELECT c.count, COALESCE(g.display_name, rep.disp_name), NULL, NULL, lower(hex(c.ck)), g.id, rep.variants
@@ -1064,7 +1079,7 @@ private fun SQLiteDatabase.localHistoryRanks(
                 JOIN history_tracks t ON t.release = r.id
                 JOIN history_credits cr ON cr.id = t.credit
                 JOIN history_plays p ON p.track = t.id
-                WHERE r.title IS NOT NULL AND r.title <> ''
+                WHERE r.title IS NOT NULL AND r.title <> '' AND r.album_key IN (SELECT ck FROM counts)
                 GROUP BY r.album_key, rk
             ),
             rep AS (
@@ -1094,7 +1109,7 @@ private fun SQLiteDatabase.localHistoryRanks(
                 FROM history_tracks t
                 JOIN history_credits cr ON cr.id = t.credit
                 JOIN history_plays p ON p.track = t.id
-                WHERE t.title <> ''
+                WHERE t.title <> '' AND t.song_key IN (SELECT ck FROM counts)
                 GROUP BY t.song_key, t.text_key
             ),
             rep AS (

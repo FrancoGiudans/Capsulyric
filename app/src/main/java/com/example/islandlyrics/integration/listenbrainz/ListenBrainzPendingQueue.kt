@@ -49,6 +49,7 @@ internal data class PendingListenBrainzListen(
     val phase: PendingListenPhase = PendingListenPhase.READY,
     val attempts: Int = 0,
     val retryAt: Long = 0,
+    val acceptedAt: Long = 0,
 ) {
     val id: String = listeningAccountKey(
         listOf(listenedAt.toString(), track.title.normalized(), track.artist.normalized(), track.album.orEmpty().normalized())
@@ -78,7 +79,8 @@ internal class ListenBrainzPendingQueue(
     @Synchronized
     fun records(user: String): List<PendingListenBrainzListen> =
         directory(user).listFiles { file -> file.extension == "json" }.orEmpty()
-            .map(::read).sortedBy(PendingListenBrainzListen::listenedAt)
+            .mapNotNull { file -> runCatching { read(file) }.getOrElse { quarantineCorrupt(file); null } }
+            .sortedBy(PendingListenBrainzListen::listenedAt)
 
     @Synchronized
     fun enqueue(user: String, listen: PendingListenBrainzListen) {
@@ -91,10 +93,15 @@ internal class ListenBrainzPendingQueue(
     fun historyRecords(user: String): List<HistoryTransferPlay> {
         val file = historyFile(user)
         if (!file.isFile) return emptyList()
-        val data = JSONObject(file.readText())
-        require(data.getInt("version") == 1)
-        val rows = data.getJSONArray("pending")
-        return List(rows.length()) { rows.getJSONObject(it).toTransferPlay() }
+        return runCatching {
+            val data = JSONObject(file.readText())
+            require(data.getInt("version") == 1)
+            val rows = data.getJSONArray("pending")
+            List(rows.length()) { rows.getJSONObject(it).toTransferPlay() }
+        }.getOrElse {
+            quarantineCorrupt(file)
+            emptyList()
+        }
     }
 
     @Synchronized
@@ -134,15 +141,31 @@ internal class ListenBrainzPendingQueue(
                 }
             } else null
             if (record != null) {
-                val accepted = entry.copy(phase = PendingListenPhase.ACCEPTED)
-                if (entry.phase != accepted.phase) write(user, accepted)
+                val accepted = entry.copy(
+                    phase = PendingListenPhase.ACCEPTED,
+                    acceptedAt = entry.acceptedAt.takeIf { it > 0L } ?: now(),
+                )
+                if (entry.phase != accepted.phase || entry.acceptedAt != accepted.acceptedAt) write(user, accepted)
                 if (confirm(record)) remove(user, id) else write(user, accepted.retry(now()))
                 return@withLock
             }
             // A full page ending at this second may omit another listen with the same timestamp.
-            val completeSecond = page.rawCount == page.records.size &&
+            val unaccountedSkipped = page.rawCount != page.records.size + page.skippedCount
+            val completeSecond = !unaccountedSkipped && entry.listenedAt !in page.skippedTimestamps &&
                 (page.rawCount < PENDING_LISTEN_VERIFICATION_LIMIT || page.oldestAt?.let { it < entry.listenedAt } == true)
-            if (entry.phase == PendingListenPhase.ACCEPTED || overlappingHistory || !completeSecond) {
+            if (entry.phase == PendingListenPhase.ACCEPTED) {
+                val currentNow = now()
+                val acceptedSince = entry.acceptedAt.takeIf { it > 0L } ?: currentNow
+                if (completeSecond && entry.attempts >= MAX_ACCEPTED_CONFIRM_ATTEMPTS &&
+                    currentNow - acceptedSince >= ACCEPTED_CONFIRM_TTL_SECONDS
+                ) {
+                    remove(user, id)
+                } else {
+                    write(user, entry.copy(acceptedAt = acceptedSince).retry(currentNow))
+                }
+                return@withLock
+            }
+            if (overlappingHistory || !completeSecond) {
                 write(user, entry.retry(now()))
                 return@withLock
             }
@@ -153,7 +176,7 @@ internal class ListenBrainzPendingQueue(
         write(user, entry.retry(now(), PendingListenPhase.UNCONFIRMED))
         when (val failure = submit(entry).exceptionOrNull()) {
             null -> {
-                write(user, entry.copy(phase = PendingListenPhase.ACCEPTED, attempts = 0, retryAt = 0L))
+                write(user, entry.copy(phase = PendingListenPhase.ACCEPTED, attempts = 0, retryAt = 0L, acceptedAt = now()))
                 onAccepted()
             }
             is ListenBrainzApiClient.RateLimited -> write(user, entry.retry(now(), waitSeconds = failure.retryAfterSeconds))
@@ -167,8 +190,14 @@ internal class ListenBrainzPendingQueue(
     }
 
     @Synchronized
-    private fun current(user: String, id: String): PendingListenBrainzListen? =
-        file(user, id).takeIf(File::isFile)?.let(::read)
+    private fun current(user: String, id: String): PendingListenBrainzListen? {
+        val file = file(user, id)
+        if (!file.isFile) return null
+        return runCatching { read(file) }.getOrElse {
+            quarantineCorrupt(file)
+            null
+        }
+    }
 
     @Synchronized
     private fun write(user: String, entry: PendingListenBrainzListen) {
@@ -176,6 +205,7 @@ internal class ListenBrainzPendingQueue(
             .put("title", entry.track.title).put("artist", entry.track.artist).put("album", entry.track.album)
             .put("duration", entry.durationMs).put("player", entry.playerPackage)
             .put("phase", entry.phase.name).put("attempts", entry.attempts).put("retry_at", entry.retryAt)
+            .apply { if (entry.acceptedAt > 0L) put("accepted_at", entry.acceptedAt) }
         writeAtomically(file(user, entry.id), json)
     }
 
@@ -205,7 +235,13 @@ internal class ListenBrainzPendingQueue(
             phase = PendingListenPhase.valueOf(getString("phase")),
             attempts = getInt("attempts"),
             retryAt = getLong("retry_at"),
+            acceptedAt = optLong("accepted_at", 0L),
         ).also { require(file.nameWithoutExtension == it.id) }
+    }
+
+    @Synchronized
+    private fun quarantineCorrupt(file: File) {
+        if (Files.deleteIfExists(file.toPath())) mutableRevision.value++
     }
 
     @Synchronized
@@ -225,3 +261,5 @@ private fun Throwable.retrySeconds(): Long = when {
 }
 
 internal const val PENDING_LISTEN_VERIFICATION_LIMIT = 100
+private const val MAX_ACCEPTED_CONFIRM_ATTEMPTS = 6
+private const val ACCEPTED_CONFIRM_TTL_SECONDS = 24 * 3_600L

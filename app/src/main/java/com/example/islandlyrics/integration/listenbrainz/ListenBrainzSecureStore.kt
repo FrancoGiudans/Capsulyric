@@ -36,6 +36,8 @@ internal class ListenBrainzSecureStore(context: Context) {
 
     fun getAccount(): Account? = synchronized(lock) { readBinding()?.account }
 
+    fun hasAccount(): Boolean = synchronized(lock) { !prefs.getString(KEY_ACCOUNT, null).isNullOrBlank() }
+
     fun registerChangeListener(
         listener: SharedPreferences.OnSharedPreferenceChangeListener,
     ): () -> Unit {

@@ -169,7 +169,7 @@ object SettingsBackupManager {
         val itemIds = buildSet {
             if (LastFmSecureStore(context).hasBackupData()) add(SENSITIVE_LASTFM_ID)
             if (AppleMusicSecureStore(context).hasMediaUserToken()) add(SENSITIVE_APPLE_MUSIC_ID)
-            if (ListenBrainzSecureStore(context).getAccount() != null) add(SENSITIVE_LISTENBRAINZ_ID)
+            if (ListenBrainzSecureStore(context).hasAccount()) add(SENSITIVE_LISTENBRAINZ_ID)
         }
         return sensitiveCategory(itemIds)
     }
@@ -785,6 +785,8 @@ object SettingsBackupManager {
 
         var count = 0
         var ordinaryPreferenceWritten = false
+        var restoredLastFmEnabled: Boolean? = null
+        var hasListeningSyncEnabled = false
         var availableParserJson: String? = null
         var importedParserJson: String? = null
         var parserRulesStoredAsPreference = false
@@ -807,6 +809,16 @@ object SettingsBackupManager {
             } else if (applyValue(editor, key, value)) {
                 count += 1
                 if (key != PREF_PARSER_RULE_TEMPLATE) ordinaryPreferenceWritten = true
+                if (key == AppPreferences.Keys.LISTENING_SYNC_ENABLED) {
+                    hasListeningSyncEnabled = true
+                } else if (key == AppPreferences.Keys.LASTFM_ENABLED) {
+                    val raw = (value as? JSONObject)?.takeIf { it.optString("type") == "boolean" }?.opt("value") ?: value
+                    restoredLastFmEnabled = when (raw) {
+                        is Boolean -> raw
+                        is String -> raw.lowercase().toBooleanStrictOrNull()
+                        else -> null
+                    }
+                }
             }
         }
 
@@ -864,6 +876,9 @@ object SettingsBackupManager {
             }
         }
 
+        if (restoredLastFmEnabled == true && !hasListeningSyncEnabled) {
+            editor.putBoolean(AppPreferences.Keys.LISTENING_SYNC_ENABLED, true)
+        }
         editor.apply()
 
         if (ordinaryPreferenceWritten) SuperIslandPreferenceMigration.restoreLegacyScrollingPreference(prefs)

@@ -416,7 +416,7 @@ private fun MiuixHistoryHeader(sync: ListeningSyncSettingsState, dashboard: List
             colors = ButtonDefaults.textButtonColors(color = Color.Transparent, textColor = colors.primary),
         )
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            dashboard.snapshot.recent?.takeUnless { sync.isDevice }?.let {
+            dashboard.snapshot.recent?.takeUnless { sync.isDevice || it.updatedAt <= 0L }?.let {
                 Text(stringResource(R.string.listening_sync_updated, relativeListeningTime(now, it.updatedAt)),
                     style = textStyles.footnote2, color = colors.onSurfaceVariantSummary,
                     textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -457,7 +457,7 @@ private fun MiuixChartHeader(sync: ListeningSyncSettingsState, updatedAt: Long?,
                     textStyle = MiuixTheme.textStyles.footnote2,
                     colors = ButtonDefaults.textButtonColors(color = Color.Transparent, textColor = MiuixTheme.colorScheme.primary),
                 )
-            } else if (updatedAt != null) {
+            } else if (updatedAt != null && updatedAt > 0L) {
                 val relative = relativeListeningTime(now, updatedAt)
                 val description = stringResource(R.string.listening_sync_updated, relative)
                 Text(relative, Modifier.clearAndSetSemantics { contentDescription = description },

@@ -229,28 +229,33 @@ internal fun listeningCoverKey(track: ListeningTrack): String? {
 internal fun encodeListeningCover(bitmap: Bitmap): ByteArray? {
     if (bitmap.isRecycled) return null
     return try {
-        val longest = maxOf(bitmap.width, bitmap.height)
-        val resized = if (longest > COVER_EDGE) {
-            Bitmap.createScaledBitmap(bitmap, (bitmap.width.toLong() * COVER_EDGE / longest).toInt().coerceAtLeast(1),
-                (bitmap.height.toLong() * COVER_EDGE / longest).toInt().coerceAtLeast(1), true)
+        val software = if (bitmap.config == Bitmap.Config.HARDWARE) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
         } else bitmap
         try {
-            val software = if (resized.config == Bitmap.Config.HARDWARE) resized.copy(Bitmap.Config.ARGB_8888, false)
-                ?: return null else resized
+            val longest = maxOf(software.width, software.height)
+            val resized = if (longest > COVER_EDGE) {
+                Bitmap.createScaledBitmap(
+                    software,
+                    (software.width.toLong() * COVER_EDGE / longest).toInt().coerceAtLeast(1),
+                    (software.height.toLong() * COVER_EDGE / longest).toInt().coerceAtLeast(1),
+                    true,
+                )
+            } else software
             try {
                 val output = ByteArrayOutputStream()
                 for (quality in listOf(82, 66, 50, 34)) {
                     output.reset()
-                    if (software.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, output) &&
+                    if (resized.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, output) &&
                         output.size() in 1..MAX_COVER_BYTES
                     ) return output.toByteArray()
                 }
                 null
             } finally {
-                if (software !== resized) software.recycle()
+                if (resized !== software) resized.recycle()
             }
         } finally {
-            if (resized !== bitmap) resized.recycle()
+            if (software !== bitmap) software.recycle()
         }
     } catch (_: IllegalArgumentException) {
         null

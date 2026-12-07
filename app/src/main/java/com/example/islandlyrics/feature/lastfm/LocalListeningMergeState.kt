@@ -65,6 +65,7 @@ internal data class LocalMergePickerState(
     val query: String = "",
     val candidates: List<LocalMergeCandidateItem> = emptyList(),
     val selectedKeys: Set<String> = emptySet(),
+    val selectedItems: Map<String, LocalMergeCandidateItem> = emptyMap(),
     val loading: Boolean = true,
 )
 
@@ -141,12 +142,14 @@ internal class LocalListeningMergeState(
     private var summaryJob: Job? = null
     private var overviewJob: Job? = null
     private var searchJob: Job? = null
+    private var modalLoadJob: Job? = null
 
     val hasActiveDialog: Boolean
         get() = picker != null || confirm != null || rename != null || variantsDialog != null
 
     fun dismissDialogs() {
         searchJob?.cancel()
+        modalLoadJob?.cancel()
         picker = null
         confirm = null
         rename = null
@@ -207,7 +210,7 @@ internal class LocalListeningMergeState(
 
     fun openPickerForTrack(track: ListeningTrack) {
         val canonicalKey = track.canonicalKey ?: return
-        scope.launch {
+        launchModalLoad {
             val source = loadSourceCandidate(LocalMergeKind.SONG, canonicalKey)
                 ?: fallbackSongCandidate(track, canonicalKey)
             startPicker(LocalMergeKind.SONG, source)
@@ -217,8 +220,8 @@ internal class LocalListeningMergeState(
     fun openPickerForRank(dimension: ListeningChartDimension, rank: ListeningRank) {
         val canonicalKey = rank.canonicalKey ?: return
         val targetKind = LocalMergeKind.fromDimension(dimension)
-        scope.launch {
-            val source = loadSourceCandidate(targetKind, canonicalKey) ?: return@launch
+        launchModalLoad {
+            val source = loadSourceCandidate(targetKind, canonicalKey) ?: return@launchModalLoad
             startPicker(targetKind, source)
         }
     }
@@ -240,6 +243,7 @@ internal class LocalListeningMergeState(
     }
 
     private fun startPicker(kind: LocalMergeKind, source: LocalMergeCandidateItem) {
+        modalLoadJob?.cancel()
         confirm = null
         rename = null
         variantsDialog = null
@@ -255,12 +259,13 @@ internal class LocalListeningMergeState(
 
     fun togglePickerSelection(canonicalKeyHex: String) {
         val current = picker ?: return
-        val next = if (canonicalKeyHex in current.selectedKeys) {
-            current.selectedKeys - canonicalKeyHex
+        val nextItems = if (canonicalKeyHex in current.selectedItems) {
+            current.selectedItems - canonicalKeyHex
         } else {
-            current.selectedKeys + canonicalKeyHex
+            val chosen = current.candidates.firstOrNull { it.canonicalKeyHex == canonicalKeyHex } ?: return
+            current.selectedItems + (canonicalKeyHex to chosen)
         }
-        picker = current.copy(selectedKeys = next)
+        picker = current.copy(selectedKeys = nextItems.keys, selectedItems = nextItems)
     }
 
     private fun loadPickerCandidates(query: String) {
@@ -287,7 +292,7 @@ internal class LocalListeningMergeState(
 
     fun proceedPickerToConfirm() {
         val active = picker ?: return
-        val chosen = active.candidates.filter { it.canonicalKeyHex in active.selectedKeys }
+        val chosen = active.selectedItems.values.toList()
         if (chosen.isEmpty()) return
         val all = (listOf(active.source) + chosen).sortedByDescending { it.playCount }
         val options = all.map {
@@ -305,9 +310,9 @@ internal class LocalListeningMergeState(
     }
 
     fun openConfirmForSuggestion(suggestion: LocalMergeSuggestion) {
-        scope.launch {
-            val left = loadSourceCandidate(suggestion.kind, suggestion.left.canonicalKeyHex) ?: return@launch
-            val right = loadSourceCandidate(suggestion.kind, suggestion.right.canonicalKeyHex) ?: return@launch
+        launchModalLoad {
+            val left = loadSourceCandidate(suggestion.kind, suggestion.left.canonicalKeyHex) ?: return@launchModalLoad
+            val right = loadSourceCandidate(suggestion.kind, suggestion.right.canonicalKeyHex) ?: return@launchModalLoad
             val ordered = listOf(left, right).sortedByDescending { it.playCount }
             val options = ordered.map {
                 LocalMergeConfirmOption(it.canonicalKeyHex, it.displayName, it.displayArtist, it.displayAlbum, it.playCount, it.members)
@@ -318,6 +323,7 @@ internal class LocalListeningMergeState(
 
     private fun openConfirm(kind: LocalMergeKind, options: List<LocalMergeConfirmOption>) {
         if (options.size < 2) return
+        modalLoadJob?.cancel()
         val primary = options.first()
         val (artistLink, albumLink) = computeCrossDimensionLinks(kind, primary, options)
         confirm = LocalMergeConfirmState(
@@ -439,7 +445,7 @@ internal class LocalListeningMergeState(
 
     fun openRenameForTrack(track: ListeningTrack) {
         val canonicalKey = track.canonicalKey ?: return
-        scope.launch {
+        launchModalLoad {
             val detail = repository.entityVariants(LocalMergeKind.SONG, canonicalKey)
             val members = detail?.variants?.map {
                 LocalMergeMemberInput(it.rawKeyHex, it.rawName, it.rawArtist, it.rawAlbum)
@@ -458,8 +464,8 @@ internal class LocalListeningMergeState(
     fun openRenameForRank(dimension: ListeningChartDimension, rank: ListeningRank) {
         val canonicalKey = rank.canonicalKey ?: return
         val targetKind = LocalMergeKind.fromDimension(dimension)
-        scope.launch {
-            val detail = repository.entityVariants(targetKind, canonicalKey) ?: return@launch
+        launchModalLoad {
+            val detail = repository.entityVariants(targetKind, canonicalKey) ?: return@launchModalLoad
             rename = LocalRenameState(
                 kind = targetKind,
                 groupId = detail.groupId,
@@ -472,6 +478,7 @@ internal class LocalListeningMergeState(
     }
 
     fun openRenameForGroup(group: LocalMergeGroupDetail) {
+        modalLoadJob?.cancel()
         rename = LocalRenameState(
             kind = group.kind,
             groupId = group.id,
@@ -510,8 +517,8 @@ internal class LocalListeningMergeState(
 
     fun openVariantsForRecord(record: ListeningRecord) {
         val canonicalKey = record.track.canonicalKey ?: return
-        scope.launch {
-            val detail = repository.entityVariants(LocalMergeKind.SONG, canonicalKey) ?: return@launch
+        launchModalLoad {
+            val detail = repository.entityVariants(LocalMergeKind.SONG, canonicalKey) ?: return@launchModalLoad
             variantsDialog = LocalVariantsDialogState(detail, record)
         }
     }
@@ -519,8 +526,8 @@ internal class LocalListeningMergeState(
     fun openVariantsForRank(dimension: ListeningChartDimension, rank: ListeningRank) {
         val canonicalKey = rank.canonicalKey ?: return
         val targetKind = LocalMergeKind.fromDimension(dimension)
-        scope.launch {
-            val detail = repository.entityVariants(targetKind, canonicalKey) ?: return@launch
+        launchModalLoad {
+            val detail = repository.entityVariants(targetKind, canonicalKey) ?: return@launchModalLoad
             variantsDialog = LocalVariantsDialogState(detail)
         }
     }
@@ -569,6 +576,20 @@ internal class LocalListeningMergeState(
     fun restoreExclusion(item: LocalMergeExclusionItem) {
         runMutation(R.string.local_merge_restored_done) {
             repository.restoreExclusion(item)
+        }
+    }
+
+    private fun launchModalLoad(block: suspend () -> Unit) {
+        modalLoadJob?.cancel()
+        modalLoadJob = scope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notice = R.string.local_merge_action_failed
+                onGlobalNotice(R.string.local_merge_action_failed)
+            }
         }
     }
 

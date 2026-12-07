@@ -174,6 +174,44 @@ class AppleMusicHistoryImporterTest {
         assertEquals(qualified.size.toLong(), stats.total)
     }
 
+    @Test fun ignoredZipEntryCannotBypassStreamBudget() {
+        val archive = zipBytes(
+            "Apple_Media_Services/Stores Activity/Apple Music Click Activity.csv" to "A".repeat(4_096),
+        )
+        val importer = AppleMusicHistoryImporter()
+        val failure = runCatching {
+            importer.importMetadataStream(archive.inputStream(), maxStreamBytes = 512L)
+        }.exceptionOrNull()
+        assertTrue(failure is HistoryTransferFailure)
+        assertEquals(HistoryTransferIssue.FORMAT, (failure as HistoryTransferFailure).issue)
+    }
+
+    @Test fun streamingLibraryJsonHandlesBomNestedFieldsEscapesAndCompilationFlag() {
+        val json = "\uFEFF" + """
+            [
+              {
+                "Title": "Line \"A\"\u0020Song",
+                "Artist": "Stream Artist",
+                "Album": "Stream Album",
+                "Album Artist": "Various Artists",
+                "Is Part of Compilation": true,
+                "Extra": {"nested": [1, 2, {"k": "v"}]},
+                "Track Identifier": 987654
+              }
+            ]
+        """.trimIndent()
+        val importer = AppleMusicHistoryImporter()
+        importer.importMetadataStream(json.byteInputStream())
+        val plays = mutableListOf<HistoryTransferPlay>()
+        val report = importer.readActivity(
+            ("Event Start Timestamp,Song Name,Play Duration Milliseconds,Media Duration In Milliseconds,Track Identifier\n" +
+                "2025-05-03T01:00:00Z,\"Line \"\"A\"\" Song\",90000,180000,987654\n").reader()
+        ) { plays.add(it) }
+        assertEquals(0, report.missingArtist)
+        assertEquals("Line \"A\" Song", plays.single().track.title)
+        assertEquals("Stream Artist", plays.single().track.artist)
+    }
+
     private fun zipBytes(vararg entries: Pair<String, Any>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out, Charsets.UTF_8).use { zip ->

@@ -196,6 +196,10 @@ internal object LocalListeningCanonicalizer {
         "d&b",
     )
 
+    private val INDIVISIBLE_ARTIST_REGEXES = INDIVISIBLE_ARTISTS
+        .filter { '/' in it || '&' in it || '+' in it }
+        .map { band -> Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(band)}(?![\\p{L}\\p{N}])") }
+
     private val FEAT_BRACKET_REGEX = Regex(
         """(?i)[\(\[（【]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^\)\]）】]+)[\)\]）】]"""
     )
@@ -234,8 +238,10 @@ internal object LocalListeningCanonicalizer {
     private const val SUGGESTION_TEXT_DURATION_RATIO = 0.08
     private const val SUGGESTION_STRICT_DURATION_MS = 8_000L
 
+    private val SHA256_DIGEST = ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
+
     fun sha256(value: String): ByteArray =
-        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        requireNotNull(SHA256_DIGEST.get()).apply { reset() }.digest(value.toByteArray(Charsets.UTF_8))
 
     fun rawArtistKey(name: String): ByteArray = sha256("artist:raw:${name.normalized()}")
 
@@ -365,9 +371,7 @@ internal object LocalListeningCanonicalizer {
         // Normalize fullwidth separators without mutating case/script of artist text.
         masked = masked.replace('＆', '&').replace('／', '/').replace('；', ';').replace('＋', '+')
         var placeholderIndex = 0
-        for (band in INDIVISIBLE_ARTISTS) {
-            if ('/' !in band && '&' !in band && '+' !in band) continue
-            val regex = Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(band)}(?![\\p{L}\\p{N}])")
+        for (regex in INDIVISIBLE_ARTIST_REGEXES) {
             masked = regex.replace(masked) { match ->
                 val token = "\uE000BAND${placeholderIndex++}\uE001"
                 protectedMap[token] = match.value
@@ -432,6 +436,33 @@ internal object LocalListeningCanonicalizer {
         if (valid.isEmpty()) return null
         val mid = valid.size / 2
         return if (valid.size % 2 == 1) valid[mid] else (valid[mid - 1] + valid[mid]) / 2L
+    }
+
+    fun weightedMedianDuration(counts: Map<Long, Long>): Long? {
+        if (counts.isEmpty()) return null
+        val sorted = counts.entries
+            .filter { it.key > 0L && it.value > 0L }
+            .sortedBy { it.key }
+        val total = sorted.sumOf { it.value }
+        if (total <= 0L) return null
+        val lowerIdx = (total - 1L) / 2L
+        val upperIdx = total / 2L
+        var lowerVal = 0L
+        var upperVal = 0L
+        var foundLower = false
+        var seen = 0L
+        for ((duration, count) in sorted) {
+            seen += count
+            if (!foundLower && seen > lowerIdx) {
+                lowerVal = duration
+                foundLower = true
+            }
+            if (seen > upperIdx) {
+                upperVal = duration
+                break
+            }
+        }
+        return (lowerVal + upperVal) / 2L
     }
 
     /**

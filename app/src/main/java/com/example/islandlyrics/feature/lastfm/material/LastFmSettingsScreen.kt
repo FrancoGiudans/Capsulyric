@@ -464,7 +464,7 @@ private fun MaterialHistoryHeader(sync: ListeningSyncSettingsState, dashboard: L
                 else R.string.listening_sync_collapse), style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            dashboard.snapshot.recent?.takeUnless { sync.isDevice }?.let {
+            dashboard.snapshot.recent?.takeUnless { sync.isDevice || it.updatedAt <= 0L }?.let {
                 Text(stringResource(R.string.listening_sync_updated, relativeListeningTime(now, it.updatedAt)),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -507,7 +507,7 @@ private fun MaterialChartHeader(sync: ListeningSyncSettingsState, updatedAt: Lon
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-            } else if (updatedAt != null) {
+            } else if (updatedAt != null && updatedAt > 0L) {
                 val relative = relativeListeningTime(now, updatedAt)
                 val description = stringResource(R.string.listening_sync_updated, relative)
                 Text(relative, Modifier.clearAndSetSemantics { contentDescription = description },

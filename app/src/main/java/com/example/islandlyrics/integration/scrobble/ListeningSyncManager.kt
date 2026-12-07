@@ -343,8 +343,6 @@ internal fun readListeningSample(
         (durationMs > 0 && info.duration > 0 && durationMs != info.duration)
     ) return null
 
-    val now = SystemClock.elapsedRealtime()
-    if (state.lastPositionUpdateTime !in 1..now) return null
     // Recheck after reading metadata. A player can update the two values independently.
     val latest = controller.playbackState ?: return null
     if (latest.state != state.state || latest.activeQueueItemId != state.activeQueueItemId ||
@@ -353,6 +351,15 @@ internal fun readListeningSample(
     val sinceStateUpdate = latest.lastPositionUpdateTime - state.lastPositionUpdateTime
     val stateAdvance = (sinceStateUpdate * state.playbackSpeed).toLong()
     if (sinceStateUpdate < 0 || abs(latest.position - state.position - stateAdvance) > 250L) return null
+
+    val now = SystemClock.elapsedRealtime()
+    val effectivePositionMs = extrapolatePlaybackPositionMs(
+        positionMs = latest.position,
+        lastPositionUpdateTimeMs = latest.lastPositionUpdateTime,
+        playbackSpeed = latest.playbackSpeed,
+        nowMs = now,
+        durationMs = durationMs,
+    ) ?: return null
 
     // Only hand out the already checked snapshot, including its album identity.
     if (metadata.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty() == info.album) coverMetadata(metadata)
@@ -364,11 +371,31 @@ internal fun readListeningSample(
         mediaId = mediaId,
         mediaUri = mediaUri,
         queueItemId = state.activeQueueItemId,
-        positionMs = state.position,
+        positionMs = effectivePositionMs,
         durationMs = durationMs,
-        speed = state.playbackSpeed,
+        speed = latest.playbackSpeed,
         sampledAtMs = now,
     )
+}
+
+internal fun extrapolatePlaybackPositionMs(
+    positionMs: Long,
+    lastPositionUpdateTimeMs: Long,
+    playbackSpeed: Float,
+    nowMs: Long,
+    durationMs: Long,
+): Long? {
+    if (positionMs < 0L || lastPositionUpdateTimeMs !in 1..nowMs ||
+        !playbackSpeed.isFinite() || playbackSpeed <= 0f
+    ) return null
+    val elapsed = nowMs - lastPositionUpdateTimeMs
+    val extrapolated = positionMs + (elapsed * playbackSpeed).toLong()
+    if (extrapolated < 0L) return null
+    if (durationMs > 0L) {
+        if (extrapolated > durationMs + 5_000L) return null
+        return extrapolated.coerceAtMost(durationMs)
+    }
+    return extrapolated
 }
 
 private fun isTrackText(value: String): Boolean = value.isNotBlank() && !value.equals("Unknown", ignoreCase = true)

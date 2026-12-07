@@ -535,6 +535,8 @@ internal class ListeningHistoryTransfer(private val context: Context) {
         val acceptedAll = ArrayList<HistoryTransferPlay>()
         var timedOutBatch: List<HistoryTransferPlay>? = null
         var after = 0L
+        var stoppedEarly = false
+        var batchRateLimitRetries = 0
 
         onProgress(HistoryTransferProgress(HistoryTransferPhase.UPLOADING_CLOUD, 0, totalPlanned))
         while (true) {
@@ -542,10 +544,8 @@ internal class ListeningHistoryTransfer(private val context: Context) {
             requireOnlineAccount(account, networkAvailable)
             val page = plan.stage.page(after, HISTORY_SEND_LIMIT)
             if (page.isEmpty()) break
-            after = page.last().first
 
-            var rateLimited = false
-            val batchOutcome = pending.withHistoryDelivery {
+            val batchResult = pending.withHistoryDelivery {
                 requireOnlineAccount(account, networkAvailable)
                 val local = device.activeTransferPlays(page.map { it.second }, plan.generation).associateBy { it.key }
                 val ongoing = pending.historyRecords(user)
@@ -562,7 +562,7 @@ internal class ListeningHistoryTransfer(private val context: Context) {
                         else -> outgoing.add(play)
                     }
                 }
-                if (outgoing.isEmpty()) return@withHistoryDelivery tally
+                if (outgoing.isEmpty()) return@withHistoryDelivery BatchSendResult(tally)
                 val journal = (ongoing + outgoing).distinctBy { it.key }.sortedBy { it.at }
                 pending.saveHistory(user, journal)
                 val failure = api.submitHistory(account.token, outgoing) {
@@ -579,38 +579,62 @@ internal class ListeningHistoryTransfer(private val context: Context) {
                 when {
                     failure == null -> {
                         acceptedAll.addAll(outgoing)
-                        tally.copy(toAdd = outgoing.size)
+                        BatchSendResult(tally.copy(toAdd = outgoing.size))
                     }
                     failure is ListenBrainzApiClient.RateLimited -> {
                         pending.saveHistory(user, ongoing)
-                        rateLimited = true
-                        tally
+                        BatchSendResult(HistoryTransferCounts(), rateLimitWaitSeconds = failure.retryAfterSeconds)
                     }
-                    failure is ListenBrainzApiClient.RequestBlocked ||
-                        failure is ListenBrainzApiClient.HttpFailure && failure.status in DEFINITE_REJECTIONS -> {
+                    failure is ListenBrainzApiClient.RequestBlocked -> {
                         pending.saveHistory(user, ongoing)
-                        tally.copy(rejected = outgoing.size)
+                        BatchSendResult(HistoryTransferCounts(), requestBlocked = true)
+                    }
+                    failure is ListenBrainzApiClient.HttpFailure && failure.status in DEFINITE_REJECTIONS -> {
+                        pending.saveHistory(user, ongoing)
+                        BatchSendResult(tally.copy(rejected = outgoing.size))
                     }
                     else -> {
                         timedOutBatch = outgoing
-                        tally
+                        BatchSendResult(tally)
                     }
                 }
             }
-            if (rateLimited) {
+            val rateLimitWait = batchResult.rateLimitWaitSeconds
+            if (rateLimitWait != null) {
+                if (rateLimitWait in 1L..MAX_TRANSFER_RATE_LIMIT_WAIT_SECONDS &&
+                    batchRateLimitRetries < MAX_RATE_LIMIT_RETRIES
+                ) {
+                    batchRateLimitRetries++
+                    delay(rateLimitWait * 1_000L)
+                    job.ensureActive()
+                    continue
+                }
                 if (acceptedAll.isEmpty()) throw HistoryTransferFailure(HistoryTransferIssue.RATE_LIMITED)
-                report = report.copy(incomplete = true)
+                stoppedEarly = true
                 break
             }
-            report += batchOutcome
-            if (timedOutBatch != null || batchOutcome.rejected > 0) break
+            if (batchResult.requestBlocked) {
+                job.ensureActive()
+                requireOnlineAccount(account, networkAvailable)
+                stoppedEarly = true
+                break
+            }
+            after = page.last().first
+            batchRateLimitRetries = 0
+            report += batchResult.tally
+            if (timedOutBatch != null || batchResult.tally.rejected > 0) {
+                if (batchResult.tally.rejected > 0 || plan.stage.page(after, 1).isNotEmpty()) {
+                    stoppedEarly = true
+                }
+                break
+            }
             processed = (processed + page.size).coerceAtMost(totalPlanned)
             onProgress(HistoryTransferProgress(HistoryTransferPhase.UPLOADING_CLOUD, processed, totalPlanned))
         }
 
         val toVerify = buildList {
-            addAll(acceptedAll)
             timedOutBatch?.let(::addAll)
+            addAll(acceptedAll)
         }
         if (toVerify.isNotEmpty()) {
             onProgress(HistoryTransferProgress(HistoryTransferPhase.VERIFYING_CLOUD))
@@ -631,10 +655,14 @@ internal class ListeningHistoryTransfer(private val context: Context) {
                     report = report.copy(
                         toAdd = report.toAdd + confirmedFromTimeout,
                         pending = report.pending + unconfirmedTimeout,
-                        incomplete = unconfirmedTimeout > 0,
+                        incomplete = report.incomplete || stoppedEarly || unconfirmedTimeout > 0,
                     )
+                } else if (stoppedEarly) {
+                    report = report.copy(incomplete = true)
                 }
             }
+        } else if (stoppedEarly) {
+            report = report.copy(incomplete = true)
         }
         return report
     }
@@ -645,7 +673,7 @@ internal class ListeningHistoryTransfer(private val context: Context) {
         var confirmed = 0
         var index = 0
         var clusters = 0
-        while (index < sorted.size && clusters < MAX_CONFIRM_CLUSTERS) {
+        while (index < sorted.size && clusters < MAX_CONFIRM_CLUSTERS && accountAllowed(account)) {
             val start = sorted[index].at
             val cluster = ArrayList<HistoryTransferPlay>()
             while (index < sorted.size && cluster.size < HISTORY_SEND_LIMIT &&
@@ -679,16 +707,25 @@ internal class ListeningHistoryTransfer(private val context: Context) {
 
     private suspend fun readCloudWindow(account: ListenBrainzSecureStore.Account, range: HistoryTransferRange): List<ListeningRecord>? {
         if (!accountAllowed(account)) return null
-        val rows = ArrayList<ListeningRecord>()
-        return try {
-            val complete = api.visitHistoryRange(account.token, requireNotNull(account.userName), range.from, range.until,
-                { accountAllowed(account) }, rows::addAll)
-            rows.takeIf { complete }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
+        repeat(2) { attempt ->
+            val rows = ArrayList<ListeningRecord>()
+            try {
+                val complete = api.visitHistoryRange(account.token, requireNotNull(account.userName), range.from, range.until,
+                    { accountAllowed(account) }, rows::addAll)
+                return rows.takeIf { complete }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (limited: ListenBrainzApiClient.RateLimited) {
+                if (attempt == 0 && limited.retryAfterSeconds in 1L..15L) {
+                    delay(limited.retryAfterSeconds * 1_000L)
+                } else {
+                    return null
+                }
+            } catch (_: Exception) {
+                return null
+            }
         }
+        return null
     }
 
     private fun accountAllowed(account: ListenBrainzSecureStore.Account): Boolean =
@@ -808,7 +845,15 @@ private operator fun HistoryTransferCounts.plus(other: HistoryTransferCounts) =
         skipped + other.skipped, pending + other.pending, invalid + other.invalid, short + other.short,
         missingArtist + other.missingArtist, rejected + other.rejected, incomplete || other.incomplete)
 
+private data class BatchSendResult(
+    val tally: HistoryTransferCounts,
+    val rateLimitWaitSeconds: Long? = null,
+    val requestBlocked: Boolean = false,
+)
+
 private const val HISTORY_SEND_LIMIT = 200
 private const val CONFIRM_CLUSTER_SPAN = 14 * 86_400L
-private const val MAX_CONFIRM_CLUSTERS = 6
+private const val MAX_CONFIRM_CLUSTERS = 100
+private const val MAX_RATE_LIMIT_RETRIES = 2
+private const val MAX_TRANSFER_RATE_LIMIT_WAIT_SECONDS = 60L
 private val DEFINITE_REJECTIONS = setOf(400, 401, 403, 413, 422)

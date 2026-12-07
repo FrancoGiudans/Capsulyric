@@ -76,6 +76,8 @@ internal data class ListeningPage(
     val rawCount: Int,
     val newestAt: Long?,
     val oldestAt: Long?,
+    val skippedCount: Int = 0,
+    val skippedTimestamps: Set<Long> = emptySet(),
 )
 
 internal data class ListeningRank(
@@ -90,7 +92,7 @@ internal data class ListeningRank(
     val recordingKey: String? get() = canonicalKey ?: artist?.let { recordingIdentity(name, it, recordingMbid) }
 }
 internal data class ListeningTotals(val today: Long, val week: Long, val localDate: String, val localZone: String? = null)
-internal data class ListeningSnapshotValue<T>(val value: T, val updatedAt: Long)
+internal data class ListeningSnapshotValue<T>(val value: T, val updatedAt: Long, val stale: Boolean = false)
 
 internal enum class ListeningChartRange(val days: Int) {
     WEEK(7), MONTH(30), ALL_TIME(0),
@@ -252,13 +254,17 @@ internal class ListeningSyncReadRepository(
         val merged = (records + recent).distinctBy(ListeningRecord::key)
             .sortedByDescending(ListeningRecord::listenedAt).take(LISTENING_RECENT_LIMIT)
         if (merged == recent) return
-        val updated = snapshot.copy(recent = ListeningSnapshotValue(merged, 0L))
+        val updated = snapshot.copy(recent = ListeningSnapshotValue(merged, snapshot.recent?.updatedAt ?: 0L, stale = true))
         store.write(user, updated)
         val current = mutableDashboard.value
         if (current.account == account && current.localRevision == null) {
             inFlight?.cancel()
             inFlight = null
-            mutableDashboard.value = current.copy(snapshot = updated, refreshing = false)
+            mutableDashboard.value = current.copy(
+                snapshot = updated,
+                refreshing = false,
+                older = current.older.copy(loading = false),
+            )
         }
     }
 
@@ -760,4 +766,4 @@ internal fun recordingIdentity(title: String, artist: String, mbid: String?): St
 internal fun String.normalized(): String = Normalizer.normalize(trim(), Normalizer.Form.NFC).lowercase(Locale.ROOT)
 
 private fun ListeningSnapshotValue<*>?.isFresh(now: Long, seconds: Long): Boolean =
-    this != null && now - updatedAt in 0 until seconds
+    this != null && !stale && updatedAt > 0L && now - updatedAt in 0 until seconds

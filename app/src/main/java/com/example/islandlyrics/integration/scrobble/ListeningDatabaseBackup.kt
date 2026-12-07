@@ -131,15 +131,23 @@ private fun verifyListeningDatabase(
         db.execPerConnectionSQL("PRAGMA trusted_schema=OFF", emptyArray())
         require(db.version == schema && db.pragmaNumber("application_id") == kind.appId.toLong())
         val actual = db.schemaObjects()
-        val expected = SQLiteDatabase.createInMemory(SQLiteDatabase.OpenParams.Builder()
-            .addOpenFlags(SQLiteDatabase.NO_LOCALIZED_COLLATORS).build()).use { reference ->
-            when (kind) {
-                ListeningDatabaseKind.HISTORY -> reference.createLocalHistorySchema(schema)
-                ListeningDatabaseKind.COVERS -> reference.createListeningCoverSchema()
+        val expectedSchemas = buildList {
+            add(inMemorySchemaObjects { reference ->
+                when (kind) {
+                    ListeningDatabaseKind.HISTORY -> reference.createLocalHistorySchema(schema)
+                    ListeningDatabaseKind.COVERS -> reference.createListeningCoverSchema()
+                }
+            })
+            if (kind == ListeningDatabaseKind.HISTORY && schema >= 3) {
+                add(inMemorySchemaObjects { reference ->
+                    reference.createLocalHistorySchema(2)
+                    reference.migrateListeningHistoryV2Legacy()
+                    if (schema >= LOCAL_MERGE_VERSION) reference.migrateLocalHistoryV3ToV4(LocalCanonicalConfig())
+                    if (schema >= LOCAL_HISTORY_VERSION) reference.createHistoryImportLinks()
+                })
             }
-            reference.schemaObjects()
         }
-        require(actual == expected) { "Unexpected listening database schema" }
+        require(actual in expectedSchemas) { "Unexpected listening database schema" }
         checkActive()
         db.rawQuery("PRAGMA integrity_check(1)", null).use {
             require(it.moveToFirst() && it.getString(0) == "ok" && !it.moveToNext())
@@ -159,12 +167,20 @@ private fun verifyListeningDatabase(
 
 private data class SchemaObject(val type: String, val name: String, val table: String, val sql: String?)
 
+private inline fun inMemorySchemaObjects(build: (SQLiteDatabase) -> Unit): List<SchemaObject> =
+    SQLiteDatabase.createInMemory(
+        SQLiteDatabase.OpenParams.Builder().addOpenFlags(SQLiteDatabase.NO_LOCALIZED_COLLATORS).build()
+    ).use { reference ->
+        build(reference)
+        reference.schemaObjects()
+    }
+
 private fun SQLiteDatabase.schemaObjects(): List<SchemaObject> =
     rawQuery("SELECT type, name, tbl_name, substr(sql, 1, 8192), length(sql) FROM sqlite_schema ORDER BY name", null)
         .use { rows ->
             buildList {
                 while (rows.moveToNext()) {
-                    require(rows.getString(0) in setOf("table", "index") && rows.getLong(4) <= 8192 && size < 32)
+                    require(rows.getString(0) in setOf("table", "index") && rows.getLong(4) <= 8192 && size < 64)
                     add(SchemaObject(rows.getString(0), rows.getString(1), rows.getString(2),
                         rows.getString(3)?.lowercase(Locale.ROOT)?.replace(SQL_WHITESPACE, "")))
                 }

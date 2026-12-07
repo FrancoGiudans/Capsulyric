@@ -2,6 +2,7 @@ package com.example.islandlyrics.integration.scrobble
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import androidx.core.database.sqlite.transaction
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.integration.listenbrainz.toFootprintListen
@@ -410,7 +411,19 @@ internal class ListeningFootprintStore private constructor(private val context: 
         }
         return locked(device) {
             checkActive()
-            replaceListeningDatabase(deviceFile, source, { rollback -> snapshotDeviceFile(rollback) }) {
+            replaceListeningDatabase(
+                deviceFile,
+                source,
+                { rollback ->
+                    try {
+                        snapshotDeviceFile(rollback)
+                    } catch (_: SQLiteException) {
+                        rollback.delete()
+                    } catch (_: IllegalStateException) {
+                        rollback.delete()
+                    }
+                },
+            ) {
                 openLocalHistory(deviceFile, config).use { check(it.listeningTotalCount() == count) }
             }
             captureGeneration.incrementAndGet()

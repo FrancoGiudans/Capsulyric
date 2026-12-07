@@ -127,12 +127,19 @@ private inline fun <T> JSONArray.objects(transform: (JSONObject) -> T): List<T> 
     List(length()) { transform(getJSONObject(it)) }
 
 private inline fun <T> JSONObject.readValue(key: String, decode: (JSONObject) -> T): ListeningSnapshotValue<T>? =
-    optJSONObject(key)?.let { ListeningSnapshotValue(decode(it), it.getLong("updated_at")) }
+    optJSONObject(key)?.let { ListeningSnapshotValue(decode(it), it.getLong("updated_at"), it.optBoolean("stale", false)) }
 
 private inline fun <T> JSONObject.putValue(
     key: String,
     snapshot: ListeningSnapshotValue<T>?,
     encode: (T) -> JSONObject,
 ) {
-    if (snapshot != null) put(key, encode(snapshot.value).put("updated_at", snapshot.updatedAt))
+    if (snapshot != null) {
+        put(
+            key,
+            encode(snapshot.value).put("updated_at", snapshot.updatedAt).apply {
+                if (snapshot.stale) put("stale", true)
+            },
+        )
+    }
 }
