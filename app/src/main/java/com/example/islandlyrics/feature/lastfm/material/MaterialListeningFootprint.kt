@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.islandlyrics.R
 import com.example.islandlyrics.feature.lastfm.FootprintColors
+import com.example.islandlyrics.feature.lastfm.FootprintDayDetails
 import com.example.islandlyrics.feature.lastfm.FootprintDots
 import com.example.islandlyrics.feature.lastfm.FootprintHeatGrid
 import com.example.islandlyrics.feature.lastfm.FootprintHourBars
@@ -69,7 +71,7 @@ internal fun LazyListScope.MaterialListeningFootprint(
     footprint: ListeningFootprint,
     now: Long,
 ) {
-    if (footprint.historyScope == null) return
+    val source = footprint.historyScope ?: return
     if (sync.showDeviceFootprintEmpty) {
         item(key = "device-footprint-empty") { MaterialDeviceFootprintEmpty(sync) }
         return
@@ -112,7 +114,7 @@ internal fun LazyListScope.MaterialListeningFootprint(
 
     item(key = "footprint-streak") { MaterialStreak(stats) }
     item(key = "footprint-totals") { MaterialFootprintTotals(stats) }
-    item(key = "footprint-heatmap") { MaterialHeatmap(history, sync.historyScope, sync.isDevice) }
+    item(key = "footprint-heatmap") { MaterialHeatmap(sync, history, source) }
     item(key = "footprint-activity-range") {
         Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.footprint_activity_section), style = MaterialTheme.typography.titleMedium)
@@ -123,7 +125,11 @@ internal fun LazyListScope.MaterialListeningFootprint(
             )
         }
     }
-    item(key = "footprint-activity") { MaterialListeningTimes(stats.activity.getValue(sync.footprintRange)) }
+    item(key = "footprint-activity") {
+        key(source, sync.footprintRange) {
+            MaterialListeningTimes(stats.activity.getValue(sync.footprintRange))
+        }
+    }
     if (sync.platform.hasRegions) item(key = "footprint-regions") {
         MaterialArtistRegions(footprint.regions[sync.footprintRange], sync.footprintRange, sync.historyOffline, now, sync.userName)
     }
@@ -224,7 +230,11 @@ private fun MaterialFootprintMetric(
 }
 
 @Composable
-private fun MaterialHeatmap(history: StoredFootprint, source: ListeningHistoryScope?, local: Boolean) {
+private fun MaterialHeatmap(
+    sync: ListeningSyncSettingsState,
+    history: StoredFootprint,
+    source: ListeningHistoryScope,
+) {
     val stats = history.stats
     val colors = MaterialFootprintColors()
     var selectedYear by rememberSaveable(source) { mutableStateOf(stats.today.year) }
@@ -252,9 +262,21 @@ private fun MaterialHeatmap(history: StoredFootprint, source: ListeningHistorySc
                 TextButton(onClick = { selectedDay = null }) { Text(stringResource(R.string.footprint_clear_day)) }
             }
         }
+        if (selectedDate != null) {
+            FootprintDayDetails(
+                sync = sync,
+                source = source,
+                history = history,
+                date = selectedDate,
+                titleStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                detailStyle = axisStyle,
+            ) { label, enabled, onClick ->
+                TextButton(onClick = onClick, enabled = enabled) { Text(label) }
+            }
+        }
         HorizontalDivider()
         Text(stringResource(
-            if (local) R.string.local_listening_last_recorded else R.string.footprint_synced_at,
+            if (source == ListeningHistoryScope.Device) R.string.local_listening_last_recorded else R.string.footprint_synced_at,
             footprintDateTime(history.syncedAt, stats.calendar.zone),
         ),
             style = axisStyle)

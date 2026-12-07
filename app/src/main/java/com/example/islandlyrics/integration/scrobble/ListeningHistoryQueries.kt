@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteStatement
 import android.util.LruCache
 import com.example.islandlyrics.integration.listenbrainz.listeningCoverUrl
 import java.security.MessageDigest
+import java.time.LocalDate
 import org.json.JSONArray
 
 internal const val LOCAL_HISTORY_PAGE_SIZE = 20
@@ -754,6 +755,17 @@ internal fun SQLiteDatabase.listeningPage(
 }
 
 private data class HistoryRow(val record: ListeningRecord, val run: Long)
+
+internal fun SQLiteDatabase.listeningDayRecords(
+    calendar: FootprintCalendar,
+    date: LocalDate,
+    offset: Long,
+    limit: Int,
+): List<ListeningRecord> {
+    val start = calendar.startOfDay(date)
+    val end = calendar.startOfDay(date.plusDays(1))
+    return historyRows("p.at >= $start AND p.at < $end", "LIMIT $limit OFFSET $offset").map(HistoryRow::record)
+}
 
 private fun SQLiteDatabase.historyRows(where: String, limit: String): List<HistoryRow> {
     if (hasLocalMergeSchema()) return localHistoryRows(where, limit)

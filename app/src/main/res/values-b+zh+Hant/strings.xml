@@ -466,7 +466,10 @@
     <string name="footprint_active_day_count">有記錄 %1$s 天</string>
     <string name="footprint_daily_average">日均 %1$s 次</string>
     <string name="footprint_heatmap">聆聽熱圖</string>
-    <string name="footprint_heatmap_prompt">選取日期查看聆聽次數</string>
+    <string name="footprint_heatmap_prompt">選取日期查看當天的聆聽記錄</string>
+    <string name="footprint_day_empty">當天沒有聆聽記錄。</string>
+    <string name="footprint_day_load_failed">無法載入當天的聆聽記錄。</string>
+    <string name="footprint_hour_summary">%1$s–%2$s · %3$s</string>
     <string name="footprint_day_summary">%1$s · %2$s 次聆聽</string>
     <string name="footprint_clear_day">清除</string>
     <string name="footprint_synced_at">上次同步 %1$s</string>

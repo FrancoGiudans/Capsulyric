@@ -3,12 +3,14 @@ package com.example.islandlyrics.feature.lastfm
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -18,12 +20,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,8 +41,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
 import com.example.islandlyrics.integration.scrobble.FootprintActivity
@@ -178,27 +188,58 @@ internal fun FootprintHourBars(activity: FootprintActivity, colors: FootprintCol
     val peak = activity.peakHour
     val maximum = activity.hours[peak].coerceAtLeast(1)
     val regular = lerp(colors.empty, colors.active, .56f)
-    val description = activity.hours.mapIndexed { hour, count ->
-        "${footprintHour(hour)} · ${stringResource(R.string.footprint_listens_count, listeningCount(count))}"
-    }.joinToString(", ")
-    Canvas(Modifier.fillMaxWidth().height(80.dp).semantics { contentDescription = description }) {
-        val column = size.width / 24
-        val width = column * .64f
-        for ((hour, value) in activity.hours.withIndex()) {
-            val height = (size.height * (value.toDouble() / maximum).toFloat()).coerceAtLeast(1.5.dp.toPx())
-            val color = when {
-                value == 0L -> colors.empty
-                hour == peak -> colors.active
-                else -> regular
+    val hourCount = activity.hours.size
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var selectedHour by rememberSaveable { mutableIntStateOf(-1) }
+    val hourInFocus = selectedHour.takeIf { it in activity.hours.indices } ?: peak
+    BasicText(footprintHourSummary(hourInFocus, activity.hours[hourInFocus]), style = axisStyle)
+    Row(
+        Modifier.fillMaxWidth().height(80.dp).selectableGroup()
+            .pointerInput(hourCount, rtl) {
+                fun select(x: Float) {
+                    val column = (x * hourCount / size.width).toInt().coerceIn(0, hourCount - 1)
+                    selectedHour = if (rtl) hourCount - 1 - column else column
+                }
+                detectHorizontalDragGestures(
+                    onDragStart = { select(it.x) },
+                    onHorizontalDrag = { change, _ -> select(change.position.x) },
+                )
+            },
+    ) {
+        for ((hour, count) in activity.hours.withIndex()) {
+            val selected = hour == hourInFocus
+            val label = footprintHourSummary(hour, count)
+            Canvas(
+                Modifier.weight(1f).fillMaxHeight()
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { selectedHour = hour })
+                    .semantics { contentDescription = label },
+            ) {
+                if (selected) drawRoundRect(colors.active.copy(alpha = 0.16f), cornerRadius = CornerRadius(3.dp.toPx()))
+                val width = size.width * .64f
+                val height = (size.height * (count.toDouble() / maximum).toFloat()).coerceAtLeast(1.5.dp.toPx())
+                val color = when {
+                    selected -> colors.outline
+                    count == 0L -> colors.empty
+                    hour == peak -> colors.active
+                    else -> regular
+                }
+                drawRoundRect(color, Offset((size.width - width) / 2, size.height - height),
+                    Size(width, height), CornerRadius(1.5.dp.toPx()))
             }
-            drawRoundRect(color, Offset(hour * column + (column - width) / 2, size.height - height),
-                Size(width, height), CornerRadius(1.5.dp.toPx()))
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         for (hour in listOf(0, 6, 12, 18, 23)) BasicText(listeningCount(hour.toLong()), style = axisStyle)
     }
 }
+
+@Composable
+private fun footprintHourSummary(hour: Int, count: Long): String = stringResource(
+    R.string.footprint_hour_summary,
+    footprintHour(hour),
+    footprintHour((hour + 1) % 24),
+    stringResource(R.string.footprint_listens_count, listeningCount(count)),
+)
 
 internal data class FootprintRegionSlice(val label: String, val count: Long, val color: Color)
 

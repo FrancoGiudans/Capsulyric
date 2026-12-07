@@ -511,7 +511,10 @@
     <string name="footprint_active_day_count">Listened on %1$s days</string>
     <string name="footprint_daily_average">Daily average: %1$s</string>
     <string name="footprint_heatmap">Listening heatmap</string>
-    <string name="footprint_heatmap_prompt">Select a day to see its listens</string>
+    <string name="footprint_heatmap_prompt">Select a day to see what you listened to</string>
+    <string name="footprint_day_empty">No listens on this day.</string>
+    <string name="footprint_day_load_failed">Could not load this day’s listens.</string>
+    <string name="footprint_hour_summary">%1$s–%2$s · %3$s</string>
     <string name="footprint_day_summary">%1$s · %2$s listens</string>
     <string name="footprint_clear_day">Clear</string>
     <string name="footprint_synced_at">Synced %1$s</string>

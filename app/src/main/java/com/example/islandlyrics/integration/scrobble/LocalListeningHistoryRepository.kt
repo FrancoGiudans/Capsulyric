@@ -28,6 +28,7 @@ import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
+import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -200,6 +201,15 @@ internal class LocalListeningHistoryRepository private constructor(private val c
     suspend fun footprint(calendar: FootprintCalendar): ListeningFootprint = withContext(Dispatchers.IO) {
         ListeningFootprint(history = store.deviceFootprint(calendar) { ensureActive() },
             historyScope = ListeningHistoryScope.Device)
+    }
+
+    suspend fun footprintDay(
+        calendar: FootprintCalendar,
+        date: LocalDate,
+        offset: Long,
+        limit: Int,
+    ): List<ListeningRecord> = withContext(Dispatchers.IO) {
+        store.readDevice { db, _ -> db?.listeningDayRecords(calendar, date, offset, limit).orEmpty() }
     }
 
     suspend fun delete(record: ListeningRecord): Boolean = withContext(Dispatchers.IO) {

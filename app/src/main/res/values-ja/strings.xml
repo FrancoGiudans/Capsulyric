@@ -466,7 +466,10 @@
     <string name="footprint_active_day_count">再生した日 %1$s 日</string>
     <string name="footprint_daily_average">1 日平均 %1$s 回</string>
     <string name="footprint_heatmap">再生ヒートマップ</string>
-    <string name="footprint_heatmap_prompt">日付を選んで再生回数を確認</string>
+    <string name="footprint_heatmap_prompt">日付を選んでその日の再生履歴を表示</string>
+    <string name="footprint_day_empty">この日の再生履歴はありません。</string>
+    <string name="footprint_day_load_failed">この日の再生履歴を読み込めませんでした。</string>
+    <string name="footprint_hour_summary">%1$s–%2$s · %3$s</string>
     <string name="footprint_day_summary">%1$s · %2$s 回再生</string>
     <string name="footprint_clear_day">解除</string>
     <string name="footprint_synced_at">最終同期 %1$s</string>

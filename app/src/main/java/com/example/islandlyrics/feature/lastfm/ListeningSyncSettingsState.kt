@@ -81,11 +81,13 @@ import com.example.islandlyrics.integration.scrobble.LocalHistoryRequest
 import com.example.islandlyrics.integration.scrobble.LocalListeningHistoryRepository
 import com.example.islandlyrics.integration.scrobble.LocalMergeKind
 import com.example.islandlyrics.integration.scrobble.footprintCalendar
+import com.example.islandlyrics.integration.scrobble.listeningDayRecords
 import com.example.islandlyrics.integration.scrobble.normalizeLocalProfileName
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.groupListeningRecords
 import com.example.islandlyrics.rules.ParserRuleHelper
 import java.text.NumberFormat
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -594,6 +596,25 @@ internal class ListeningSyncSettingsState(
         if (isDevice) deviceFootprint
         else cloud.takeIf { historyScope != null && it.historyScope == historyScope && it.account == listenBrainzAccount }
             ?: ListeningFootprint()
+
+    suspend fun loadFootprintDay(
+        source: ListeningHistoryScope,
+        calendar: FootprintCalendar,
+        date: LocalDate,
+        offset: Long,
+        limit: Int,
+    ): List<ListeningRecord>? {
+        if (source != historyScope) return null
+        return when (source) {
+            ListeningHistoryScope.Device -> device.footprintDay(calendar, date, offset, limit)
+            is ListeningHistoryScope.ListenBrainz -> {
+                val account = listenBrainzAccount ?: return null
+                withContext(Dispatchers.IO) {
+                    repository.footprint.readLocal(account) { listeningDayRecords(calendar, date, offset, limit) }
+                }
+            }
+        }
+    }
 
     val showDeviceFootprintEmpty get() = isDevice && deviceFootprintLoaded && deviceFootprint.history == null
 

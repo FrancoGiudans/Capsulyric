@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -39,6 +41,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.example.islandlyrics.R
 import com.example.islandlyrics.feature.lastfm.FootprintColors
+import com.example.islandlyrics.feature.lastfm.FootprintDayDetails
 import com.example.islandlyrics.feature.lastfm.FootprintDots
 import com.example.islandlyrics.feature.lastfm.FootprintHeatGrid
 import com.example.islandlyrics.feature.lastfm.FootprintHourBars
@@ -69,7 +72,7 @@ internal fun LazyListScope.MiuixListeningFootprint(
     footprint: ListeningFootprint,
     now: Long,
 ) {
-    if (footprint.historyScope == null) return
+    val source = footprint.historyScope ?: return
     if (sync.showDeviceFootprintEmpty) {
         item(key = "device-footprint-empty") { MiuixDeviceFootprintEmpty(sync) }
         return
@@ -115,7 +118,7 @@ internal fun LazyListScope.MiuixListeningFootprint(
 
     item(key = "footprint-streak") { MiuixStreak(stats) }
     item(key = "footprint-totals") { MiuixFootprintTotals(stats) }
-    item(key = "footprint-heatmap") { MiuixHeatmap(history, sync.historyScope, sync.isDevice) }
+    item(key = "footprint-heatmap") { MiuixHeatmap(sync, history, source) }
     item(key = "footprint-activity-range") {
         Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.footprint_activity_section), style = MiuixTheme.textStyles.title4)
@@ -126,7 +129,11 @@ internal fun LazyListScope.MiuixListeningFootprint(
             )
         }
     }
-    item(key = "footprint-activity") { MiuixListeningTimes(stats.activity.getValue(sync.footprintRange)) }
+    item(key = "footprint-activity") {
+        key(source, sync.footprintRange) {
+            MiuixListeningTimes(stats.activity.getValue(sync.footprintRange))
+        }
+    }
     if (sync.platform.hasRegions) item(key = "footprint-regions") {
         MiuixArtistRegions(footprint.regions[sync.footprintRange], sync.footprintRange, sync.historyOffline, now, sync.userName)
     }
@@ -227,7 +234,11 @@ private fun MiuixFootprintMetric(
 }
 
 @Composable
-private fun MiuixHeatmap(history: StoredFootprint, source: ListeningHistoryScope?, local: Boolean) {
+private fun MiuixHeatmap(
+    sync: ListeningSyncSettingsState,
+    history: StoredFootprint,
+    source: ListeningHistoryScope,
+) {
     val stats = history.stats
     val colors = MiuixFootprintColors()
     var selectedYear by rememberSaveable(source) { mutableStateOf(stats.today.year) }
@@ -235,6 +246,12 @@ private fun MiuixHeatmap(history: StoredFootprint, source: ListeningHistoryScope
     var selectedDay by rememberSaveable(source, year) { mutableStateOf<Long?>(null) }
     val selectedDate = selectedDay?.let(LocalDate::ofEpochDay)?.takeIf { it.year == year && it <= stats.today }
     val axisStyle = MiuixTheme.textStyles.footnote1.copy(color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    val textActionColors = ButtonDefaults.textButtonColors(
+        color = Color.Transparent,
+        disabledColor = Color.Transparent,
+        textColor = MiuixTheme.colorScheme.primary,
+    )
+    val textActionPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
     MiuixFootprintCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.footprint_heatmap), Modifier.weight(1f), style = MiuixTheme.textStyles.title4)
@@ -251,12 +268,39 @@ private fun MiuixHeatmap(history: StoredFootprint, source: ListeningHistoryScope
                 ?: stringResource(R.string.footprint_heatmap_prompt)
             Text(summary, Modifier.weight(1f), style = MiuixTheme.textStyles.footnote1, maxLines = 1)
             if (selectedDate != null) {
-                TextButton(text = stringResource(R.string.footprint_clear_day), onClick = { selectedDay = null })
+                TextButton(
+                    text = stringResource(R.string.footprint_clear_day),
+                    onClick = { selectedDay = null },
+                    minWidth = 48.dp,
+                    minHeight = 48.dp,
+                    colors = textActionColors,
+                    insideMargin = textActionPadding,
+                )
+            }
+        }
+        if (selectedDate != null) {
+            FootprintDayDetails(
+                sync = sync,
+                source = source,
+                history = history,
+                date = selectedDate,
+                titleStyle = MiuixTheme.textStyles.body2.copy(color = MiuixTheme.colorScheme.onSurface),
+                detailStyle = axisStyle,
+            ) { label, enabled, onClick ->
+                TextButton(
+                    text = label,
+                    enabled = enabled,
+                    onClick = onClick,
+                    minWidth = 48.dp,
+                    minHeight = 48.dp,
+                    colors = textActionColors,
+                    insideMargin = textActionPadding,
+                )
             }
         }
         HorizontalDivider(thickness = 0.5.dp)
         Text(stringResource(
-            if (local) R.string.local_listening_last_recorded else R.string.footprint_synced_at,
+            if (source == ListeningHistoryScope.Device) R.string.local_listening_last_recorded else R.string.footprint_synced_at,
             footprintDateTime(history.syncedAt, stats.calendar.zone),
         ),
             style = axisStyle)
