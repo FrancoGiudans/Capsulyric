@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -287,7 +286,6 @@ internal fun MiuixLocalProfileSheet(state: ListeningSyncSettingsState) {
 
     MiuixBlurBottomSheet(
         show = show,
-        modifier = Modifier.imePadding(),
         title = stringResource(if (crop == null) R.string.local_listening_profile_title
             else R.string.local_listening_avatar_crop_title),
         insideMargin = DpSize(24.dp, 18.dp),

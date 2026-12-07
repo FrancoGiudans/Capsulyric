@@ -164,6 +164,19 @@ fun MiuixLastFmSettingsScreen(
         MiuixLocalListeningMergeScreen(merge = sync.mergeState, onBack = sync::closeOverlay)
         return
     }
+    val window = LocalActivity.current?.window
+    val hasEditableSheet = sync.overlay == ListeningSyncOverlay.CREDENTIALS ||
+        sync.overlay == ListeningSyncOverlay.LOCAL_PROFILE
+    if (hasEditableSheet && window != null) {
+        DisposableEffect(window) {
+            // Let the sheet resize for the IME instead of panning the entire host window.
+            val previous = window.attributes.softInputMode
+            @Suppress("DEPRECATION")
+            val resize = (previous and LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            window.attributes = window.attributes.apply { softInputMode = resize }
+            onDispose { window.attributes = window.attributes.apply { softInputMode = previous } }
+        }
+    }
     val history by sync.dashboard.collectAsState()
     val dashboard = sync.dashboardFor(history)
     val footprintState by sync.footprint.collectAsState()
@@ -786,18 +799,7 @@ private fun MiuixAccountOverlay(
     val relatedSettings = LocalRelatedSettingsNavigator.current
     val overlay = sync.overlay
     val lastFm = sync.platform == ListeningSyncPlatform.LAST_FM
-    val window = LocalActivity.current?.window
     val credentials = remember { BringIntoViewRequester() }
-    if (overlay == ListeningSyncOverlay.CREDENTIALS && window != null) {
-        DisposableEffect(window) {
-            // Let the sheet resize for the IME instead of panning the entire host window.
-            val previous = window.attributes.softInputMode
-            @Suppress("DEPRECATION")
-            val resize = (previous and LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            window.attributes = window.attributes.apply { softInputMode = resize }
-            onDispose { window.attributes = window.attributes.apply { softInputMode = previous } }
-        }
-    }
     MiuixBlurBottomSheet(
         show = overlay == ListeningSyncOverlay.ACCOUNT || overlay == ListeningSyncOverlay.CREDENTIALS,
         modifier = Modifier.imePadding(),
