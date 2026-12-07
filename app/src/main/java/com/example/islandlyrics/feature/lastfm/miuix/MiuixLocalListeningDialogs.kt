@@ -19,14 +19,28 @@
 
 package com.example.islandlyrics.feature.lastfm.miuix
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
@@ -36,11 +50,13 @@ import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
+import com.example.islandlyrics.feature.lastfm.firstAvatarGlyph
 import com.example.islandlyrics.feature.lastfm.historyTransferCloudPlanLines
 import com.example.islandlyrics.feature.lastfm.historyTransferResultLines
 import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningCount
 import com.example.islandlyrics.feature.lastfm.rememberHistoryTransferPicker
+import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
 import com.example.islandlyrics.integration.scrobble.HistoryTransferDirection
 import com.example.islandlyrics.ui.miuix.blur.BlurOverlayIconDropdownMenu
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
@@ -53,8 +69,10 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.More
+import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -115,7 +133,7 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
         return
     }
     val overlay = state.overlay ?: return
-    if (overlay == ListeningSyncOverlay.HISTORY_TRANSFER) return
+    if (overlay == ListeningSyncOverlay.HISTORY_TRANSFER || overlay == ListeningSyncOverlay.LOCAL_PROFILE) return
     if (overlay == ListeningSyncOverlay.LOCAL_SETTINGS) {
         val context = LocalContext.current
         val related = LocalRelatedSettingsNavigator.current
@@ -130,6 +148,51 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
             onDismissRequest = state::closeOverlay,
         ) {
             Column(Modifier.fillMaxWidth()) {
+                val localAvatar = rememberLocalProfileAvatar(state.localAvatarRevision)
+                val avatarInitial = firstAvatarGlyph(state.localProfileName)
+                ArrowPreference(
+                    title = stringResource(R.string.local_listening_profile_title),
+                    summary = state.localProfileName ?: stringResource(R.string.local_listening_profile_summary_default),
+                    enabled = !state.busy,
+                    startAction = {
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (avatarInitial != null || localAvatar != null) {
+                                        MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    } else {
+                                        MiuixTheme.colorScheme.secondaryContainer
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when {
+                                localAvatar != null -> Image(
+                                    bitmap = localAvatar,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                avatarInitial != null -> Text(
+                                    text = avatarInitial,
+                                    style = MiuixTheme.textStyles.title4,
+                                    color = MiuixTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                )
+                                else -> Icon(
+                                    imageVector = MiuixIcons.Music,
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    },
+                    onClick = { state.openLocalProfile(returnToSettings = true) },
+                )
                 SwitchPreference(
                     title = stringResource(R.string.local_listening_enable),
                     summary = state.deviceHint?.let { stringResource(it) },
@@ -204,6 +267,128 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
             )
             TextButton(text = stringResource(android.R.string.cancel), onClick = state::closeOverlay,
                 modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+internal fun MiuixLocalProfileSheet(state: ListeningSyncSettingsState) {
+    val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let(state::selectLocalAvatar)
+    }
+    val show = state.overlay == ListeningSyncOverlay.LOCAL_PROFILE
+    val localAvatar = rememberLocalProfileAvatar(state.localAvatarRevision)
+    val previewInitial = firstAvatarGlyph(state.localProfileNameDraft.ifBlank { state.localProfileName })
+
+    MiuixBlurBottomSheet(
+        show = show,
+        modifier = Modifier.imePadding(),
+        title = stringResource(R.string.local_listening_profile_title),
+        insideMargin = DpSize(24.dp, 18.dp),
+        allowDismiss = !state.localProfileSaving,
+        onDismissRequest = state::dismissLocalProfile,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (previewInitial != null || localAvatar != null) {
+                            MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        } else {
+                            MiuixTheme.colorScheme.secondaryContainer
+                        }
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    localAvatar != null -> Image(
+                        bitmap = localAvatar,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    previewInitial != null -> Text(
+                        text = previewInitial,
+                        style = MiuixTheme.textStyles.title2,
+                        color = MiuixTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                    else -> Icon(
+                        imageVector = MiuixIcons.Music,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    text = stringResource(R.string.local_listening_avatar_choose),
+                    onClick = {
+                        pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = !state.localProfileSaving,
+                )
+                if (localAvatar != null) {
+                    TextButton(
+                        text = stringResource(R.string.local_listening_avatar_remove),
+                        onClick = state::clearLocalAvatar,
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.localProfileSaving,
+                        colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error),
+                    )
+                }
+            }
+            state.localProfileError?.let { errorRes ->
+                Text(
+                    text = stringResource(errorRes),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            TextField(
+                value = state.localProfileNameDraft,
+                onValueChange = { state.localProfileNameDraft = it },
+                label = stringResource(R.string.local_listening_username_label),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = stringResource(R.string.local_listening_username_hint),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    text = stringResource(android.R.string.cancel),
+                    onClick = state::dismissLocalProfile,
+                    modifier = Modifier.weight(1f),
+                    enabled = !state.localProfileSaving,
+                    colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
+                )
+                TextButton(
+                    text = stringResource(android.R.string.ok),
+                    onClick = state::saveLocalProfileName,
+                    modifier = Modifier.weight(1f),
+                    enabled = !state.localProfileSaving,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
         }
     }
 }

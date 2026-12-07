@@ -19,19 +19,28 @@
 
 package com.example.islandlyrics.feature.lastfm.material
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +51,8 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,7 +64,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -62,11 +75,13 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.islandlyrics.R
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
+import com.example.islandlyrics.feature.lastfm.firstAvatarGlyph
 import com.example.islandlyrics.feature.lastfm.historyTransferCloudPlanLines
 import com.example.islandlyrics.feature.lastfm.historyTransferResultLines
 import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningCount
 import com.example.islandlyrics.feature.lastfm.rememberHistoryTransferPicker
+import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
 import com.example.islandlyrics.integration.scrobble.HistoryTransferDirection
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
@@ -145,7 +160,117 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
         MaterialLocalMergeModals(state.mergeState)
         return
     }
+    val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let(state::selectLocalAvatar)
+    }
     val overlay = state.overlay ?: return
+    if (overlay == ListeningSyncOverlay.LOCAL_PROFILE) {
+        val localAvatar = rememberLocalProfileAvatar(state.localAvatarRevision)
+        val previewInitial = firstAvatarGlyph(state.localProfileNameDraft.ifBlank { state.localProfileName })
+        MaterialBlurAlertDialog(
+            onDismissRequest = state::dismissLocalProfile,
+            properties = DialogProperties(
+                dismissOnBackPress = !state.localProfileSaving,
+                dismissOnClickOutside = !state.localProfileSaving,
+            ),
+            title = { Text(stringResource(R.string.local_listening_profile_title)) },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (previewInitial != null || localAvatar != null) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                }
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            localAvatar != null -> Image(
+                                bitmap = localAvatar,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            previewInitial != null -> Text(
+                                text = previewInitial,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Filled.MusicNote,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            enabled = !state.localProfileSaving,
+                        ) {
+                            Text(stringResource(R.string.local_listening_avatar_choose))
+                        }
+                        if (localAvatar != null) {
+                            TextButton(
+                                onClick = state::clearLocalAvatar,
+                                enabled = !state.localProfileSaving,
+                            ) {
+                                Text(
+                                    stringResource(R.string.local_listening_avatar_remove),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                    state.localProfileError?.let { errorRes ->
+                        Text(
+                            text = stringResource(errorRes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = state.localProfileNameDraft,
+                        onValueChange = { state.localProfileNameDraft = it },
+                        label = { Text(stringResource(R.string.local_listening_username_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.local_listening_username_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = state::dismissLocalProfile, enabled = !state.localProfileSaving) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = state::saveLocalProfileName, enabled = !state.localProfileSaving) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+        )
+        return
+    }
     if (overlay == ListeningSyncOverlay.LOCAL_SETTINGS) {
         val context = LocalContext.current
         val summary = state.mergeState.summary
@@ -159,6 +284,54 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Text(stringResource(R.string.local_listening_settings),
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+                val localAvatar = rememberLocalProfileAvatar(state.localAvatarRevision)
+                val avatarInitial = firstAvatarGlyph(state.localProfileName)
+                ListItem(
+                    modifier = Modifier.clickable(enabled = !state.busy, role = Role.Button) {
+                        state.openLocalProfile(returnToSettings = true)
+                    },
+                    leadingContent = {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (avatarInitial != null || localAvatar != null) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when {
+                                localAvatar != null -> Image(
+                                    bitmap = localAvatar,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                avatarInitial != null -> Text(
+                                    text = avatarInitial,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                )
+                                else -> Icon(
+                                    imageVector = Icons.Filled.MusicNote,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    },
+                    headlineContent = { Text(stringResource(R.string.local_listening_profile_title)) },
+                    supportingContent = {
+                        Text(state.localProfileName ?: stringResource(R.string.local_listening_profile_summary_default))
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.local_listening_enable)) },
                     supportingContent = state.deviceHint?.let { { Text(stringResource(it)) } },

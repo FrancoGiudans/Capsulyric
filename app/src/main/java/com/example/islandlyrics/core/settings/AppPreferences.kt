@@ -155,6 +155,8 @@ object AppPreferences {
         const val LOCAL_LISTENING_ENABLED = "local_listening_enabled"
         const val LOCAL_LISTENING_AUTO_NORMALIZE = "local_listening_auto_normalize"
         const val LOCAL_LISTENING_SPLIT_ARTISTS = "local_listening_split_artists"
+        const val LOCAL_LISTENING_USERNAME = "local_listening_username"
+        const val LOCAL_LISTENING_AVATAR_REV = "local_listening_avatar_rev"
         const val APPLE_MUSIC_STOREFRONT = "apple_music_storefront"
         const val APPLE_MUSIC_LANGUAGE = "apple_music_language"
         const val NOTIFICATION_LOCK_SCREEN_HIDDEN = "notification_lock_screen_hidden"
@@ -316,6 +318,14 @@ object AppPreferences {
 
     fun isLocalListeningSplitArtistsEnabled(prefs: SharedPreferences): Boolean =
         prefs.getBoolean(Keys.LOCAL_LISTENING_SPLIT_ARTISTS, true)
+
+    fun localListeningUserName(prefs: SharedPreferences): String? =
+        com.example.islandlyrics.integration.scrobble.normalizeLocalProfileName(
+            prefs.getString(Keys.LOCAL_LISTENING_USERNAME, null)
+        )
+
+    fun localListeningAvatarRevision(prefs: SharedPreferences): Long =
+        prefs.getLong(Keys.LOCAL_LISTENING_AVATAR_REV, 0L)
 
     fun setListeningSyncTarget(prefs: SharedPreferences, key: String, enabled: Boolean) {
         prefs.edit()

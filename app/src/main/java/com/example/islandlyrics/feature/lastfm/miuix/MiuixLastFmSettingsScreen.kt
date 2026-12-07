@@ -24,6 +24,7 @@ package com.example.islandlyrics.feature.lastfm.miuix
 
 import android.view.WindowManager.LayoutParams
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.colorResource
@@ -86,6 +89,7 @@ import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.ListeningSyncTab
 import com.example.islandlyrics.feature.lastfm.compactLabel
 import com.example.islandlyrics.feature.lastfm.currentTrack
+import com.example.islandlyrics.feature.lastfm.firstAvatarGlyph
 import com.example.islandlyrics.feature.lastfm.historyRow
 import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningChartRangeOptions
@@ -96,6 +100,7 @@ import com.example.islandlyrics.feature.lastfm.rememberListeningClock
 import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryListState
 import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsState
+import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.scrobble.LISTENING_CHART_SIZES
@@ -287,6 +292,7 @@ fun MiuixLastFmSettingsScreen(
             }
         }
         MiuixHistoryTransferDialogs(sync)
+        MiuixLocalProfileSheet(sync)
         if (sync.isDevice) {
             MiuixLocalListeningDialogs(sync)
         } else {
@@ -357,6 +363,52 @@ private fun MiuixAccountCard(
     Card(Modifier.fillMaxWidth()) {
         BasicComponent(
             modifier = modifier,
+            startAction = if (sync.isDevice) {
+                {
+                    val localAvatar = rememberLocalProfileAvatar(sync.localAvatarRevision)
+                    val avatarInitial = firstAvatarGlyph(sync.localProfileName)
+                    val profileDesc = stringResource(R.string.local_listening_profile_title)
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (avatarInitial != null || localAvatar != null) {
+                                    colors.primary.copy(alpha = 0.16f)
+                                } else {
+                                    colors.secondaryContainer
+                                }
+                            )
+                            .clickable(role = Role.Button, onClickLabel = profileDesc) {
+                                sync.openLocalProfile(returnToSettings = false)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            localAvatar != null -> Image(
+                                bitmap = localAvatar,
+                                contentDescription = profileDesc,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            avatarInitial != null -> Text(
+                                text = avatarInitial,
+                                style = theme.title4,
+                                color = colors.primary,
+                                maxLines = 1,
+                                modifier = Modifier.semantics { contentDescription = profileDesc },
+                            )
+                            else -> Icon(
+                                imageVector = MiuixIcons.Music,
+                                contentDescription = profileDesc,
+                                tint = colors.onSurfaceVariantSummary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            } else null,
             endActions = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (sync.canRefresh) IconButton(

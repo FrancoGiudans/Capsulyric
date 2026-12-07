@@ -1788,4 +1788,11 @@
     <string name="history_transfer_changed">匯入期間本機歷史已變更，請重試。</string>
     <string name="history_transfer_offline">目前處於離線狀態，請連接網路並關閉完全離線模式後再試。</string>
     <string name="history_transfer_failed">未能完成聽歌記錄同步，請稍後重試。</string>
+    <string name="local_listening_profile_title">本機檔案資訊</string>
+    <string name="local_listening_profile_summary_default">自訂本機使用者名稱與頭像</string>
+    <string name="local_listening_username_label">本機使用者名稱</string>
+    <string name="local_listening_username_hint">僅在本機顯示，留空則恢復預設名稱。</string>
+    <string name="local_listening_avatar_choose">選擇頭像</string>
+    <string name="local_listening_avatar_remove">移除頭像</string>
+    <string name="local_listening_avatar_save_failed">無法將所選圖片儲存為頭像。</string>
 </resources>

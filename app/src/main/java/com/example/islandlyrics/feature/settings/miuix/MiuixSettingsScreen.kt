@@ -39,6 +39,7 @@ import com.example.islandlyrics.feature.faq.FAQActivity
 import com.example.islandlyrics.feature.lastfm.LastFmSettingsActivity
 import com.example.islandlyrics.feature.lastfm.ListeningProfileTone
 import com.example.islandlyrics.feature.lastfm.rememberListeningProfileSummary
+import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
 import com.example.islandlyrics.feature.lastfm.resolveSubtitleText
 import com.example.islandlyrics.feature.settings.AboutActivity
 import com.example.islandlyrics.feature.settings.BackupImportCoordinator
@@ -60,6 +61,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -84,6 +86,7 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -929,6 +932,7 @@ internal fun MiuixSettingsScreen(
                         .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
                 ) {
                     val avatarInitial = listeningProfile.avatarInitial
+                    val localAvatar = rememberLocalProfileAvatar(listeningProfile.localAvatarRevision)
                     val statusDotColor = when (listeningProfile.tone) {
                         ListeningProfileTone.ACTIVE -> colorResource(R.color.status_active)
                         ListeningProfileTone.WARNING -> MiuixTheme.colorScheme.error
@@ -953,7 +957,14 @@ internal fun MiuixSettingsScreen(
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (avatarInitial != null) {
+                                if (localAvatar != null) {
+                                    Image(
+                                        bitmap = localAvatar,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else if (avatarInitial != null) {
                                     Text(
                                         text = avatarInitial,
                                         style = MiuixTheme.textStyles.title4,

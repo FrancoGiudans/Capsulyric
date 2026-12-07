@@ -1827,4 +1827,11 @@
     <string name="history_transfer_changed">导入期间本机历史已变更，请重试。</string>
     <string name="history_transfer_offline">当前处于离线状态，请连接网络并关闭完全离线模式后再试。</string>
     <string name="history_transfer_failed">未能完成听歌记录同步，请稍后重试。</string>
+    <string name="local_listening_profile_title">本地档案信息</string>
+    <string name="local_listening_profile_summary_default">自定义本地用户名与头像</string>
+    <string name="local_listening_username_label">本地用户名</string>
+    <string name="local_listening_username_hint">仅在本机显示，留空则恢复默认名称。</string>
+    <string name="local_listening_avatar_choose">选择头像</string>
+    <string name="local_listening_avatar_remove">移除头像</string>
+    <string name="local_listening_avatar_save_failed">无法将所选图片保存为头像。</string>
 </resources>

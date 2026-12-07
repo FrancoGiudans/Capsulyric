@@ -27,6 +27,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -79,6 +81,7 @@ import com.example.islandlyrics.integration.scrobble.LocalHistoryRequest
 import com.example.islandlyrics.integration.scrobble.LocalListeningHistoryRepository
 import com.example.islandlyrics.integration.scrobble.LocalMergeKind
 import com.example.islandlyrics.integration.scrobble.footprintCalendar
+import com.example.islandlyrics.integration.scrobble.normalizeLocalProfileName
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.groupListeningRecords
 import com.example.islandlyrics.rules.ParserRuleHelper
@@ -158,8 +161,18 @@ internal enum class ListeningSyncTab(@StringRes val label: Int) {
 
 internal enum class ListeningSyncOverlay {
     ACCOUNT, CREDENTIALS, DISCONNECT, HISTORY_CONSENT,
-    LOCAL_SETTINGS, LOCAL_DELETE, LOCAL_CLEAR, LOCAL_CLEAR_CONFIRM, LOCAL_MERGE_MANAGER,
+    LOCAL_SETTINGS, LOCAL_PROFILE, LOCAL_DELETE, LOCAL_CLEAR, LOCAL_CLEAR_CONFIRM, LOCAL_MERGE_MANAGER,
     HISTORY_TRANSFER,
+}
+
+@Composable
+internal fun rememberLocalProfileAvatar(revision: Long): ImageBitmap? {
+    val appContext = LocalContext.current.applicationContext
+    var avatar by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(appContext, revision) {
+        avatar = LocalListeningHistoryRepository.of(appContext).loadProfileAvatar()?.asImageBitmap()
+    }
+    return avatar
 }
 
 @StringRes
@@ -288,6 +301,7 @@ internal fun rememberListeningSyncSettingsState(targetItemKey: String? = null): 
                 key == AppPreferences.Keys.LASTFM_ENABLED || key == AppPreferences.Keys.LISTENBRAINZ_ENABLED ||
                 key == OfflineModeManager.KEY_FULLY_OFFLINE_MODE || key == AppPreferences.Keys.LOCAL_LISTENING_ENABLED ||
                 key == AppPreferences.Keys.LOCAL_LISTENING_AUTO_NORMALIZE || key == AppPreferences.Keys.LOCAL_LISTENING_SPLIT_ARTISTS ||
+                key == AppPreferences.Keys.LOCAL_LISTENING_USERNAME || key == AppPreferences.Keys.LOCAL_LISTENING_AVATAR_REV ||
                 key == AppPreferences.Keys.PARSER_RULES_JSON || key == "service_enabled"
             ) state.refreshPreferences()
         }
@@ -498,6 +512,17 @@ internal class ListeningSyncSettingsState(
     var listenBrainzAccount by mutableStateOf<ListenBrainzSecureStore.Account?>(null)
         private set
 
+    var localProfileName by mutableStateOf(device.profileUserName)
+        private set
+    var localAvatarRevision by mutableLongStateOf(device.avatarRevision)
+        private set
+    var localProfileNameDraft by mutableStateOf("")
+    var localProfileSaving by mutableStateOf(false)
+        private set
+    var localProfileError by mutableStateOf<Int?>(null)
+        private set
+    private var returnToSettingsFromProfile = false
+
     var apiKey by mutableStateOf("")
     var apiSecret by mutableStateOf("")
     var token by mutableStateOf("")
@@ -540,7 +565,7 @@ internal class ListeningSyncSettingsState(
     val userName: String? get() = when (platform) {
         ListeningSyncPlatform.LISTENBRAINZ -> listenBrainzAccount?.userName
         ListeningSyncPlatform.LAST_FM -> lastFmCredentials.username
-        ListeningSyncPlatform.DEVICE -> null
+        ListeningSyncPlatform.DEVICE -> localProfileName
     }
 
     val historyScope: ListeningHistoryScope?
@@ -573,6 +598,8 @@ internal class ListeningSyncSettingsState(
         localSelected = device.enabled
         localAutoNormalize = device.autoNormalizeEnabled
         localSplitArtists = device.splitArtistsEnabled
+        localProfileName = device.profileUserName
+        localAvatarRevision = device.avatarRevision
         localPreferenceRevision++
     }
 
@@ -664,6 +691,59 @@ internal class ListeningSyncSettingsState(
             } catch (failure: Exception) {
                 localSplitArtists = device.splitArtistsEnabled
                 throw failure
+            }
+        }
+    }
+
+    fun openLocalProfile(returnToSettings: Boolean = false) {
+        if (!isDevice || busy) return
+        returnToSettingsFromProfile = returnToSettings
+        localProfileNameDraft = localProfileName.orEmpty()
+        localProfileError = null
+        overlay = ListeningSyncOverlay.LOCAL_PROFILE
+    }
+
+    fun dismissLocalProfile() {
+        if (overlay != ListeningSyncOverlay.LOCAL_PROFILE || localProfileSaving) return
+        val backToSettings = returnToSettingsFromProfile
+        returnToSettingsFromProfile = false
+        localProfileError = null
+        closeOverlay()
+        if (backToSettings) openSettings()
+    }
+
+    fun saveLocalProfileName() {
+        if (overlay != ListeningSyncOverlay.LOCAL_PROFILE || localProfileSaving) return
+        device.setProfileUserName(localProfileNameDraft)
+        localProfileName = device.profileUserName
+        dismissLocalProfile()
+    }
+
+    fun selectLocalAvatar(uri: Uri) {
+        if (localProfileSaving) return
+        localProfileSaving = true
+        localProfileError = null
+        scope.launch {
+            try {
+                val ok = device.saveProfileAvatar(uri)
+                localAvatarRevision = device.avatarRevision
+                if (!ok) localProfileError = R.string.local_listening_avatar_save_failed
+            } finally {
+                localProfileSaving = false
+            }
+        }
+    }
+
+    fun clearLocalAvatar() {
+        if (localProfileSaving) return
+        localProfileSaving = true
+        localProfileError = null
+        scope.launch {
+            try {
+                device.clearProfileAvatar()
+                localAvatarRevision = device.avatarRevision
+            } finally {
+                localProfileSaving = false
             }
         }
     }
@@ -1653,6 +1733,8 @@ internal data class ListeningProfileSnapshot(
     val localPaused: Boolean = false,
     val offlineMode: Boolean = false,
     val lastViewedPlatform: ListeningSyncPlatform? = null,
+    val localUserName: String? = null,
+    val localAvatarRevision: Long = 0L,
 )
 
 internal sealed interface ListeningProfileSubtitle {
@@ -1672,6 +1754,7 @@ internal data class ListeningProfileSummary(
     val accountName: String? = null,
     val subtitle: ListeningProfileSubtitle = ListeningProfileSubtitle.Default,
     val tone: ListeningProfileTone = ListeningProfileTone.NONE,
+    val localAvatarRevision: Long = 0L,
 ) {
     val avatarInitial: String?
         get() = firstAvatarGlyph(accountName)
@@ -1718,13 +1801,18 @@ internal fun resolveListeningProfileSummary(snapshot: ListeningProfileSnapshot):
     }
     val localActive = snapshot.localEnabled && !snapshot.localPaused
     val localPaused = snapshot.localEnabled && snapshot.localPaused
-    val accountName = pickAccountName(
-        candidates = activeCloud.ifEmpty { selectedConnected.ifEmpty { connected } },
-        lbName = lbName,
-        lfmName = lfmName,
-        lastViewedPlatform = snapshot.lastViewedPlatform,
-    )
-    return when {
+    val localName = normalizeLocalProfileName(snapshot.localUserName)
+    val accountName = if (snapshot.lastViewedPlatform == ListeningSyncPlatform.DEVICE && localName != null) {
+        localName
+    } else {
+        pickAccountName(
+            candidates = activeCloud.ifEmpty { selectedConnected.ifEmpty { connected } },
+            lbName = lbName,
+            lfmName = lfmName,
+            lastViewedPlatform = snapshot.lastViewedPlatform,
+        ) ?: localName
+    }
+    val base = when {
         activeCloud.isNotEmpty() && localActive -> ListeningProfileSummary(
             accountName = accountName,
             subtitle = ListeningProfileSubtitle.MixedActive(activeCloud),
@@ -1780,6 +1868,10 @@ internal fun resolveListeningProfileSummary(snapshot: ListeningProfileSnapshot):
         )
         else -> ListeningProfileSummary()
     }
+    return base.copy(
+        accountName = base.accountName ?: localName,
+        localAvatarRevision = snapshot.localAvatarRevision,
+    )
 }
 
 @Composable
@@ -1818,7 +1910,11 @@ internal fun rememberListeningProfileSummary(): ListeningProfileSummary {
             }
         }
         val localListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key == AppPreferences.Keys.LOCAL_LISTENING_ENABLED) {
+            if (key == null ||
+                key == AppPreferences.Keys.LOCAL_LISTENING_ENABLED ||
+                key == AppPreferences.Keys.LOCAL_LISTENING_USERNAME ||
+                key == AppPreferences.Keys.LOCAL_LISTENING_AVATAR_REV
+            ) {
                 triggerRefresh()
             }
         }
@@ -1866,6 +1962,8 @@ internal fun rememberListeningProfileSummary(): ListeningProfileSummary {
                 localPaused = localPaused,
                 offlineMode = OfflineModeManager.isEnabled(appContext),
                 lastViewedPlatform = lastViewed,
+                localUserName = device.profileUserName,
+                localAvatarRevision = device.avatarRevision,
             )
         }
         summary = resolveListeningProfileSummary(snapshot)

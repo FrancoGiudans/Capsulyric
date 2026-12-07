@@ -21,6 +21,8 @@ package com.example.islandlyrics.integration.scrobble
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.core.content.edit
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
@@ -47,6 +49,8 @@ internal class LocalListeningHistoryRepository private constructor(private val c
     val enabled get() = AppPreferences.isLocalListeningEnabled(recordingPreferences)
     val autoNormalizeEnabled get() = AppPreferences.isLocalListeningAutoNormalizeEnabled(recordingPreferences)
     val splitArtistsEnabled get() = AppPreferences.isLocalListeningSplitArtistsEnabled(recordingPreferences)
+    val profileUserName get() = AppPreferences.localListeningUserName(recordingPreferences)
+    val avatarRevision get() = AppPreferences.localListeningAvatarRevision(recordingPreferences)
     val canonicalConfig get() = LocalCanonicalConfig(autoNormalizeEnabled, splitArtistsEnabled)
     val playbackAvailable get() = preferences.getBoolean("service_enabled", true)
     val policyVersion get() = policy.get()
@@ -78,6 +82,26 @@ internal class LocalListeningHistoryRepository private constructor(private val c
         if (splitArtistsEnabled == value) return
         recordingPreferences.edit { putBoolean(AppPreferences.Keys.LOCAL_LISTENING_SPLIT_ARTISTS, value) }
         withContext(Dispatchers.IO) { store.rebuildDeviceCanonical(footprintCalendar(), canonicalConfig) }
+    }
+
+    fun setProfileUserName(raw: String?) {
+        val normalized = normalizeLocalProfileName(raw)
+        recordingPreferences.edit {
+            if (normalized == null) remove(AppPreferences.Keys.LOCAL_LISTENING_USERNAME)
+            else putString(AppPreferences.Keys.LOCAL_LISTENING_USERNAME, normalized)
+        }
+    }
+
+    suspend fun saveProfileAvatar(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        LocalListeningProfileStore.saveAvatarFromUri(context, uri)
+    }
+
+    suspend fun clearProfileAvatar() = withContext(Dispatchers.IO) {
+        LocalListeningProfileStore.clearAvatar(context)
+    }
+
+    suspend fun loadProfileAvatar(): Bitmap? = withContext(Dispatchers.IO) {
+        LocalListeningProfileStore.loadAvatar(context)
     }
 
     fun canRecord(rule: ParserRule?): Boolean =

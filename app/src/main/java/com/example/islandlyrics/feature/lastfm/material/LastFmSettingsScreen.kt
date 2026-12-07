@@ -25,6 +25,7 @@ package com.example.islandlyrics.feature.lastfm.material
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -50,6 +51,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -108,6 +110,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -135,6 +138,7 @@ import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.ListeningSyncTab
 import com.example.islandlyrics.feature.lastfm.compactLabel
 import com.example.islandlyrics.feature.lastfm.currentTrack
+import com.example.islandlyrics.feature.lastfm.firstAvatarGlyph
 import com.example.islandlyrics.feature.lastfm.historyRow
 import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningChartRangeOptions
@@ -145,6 +149,7 @@ import com.example.islandlyrics.feature.lastfm.rememberListeningClock
 import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryListState
 import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsState
+import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.scrobble.LISTENING_CHART_SIZES
@@ -399,6 +404,51 @@ private fun MaterialAccountCard(
     ListeningCard {
         ListItem(
             modifier = modifier,
+            leadingContent = if (sync.isDevice) {
+                {
+                    val localAvatar = rememberLocalProfileAvatar(sync.localAvatarRevision)
+                    val avatarInitial = firstAvatarGlyph(sync.localProfileName)
+                    val profileDesc = stringResource(R.string.local_listening_profile_title)
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (avatarInitial != null || localAvatar != null) {
+                                    scheme.primaryContainer
+                                } else {
+                                    scheme.secondaryContainer
+                                }
+                            )
+                            .clickable(role = Role.Button, onClickLabel = profileDesc) {
+                                sync.openLocalProfile(returnToSettings = false)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            localAvatar != null -> Image(
+                                bitmap = localAvatar,
+                                contentDescription = profileDesc,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            avatarInitial != null -> Text(
+                                text = avatarInitial,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = scheme.onPrimaryContainer,
+                                maxLines = 1,
+                                modifier = Modifier.semantics { contentDescription = profileDesc },
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Filled.MusicNote,
+                                contentDescription = profileDesc,
+                                tint = scheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            } else null,
             headlineContent = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(sync.userName ?: stringResource(sync.platform.label), Modifier.weight(1f, fill = false),

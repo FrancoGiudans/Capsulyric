@@ -1815,4 +1815,11 @@ Within the log interface, select the share/export icon. You can specify a timefr
     <string name="history_transfer_changed">Local history changed during import. Please try again.</string>
     <string name="history_transfer_offline">Currently offline. Connect to the internet and turn off fully offline mode to continue.</string>
     <string name="history_transfer_failed">Could not complete the listening history sync.</string>
+    <string name="local_listening_profile_title">Local profile</string>
+    <string name="local_listening_profile_summary_default">Customize local display name and avatar</string>
+    <string name="local_listening_username_label">Local username</string>
+    <string name="local_listening_username_hint">Shown only on this device; leave blank to use the default name.</string>
+    <string name="local_listening_avatar_choose">Choose avatar</string>
+    <string name="local_listening_avatar_remove">Remove avatar</string>
+    <string name="local_listening_avatar_save_failed">Could not save the selected image as an avatar.</string>
 </resources>

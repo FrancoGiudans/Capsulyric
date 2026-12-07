@@ -44,6 +44,7 @@ import com.example.islandlyrics.feature.faq.FAQActivity
 import com.example.islandlyrics.feature.lastfm.LastFmSettingsActivity
 import com.example.islandlyrics.feature.lastfm.ListeningProfileTone
 import com.example.islandlyrics.feature.lastfm.rememberListeningProfileSummary
+import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
 import com.example.islandlyrics.feature.lastfm.resolveSubtitleText
 import com.example.islandlyrics.feature.settings.AboutActivity
 import com.example.islandlyrics.feature.settings.BackupImportCoordinator
@@ -64,6 +65,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -95,6 +97,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -885,6 +888,7 @@ internal fun SettingsScreen(
             // ═══ 0. Listening Profile ═══ (index 0)
             item {
                 val avatarInitial = listeningProfile.avatarInitial
+                val localAvatar = rememberLocalProfileAvatar(listeningProfile.localAvatarRevision)
                 val statusDotColor = when (listeningProfile.tone) {
                     ListeningProfileTone.ACTIVE -> colorResource(R.color.status_active)
                     ListeningProfileTone.WARNING -> MaterialTheme.colorScheme.tertiary
@@ -923,7 +927,14 @@ internal fun SettingsScreen(
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (avatarInitial != null) {
+                                if (localAvatar != null) {
+                                    Image(
+                                        bitmap = localAvatar,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else if (avatarInitial != null) {
                                     Text(
                                         text = avatarInitial,
                                         style = MaterialTheme.typography.titleMedium,

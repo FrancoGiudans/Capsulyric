@@ -1788,4 +1788,11 @@
     <string name="history_transfer_changed">取り込み中に端末の履歴が変更されました。もう一度お試しください。</string>
     <string name="history_transfer_offline">オフライン状態です。インターネットに接続し、完全オフラインモードを解除してから再試行してください。</string>
     <string name="history_transfer_failed">再生履歴の同期を完了できませんでした。</string>
+    <string name="local_listening_profile_title">ローカルプロフィール</string>
+    <string name="local_listening_profile_summary_default">端末内の表示名とアバターをカスタマイズ</string>
+    <string name="local_listening_username_label">ローカルユーザー名</string>
+    <string name="local_listening_username_hint">この端末にのみ表示されます。空欄にすると既定の名前になります。</string>
+    <string name="local_listening_avatar_choose">アバターを選択</string>
+    <string name="local_listening_avatar_remove">アバターを削除</string>
+    <string name="local_listening_avatar_save_failed">選択した画像をアバターとして保存できませんでした。</string>
 </resources>
