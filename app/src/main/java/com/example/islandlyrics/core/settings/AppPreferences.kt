@@ -157,6 +157,8 @@ object AppPreferences {
         const val LOCAL_LISTENING_SPLIT_ARTISTS = "local_listening_split_artists"
         const val LOCAL_LISTENING_USERNAME = "local_listening_username"
         const val LOCAL_LISTENING_AVATAR_REV = "local_listening_avatar_rev"
+        const val LOCAL_LISTENING_MERGE_SUMMARY_FP = "local_listening_merge_summary_fp"
+        const val LOCAL_LISTENING_MERGE_SUGGESTION_COUNT = "local_listening_merge_suggestion_count"
         const val APPLE_MUSIC_STOREFRONT = "apple_music_storefront"
         const val APPLE_MUSIC_LANGUAGE = "apple_music_language"
         const val NOTIFICATION_LOCK_SCREEN_HIDDEN = "notification_lock_screen_hidden"
@@ -326,6 +328,22 @@ object AppPreferences {
 
     fun localListeningAvatarRevision(prefs: SharedPreferences): Long =
         prefs.getLong(Keys.LOCAL_LISTENING_AVATAR_REV, 0L)
+
+    fun cachedLocalMergeSuggestionCount(prefs: SharedPreferences, fingerprint: String): Int? =
+        prefs.getString(Keys.LOCAL_LISTENING_MERGE_SUMMARY_FP, null)?.takeIf { it == fingerprint }?.let {
+            prefs.getInt(Keys.LOCAL_LISTENING_MERGE_SUGGESTION_COUNT, -1).takeIf { count -> count >= 0 }
+        }
+
+    fun saveCachedLocalMergeSuggestionCount(
+        prefs: SharedPreferences,
+        fingerprint: String,
+        suggestionCount: Int,
+    ) {
+        prefs.edit {
+            putString(Keys.LOCAL_LISTENING_MERGE_SUMMARY_FP, fingerprint)
+            putInt(Keys.LOCAL_LISTENING_MERGE_SUGGESTION_COUNT, suggestionCount.coerceAtLeast(0))
+        }
+    }
 
     fun setListeningSyncTarget(prefs: SharedPreferences, key: String, enabled: Boolean) {
         prefs.edit()

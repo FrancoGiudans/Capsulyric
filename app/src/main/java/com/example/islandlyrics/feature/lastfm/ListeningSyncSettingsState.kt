@@ -357,9 +357,11 @@ internal fun rememberListeningSyncSettingsState(targetItemKey: String? = null): 
             state.loadDeviceFootprint(calendar)
         }
     }
-    LaunchedEffect(state, state.isDevice, started, state.visibleTab, deviceRevision, state.overlay) {
+    LaunchedEffect(
+        state, state.isDevice, started, state.visibleTab, deviceRevision, state.overlay, state.deviceChartReady,
+    ) {
         if (state.isDevice && started && (
-                state.visibleTab == ListeningSyncTab.CHARTS ||
+                (state.visibleTab == ListeningSyncTab.CHARTS && state.deviceChartReady) ||
                     state.overlay == ListeningSyncOverlay.LOCAL_SETTINGS ||
                     state.overlay == ListeningSyncOverlay.LOCAL_MERGE_MANAGER
                 )
@@ -431,6 +433,14 @@ internal class ListeningSyncSettingsState(
     }
     private var devicePauseReason by mutableStateOf<Int?>(null)
     private var pendingLocalRecord by mutableStateOf<ListeningRecord?>(null)
+    private var deviceLoadGeneration = 0L
+
+    val deviceChartReady: Boolean
+        get() {
+            val chart = chartLoadKey(local = true) ?: return false
+            return deviceDashboard.localRevision == device.revision.value &&
+                deviceDashboard.snapshot.chart(chart, coveredOnly = true) != null
+        }
 
     var initializing by mutableStateOf(true)
         private set
@@ -764,14 +774,44 @@ internal class ListeningSyncSettingsState(
         now: Long,
         playing: ListeningTrack?,
     ) {
+        val token = ++deviceLoadGeneration
+        val current = deviceDashboard
+        val revision = device.revision.value
+        val needsChart = chart != null && (
+            current.localRevision != revision ||
+                current.snapshot.chart(chart, coveredOnly = true) == null
+        )
+        val needsPage = visibleTab == ListeningSyncTab.HISTORY && (
+            current.localPage == null ||
+                current.localPage.revision != revision ||
+                current.localPage.request != request
+        )
+        if (current.localRevision == null || needsChart || needsPage) {
+            deviceDashboard = current.copy(refreshing = true, issue = null)
+        }
         try {
-            deviceDashboard = device.dashboard(deviceDashboard, calendar, now, visibleTab == ListeningSyncTab.HISTORY,
-                chart, request, playing.takeIf { localSelected })
+            val next = device.dashboard(
+                previous = current,
+                calendar = calendar,
+                now = now,
+                tabShowsHistory = visibleTab == ListeningSyncTab.HISTORY,
+                chart = chart,
+                request = request,
+                playing = playing.takeIf { localSelected },
+            )
+            if (token == deviceLoadGeneration) {
+                deviceDashboard = next.copy(refreshing = false)
+            }
         } catch (cancelled: CancellationException) {
+            if (token == deviceLoadGeneration && deviceDashboard.refreshing) {
+                deviceDashboard = deviceDashboard.copy(refreshing = false)
+            }
             throw cancelled
         } catch (_: Exception) {
-            deviceDashboard = deviceDashboard.copy(issue = ListeningReadIssue.ERROR)
-            notices[ListeningSyncPlatform.DEVICE] = R.string.local_listening_read_failed
+            if (token == deviceLoadGeneration) {
+                deviceDashboard = deviceDashboard.copy(refreshing = false, issue = ListeningReadIssue.ERROR)
+                notices[ListeningSyncPlatform.DEVICE] = R.string.local_listening_read_failed
+            }
         }
     }
 

@@ -274,10 +274,16 @@ fun LastFmSettingsScreen(
                         MaterialTrackRow(sync, row.record.track, row, now, dashboard.songCount(row.record.track, totals),
                             divider = index < rows.lastIndex)
                     }
-                    if (rows.isEmpty() && pending.isEmpty() && current == null && !dashboard.refreshing) item {
-                        MaterialMessage(stringResource(if (sync.isDevice) sync.deviceEmptyLabel else if (snapshot.recent == null) {
-                            R.string.listening_sync_no_cache
-                        } else R.string.listening_sync_no_recent), Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
+                    if (rows.isEmpty() && pending.isEmpty() && current == null) {
+                        val loadingHistory = dashboard.refreshing || sync.loadingHistoryPage ||
+                            (sync.isDevice && dashboard.localPage == null && dashboard.issue == null)
+                        if (loadingHistory) item {
+                            MaterialLoadingRow(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
+                        } else item {
+                            MaterialMessage(stringResource(if (sync.isDevice) sync.deviceEmptyLabel else if (snapshot.recent == null) {
+                                R.string.listening_sync_no_cache
+                            } else R.string.listening_sync_no_recent), Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow))
+                        }
                     }
                     item { MaterialHistoryPager(sync, dashboard, pages, page) }
                 } else if (sync.hasTabs && sync.visibleTab == ListeningSyncTab.CHARTS) {
@@ -306,10 +312,19 @@ fun LastFmSettingsScreen(
                             } else null,
                         )
                     }
-                    if (ranks.isEmpty() && !dashboard.refreshing && dashboard.issue == null) item {
-                        MaterialMessage(stringResource(if (sync.isDevice && dashboard.localRevision != null && !sync.hasDeviceHistory) sync.deviceEmptyLabel
-                            else if (chart == null) R.string.listening_sync_no_cache
-                            else R.string.listening_sync_no_chart))
+                    val loadingChart = dashboard.refreshing || (sync.isDevice && chart == null && dashboard.issue == null)
+                    if (ranks.isEmpty() && loadingChart) item {
+                        MaterialLoadingRow()
+                    } else if (ranks.isEmpty() && dashboard.issue == null) item {
+                        val emptyLabel = if (sync.isDevice) {
+                            if (dashboard.localRevision != null && !sync.hasDeviceHistory) sync.deviceEmptyLabel
+                            else R.string.listening_sync_no_chart
+                        } else if (chart == null) {
+                            R.string.listening_sync_no_cache
+                        } else {
+                            R.string.listening_sync_no_chart
+                        }
+                        MaterialMessage(stringResource(emptyLabel))
                     }
                 }
             }
@@ -767,6 +782,22 @@ private fun MaterialRankRow(
             drawStopIndicator = {},
         )
         if (divider) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp)
+    }
+}
+
+@Composable
+private fun MaterialLoadingRow(modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(
+            stringResource(R.string.listening_sync_loading_data),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

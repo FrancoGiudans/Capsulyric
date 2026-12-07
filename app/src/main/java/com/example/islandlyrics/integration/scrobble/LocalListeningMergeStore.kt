@@ -94,6 +94,19 @@ internal data class LocalMergeSummary(
     val suggestionCount: Int = 0,
 )
 
+internal data class LocalMergeSummaryFingerprint(
+    val key: String,
+    val manualGroupCount: Int,
+)
+
+internal data class LocalMergeSummaryInput(
+    val manualGroupCount: Int,
+    val songs: List<LocalSuggestionEntity>,
+    val artists: List<LocalSuggestionEntity>,
+    val albums: List<LocalSuggestionEntity>,
+    val exclusions: Map<LocalMergeKind, Set<Pair<String, String>>>,
+)
+
 internal data class LocalMergeOverview(
     val kind: LocalMergeKind,
     val manualGroups: List<LocalMergeGroupDetail>,
@@ -918,18 +931,46 @@ internal fun SQLiteDatabase.clearLocalPlaysKeepingRules() {
     execSQL("INSERT OR REPLACE INTO metadata(name, value) VALUES ('history_revision', ?)", arrayOf(nextRev.toString()))
 }
 
-internal fun SQLiteDatabase.readLocalMergeSummary(
+internal fun SQLiteDatabase.readLocalMergeSummaryFingerprint(
+    config: LocalCanonicalConfig,
+): LocalMergeSummaryFingerprint? {
+    if (!hasLocalMergeSchema()) return null
+    val rev = rawQuery("SELECT value FROM metadata WHERE name = 'history_revision'", null).use { c ->
+        if (c.moveToFirst()) c.getString(0) else "0"
+    }
+    val plays = compileStatement("SELECT COUNT(*) FROM history_plays").use { it.simpleQueryForLong() }
+    val groups = compileStatement("SELECT COUNT(*) FROM local_merge_groups").use { it.simpleQueryForLong() }.toInt()
+    val rules = compileStatement("SELECT COUNT(*) FROM local_merge_rules").use { it.simpleQueryForLong() }
+    val exclusions = compileStatement("SELECT COUNT(*) FROM local_merge_exclusions").use { it.simpleQueryForLong() }
+    return LocalMergeSummaryFingerprint(
+        key = "$rev:$plays:$groups:$rules:$exclusions:${config.encode()}",
+        manualGroupCount = groups,
+    )
+}
+
+internal fun SQLiteDatabase.readLocalMergeSummaryInput(
     passiveSignals: Map<String, Pair<Set<String>, Set<String>>> = emptyMap(),
-): LocalMergeSummary {
-    if (!hasLocalMergeSchema()) return LocalMergeSummary()
+): LocalMergeSummaryInput? {
+    if (!hasLocalMergeSchema()) return null
     val manualCount = compileStatement("SELECT COUNT(*) FROM local_merge_groups").use { it.simpleQueryForLong() }.toInt()
     val (songs, artists, albums) = loadSuggestionEntities(passiveSignals)
     val allExcl = loadAllExclusionsMap()
-    val suggestions = LocalMergeKind.entries.sumOf { kind ->
-        LocalListeningCanonicalizer.findSuggestions(kind, songs, artists, albums, allExcl[kind].orEmpty()).size
-    }
-    return LocalMergeSummary(manualCount, suggestions)
+    return LocalMergeSummaryInput(manualCount, songs, artists, albums, allExcl)
 }
+
+internal fun computeLocalMergeSummary(input: LocalMergeSummaryInput): LocalMergeSummary {
+    val suggestions = LocalMergeKind.entries.sumOf { kind ->
+        LocalListeningCanonicalizer.findSuggestions(
+            kind, input.songs, input.artists, input.albums, input.exclusions[kind].orEmpty()
+        ).size
+    }
+    return LocalMergeSummary(input.manualGroupCount, suggestions)
+}
+
+internal fun SQLiteDatabase.readLocalMergeSummary(
+    passiveSignals: Map<String, Pair<Set<String>, Set<String>>> = emptyMap(),
+): LocalMergeSummary =
+    readLocalMergeSummaryInput(passiveSignals)?.let(::computeLocalMergeSummary) ?: LocalMergeSummary()
 
 internal fun SQLiteDatabase.readLocalMergeOverview(
     kind: LocalMergeKind,
@@ -1379,12 +1420,15 @@ private fun SQLiteDatabase.loadAllCandidates(kind: LocalMergeKind): List<LocalMe
         LocalMergeKind.ARTIST -> {
             val counts = mutableMapOf<String, Long>()
             rawQuery(
-                """WITH credit_canon AS (
+                """WITH track_counts AS (
+                    SELECT track AS track_id, COUNT(*) AS cnt FROM history_plays GROUP BY track
+                ),
+                credit_canon AS (
                     SELECT DISTINCT ca.credit, lower(hex(a.canonical_key)) AS ck
                     FROM history_credit_artists ca JOIN history_artists a ON a.id = ca.artist
                 )
-                SELECT cc.ck, COUNT(*) FROM history_plays p
-                JOIN history_tracks t ON t.id = p.track
+                SELECT cc.ck, SUM(tc.cnt) FROM track_counts tc
+                JOIN history_tracks t ON t.id = tc.track_id
                 JOIN credit_canon cc ON cc.credit = t.credit GROUP BY cc.ck""",
                 null,
             ).use { c -> while (c.moveToNext()) counts[c.getString(0)] = c.getLong(1) }
@@ -1392,11 +1436,14 @@ private fun SQLiteDatabase.loadAllCandidates(kind: LocalMergeKind): List<LocalMe
             data class ArtistAcc(var groupId: Long? = null, val members: MutableMap<String, Triple<String, Long, Long>> = linkedMapOf())
             val map = linkedMapOf<String, ArtistAcc>()
             rawQuery(
-                """SELECT lower(hex(a.canonical_key)), a.group_id, a.name, COUNT(p.at), COALESCE(MAX(p.at), 0)
+                """WITH track_counts AS (
+                    SELECT track AS track_id, COUNT(*) AS cnt, COALESCE(MAX(at), 0) AS latest FROM history_plays GROUP BY track
+                )
+                SELECT lower(hex(a.canonical_key)), a.group_id, a.name, SUM(tc.cnt), COALESCE(MAX(tc.latest), 0)
                 FROM history_artists a
                 JOIN history_credit_artists ca ON ca.artist = a.id
                 JOIN history_tracks t ON t.credit = ca.credit
-                JOIN history_plays p ON p.track = t.id
+                JOIN track_counts tc ON tc.track_id = t.id
                 WHERE a.name <> '' GROUP BY a.id""",
                 null,
             ).use { c ->
@@ -1440,8 +1487,11 @@ private fun SQLiteDatabase.loadAllCandidates(kind: LocalMergeKind): List<LocalMe
             data class AlbumAcc(var groupId: Long? = null, var total: Long = 0L, val members: MutableMap<String, AlbumRaw> = linkedMapOf())
             val map = linkedMapOf<String, AlbumAcc>()
             rawQuery(
-                """SELECT lower(hex(r.album_key)), r.group_id, r.title, COALESCE(r.raw_artist, c.label), COUNT(*), MAX(p.at)
-                FROM history_plays p JOIN history_tracks t ON t.id = p.track
+                """WITH track_counts AS (
+                    SELECT track AS track_id, COUNT(*) AS cnt, MAX(at) AS latest FROM history_plays GROUP BY track
+                )
+                SELECT lower(hex(r.album_key)), r.group_id, r.title, COALESCE(r.raw_artist, c.label), SUM(tc.cnt), MAX(tc.latest)
+                FROM track_counts tc JOIN history_tracks t ON t.id = tc.track_id
                 JOIN history_credits c ON c.id = t.credit
                 JOIN history_releases r ON r.id = t.release
                 WHERE r.title IS NOT NULL AND r.title <> '' GROUP BY r.id""",

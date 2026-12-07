@@ -289,4 +289,84 @@ class LocalListeningCanonicalizerTest {
         val longKey = LocalListeningCanonicalizer.autoCanonicalKey(LocalMergeKind.SONG, "song@270000", rawSet)
         assertTrue(!shortKey.contentEquals(longKey))
     }
+
+    @Test
+    fun toHexLowerMatchesFormattedHexForAllByteValuesAndDigests() {
+        assertEquals("", byteArrayOf().toHexLower())
+        val allBytes = ByteArray(256) { it.toByte() }
+        val expected = allBytes.joinToString("") { "%02x".format(it) }
+        assertEquals(expected, allBytes.toHexLower())
+
+        val digest = LocalListeningCanonicalizer.sha256("song:raw:hello\u0000world")
+        assertEquals(digest.joinToString("") { "%02x".format(it) }, digest.toHexLower())
+    }
+
+    @Test
+    fun computeLocalMergeSummaryCountsSuggestionsOutsideSqlite() {
+        val songA = LocalSuggestionEntity(
+            kind = LocalMergeKind.SONG,
+            canonicalKeyHex = "s1",
+            primaryRawKeyHex = "rs1",
+            rawSourceKeys = setOf("rs1"),
+            displayName = "アイドル",
+            displayArtist = "YOASOBI",
+            playCount = 10,
+            medianDurationMs = 213_000L,
+            resolvedArtistKeys = setOf("a_yoasobi"),
+            isrcs = setOf("JPU902300999"),
+        )
+        val songB = songA.copy(
+            canonicalKeyHex = "s2",
+            primaryRawKeyHex = "rs2",
+            rawSourceKeys = setOf("rs2"),
+            displayName = "Idol",
+            playCount = 4,
+            medianDurationMs = 214_000L,
+        )
+        val artistA = LocalSuggestionEntity(
+            kind = LocalMergeKind.ARTIST,
+            canonicalKeyHex = "a1",
+            primaryRawKeyHex = "ra1",
+            rawSourceKeys = setOf("ra1"),
+            displayName = "G.E.M. 邓紫棋",
+            playCount = 8,
+            resolvedArtistKeys = setOf("a1"),
+        )
+        val artistB = LocalSuggestionEntity(
+            kind = LocalMergeKind.ARTIST,
+            canonicalKeyHex = "a2",
+            primaryRawKeyHex = "ra2",
+            rawSourceKeys = setOf("ra2"),
+            displayName = "G.E.M.",
+            playCount = 5,
+            resolvedArtistKeys = setOf("a2"),
+        )
+        val albumA = LocalSuggestionEntity(
+            kind = LocalMergeKind.ALBUM,
+            canonicalKeyHex = "b1",
+            primaryRawKeyHex = "rb1",
+            rawSourceKeys = setOf("rb1"),
+            displayName = "启示录",
+            displayArtist = "G.E.M.",
+            playCount = 12,
+            resolvedArtistKeys = setOf("a1"),
+        )
+        val albumB = albumA.copy(
+            canonicalKeyHex = "b2",
+            primaryRawKeyHex = "rb2",
+            rawSourceKeys = setOf("rb2"),
+            displayName = "启示录 (Deluxe)",
+            playCount = 3,
+        )
+        val summary = computeLocalMergeSummary(
+            LocalMergeSummaryInput(
+                manualGroupCount = 2,
+                songs = listOf(songA, songB),
+                artists = listOf(artistA, artistB),
+                albums = listOf(albumA, albumB),
+                exclusions = emptyMap(),
+            )
+        )
+        assertEquals(LocalMergeSummary(manualGroupCount = 2, suggestionCount = 3), summary)
+    }
 }

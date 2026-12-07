@@ -213,8 +213,33 @@ internal class LocalListeningHistoryRepository private constructor(private val c
         }
     }
 
-    suspend fun mergeSummary(): LocalMergeSummary = withContext(Dispatchers.IO) {
-        store.readDevice { db, _ -> db?.readLocalMergeSummary() ?: LocalMergeSummary() }
+    suspend fun mergeSummary(): LocalMergeSummary {
+        val lookup = withContext(Dispatchers.IO) {
+            store.readDevice { db, _ ->
+                val fp = db?.readLocalMergeSummaryFingerprint(canonicalConfig)
+                    ?: return@readDevice MergeSummaryLookup.Empty
+                val hit = AppPreferences.cachedLocalMergeSuggestionCount(recordingPreferences, fp.key)
+                if (hit != null) {
+                    MergeSummaryLookup.Hit(LocalMergeSummary(fp.manualGroupCount, hit))
+                } else {
+                    val input = db.readLocalMergeSummaryInput() ?: return@readDevice MergeSummaryLookup.Empty
+                    MergeSummaryLookup.Miss(fp.key, input)
+                }
+            }
+        }
+        return when (lookup) {
+            MergeSummaryLookup.Empty -> LocalMergeSummary()
+            is MergeSummaryLookup.Hit -> lookup.summary
+            is MergeSummaryLookup.Miss -> {
+                val computed = withContext(Dispatchers.Default) {
+                    computeLocalMergeSummary(lookup.input)
+                }
+                AppPreferences.saveCachedLocalMergeSuggestionCount(
+                    recordingPreferences, lookup.fingerprint, computed.suggestionCount
+                )
+                computed
+            }
+        }
     }
 
     suspend fun mergeOverview(kind: LocalMergeKind): LocalMergeOverview = withContext(Dispatchers.IO) {
@@ -356,4 +381,10 @@ internal class LocalListeningHistoryRepository private constructor(private val c
                 ?: LocalListeningHistoryRepository(app).also { instance = it }
         }
     }
+}
+
+private sealed interface MergeSummaryLookup {
+    data object Empty : MergeSummaryLookup
+    data class Hit(val summary: LocalMergeSummary) : MergeSummaryLookup
+    data class Miss(val fingerprint: String, val input: LocalMergeSummaryInput) : MergeSummaryLookup
 }

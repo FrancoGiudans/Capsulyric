@@ -10,6 +10,7 @@ import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantReadWriteLock
 import java.util.zip.ZipFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,7 +51,7 @@ internal sealed interface ListeningHistoryScope {
 internal class ListeningFootprintStore private constructor(private val context: Context) {
     private val root = File(context.noBackupFilesDir, "listening_sync")
     private val locks = ConcurrentHashMap<ListeningHistoryScope, Any>()
-    private val device = ListeningHistoryScope.Device
+    private val deviceLock = ReentrantReadWriteLock()
     private val mutableLocalRevision = MutableStateFlow(0L)
     val localRevision = mutableLocalRevision.asStateFlow()
     private val captureGeneration = AtomicLong()
@@ -58,6 +59,26 @@ internal class ListeningFootprintStore private constructor(private val context: 
 
     private inline fun <T> locked(scope: ListeningHistoryScope, block: () -> T): T =
         synchronized(locks.computeIfAbsent(scope) { Any() }, block)
+
+    private inline fun <T> readDeviceLocked(block: () -> T): T {
+        val lock = deviceLock.readLock()
+        lock.lock()
+        return try {
+            block()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private inline fun <T> writeDeviceLocked(block: () -> T): T {
+        val lock = deviceLock.writeLock()
+        lock.lock()
+        return try {
+            block()
+        } finally {
+            lock.unlock()
+        }
+    }
 
     private inline fun <T> account(user: String, block: () -> T): T =
         locked(ListeningHistoryScope.ListenBrainz(user), block)
@@ -215,23 +236,61 @@ internal class ListeningFootprintStore private constructor(private val context: 
         )
     }
 
-    fun <T> readDevice(read: (SQLiteDatabase?, Long) -> T): T = locked(device) {
-        val revision = localRevision.value
-        if (!deviceFile.isFile) return@locked read(null, revision)
-        openLocalHistory(deviceFile, currentLocalConfig()).use { read(it, revision) }
+    fun <T> readDevice(read: (SQLiteDatabase?, Long) -> T): T {
+        val initial: DeviceReadResult<T> = readDeviceLocked {
+            val revision = localRevision.value
+            if (!deviceFile.isFile) {
+                DeviceReadResult.Value(read(null, revision))
+            } else {
+                openListeningDatabaseReadOnly(deviceFile).use { db ->
+                    if (db.version == LOCAL_HISTORY_VERSION &&
+                        db.pragmaNumber("application_id") == ListeningDatabaseKind.HISTORY.appId.toLong()
+                    ) {
+                        DeviceReadResult.Value(read(db, revision))
+                    } else {
+                        DeviceReadResult.NeedsMigration
+                    }
+                }
+            }
+        }
+        if (initial is DeviceReadResult.Value) return initial.value
+        writeDeviceLocked {
+            if (deviceFile.isFile) openLocalHistory(deviceFile, currentLocalConfig()).close()
+        }
+        return readDeviceLocked {
+            val revision = localRevision.value
+            if (!deviceFile.isFile) read(null, revision)
+            else openListeningDatabaseReadOnly(deviceFile).use { read(it, revision) }
+        }
     }
 
-    fun deviceFootprint(calendar: FootprintCalendar, checkActive: () -> Unit): StoredFootprint? =
-        readDevice { db, revision ->
-            db ?: return@readDevice null
+    fun deviceFootprint(calendar: FootprintCalendar, checkActive: () -> Unit): StoredFootprint? {
+        val lookup = readDevice { db, revision ->
+            db ?: return@readDevice DeviceFootprintLookup.Empty
             val latest = db.rawQuery("SELECT MAX(at) FROM history_plays", null).use {
-                if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else return@readDevice null
-            }
-            val stats = db.cachedStats(calendar) ?: db.aggregate(calendar, checkActive).also {
-                db.meta("summary", it.toJson().toString())
-            }
-            StoredFootprint(latest, latest, stats, revision, db.listeningMemoryTracks(stats))
+                if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+            } ?: return@readDevice DeviceFootprintLookup.Empty
+            val stats = db.cachedStats(calendar) ?: return@readDevice DeviceFootprintLookup.NeedsStats
+            DeviceFootprintLookup.Ready(StoredFootprint(latest, latest, stats, revision, db.listeningMemoryTracks(stats)))
         }
+        return when (lookup) {
+            DeviceFootprintLookup.Empty -> null
+            is DeviceFootprintLookup.Ready -> lookup.value
+            DeviceFootprintLookup.NeedsStats -> writeDeviceLocked {
+                val revision = localRevision.value
+                if (!deviceFile.isFile) return@writeDeviceLocked null
+                openLocalHistory(deviceFile, currentLocalConfig()).use { db ->
+                    val latest = db.rawQuery("SELECT MAX(at) FROM history_plays", null).use {
+                        if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else return@writeDeviceLocked null
+                    }
+                    val stats = db.cachedStats(calendar) ?: db.aggregate(calendar, checkActive).also {
+                        db.meta("summary", it.toJson().toString())
+                    }
+                    StoredFootprint(latest, latest, stats, revision, db.listeningMemoryTracks(stats))
+                }
+            }
+        }
+    }
 
     fun appendDevice(
         event: LocalListeningEvent,
@@ -239,8 +298,8 @@ internal class ListeningFootprintStore private constructor(private val context: 
         calendar: FootprintCalendar,
         config: LocalCanonicalConfig = currentLocalConfig(),
         allowed: () -> Boolean,
-    ): Boolean = locked(device) {
-        if (generation != localCaptureGeneration || !allowed()) return@locked false
+    ): Boolean = writeDeviceLocked {
+        if (generation != localCaptureGeneration || !allowed()) return@writeDeviceLocked false
         mutateDevice(event.at, calendar, config) { absorbImportedCapture(event) || appendLocalListen(event, config) }
     }
 
@@ -254,7 +313,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
         isPending: (HistoryTransferPlay) -> Boolean,
         slot: HistoryTransferSlot = HistoryTransferSlot.PLAN,
         onProgress: (Int, Int) -> Unit = { _, _ -> },
-    ): HistoryTransferCounts = locked(device) {
+    ): HistoryTransferCounts = writeDeviceLocked {
         checkActive()
         if (generation != localCaptureGeneration) throw HistoryTransferFailure(HistoryTransferIssue.CHANGED)
         val result = openLocalHistory(deviceFile, config).use { db ->
@@ -270,8 +329,8 @@ internal class ListeningFootprintStore private constructor(private val context: 
         result
     }
 
-    fun rememberHistorySources(pairs: List<Pair<HistoryPlayKey, HistorySourceKey>>) = locked(device) {
-        if (!deviceFile.isFile || pairs.isEmpty()) return@locked
+    fun rememberHistorySources(pairs: List<Pair<HistoryPlayKey, HistorySourceKey>>) = writeDeviceLocked {
+        if (!deviceFile.isFile || pairs.isEmpty()) return@writeDeviceLocked
         openLocalHistory(deviceFile, currentLocalConfig()).use { db ->
             db.transaction {
                 for ((local, source) in pairs) {
@@ -281,8 +340,8 @@ internal class ListeningFootprintStore private constructor(private val context: 
         }
     }
 
-    fun deleteDevice(at: Long, event: String, calendar: FootprintCalendar): Boolean = locked(device) {
-        if (!deviceFile.isFile) return@locked false
+    fun deleteDevice(at: Long, event: String, calendar: FootprintCalendar): Boolean = writeDeviceLocked {
+        if (!deviceFile.isFile) return@writeDeviceLocked false
         mutateDevice(at, calendar) { deleteLocalListen(at, event) }
     }
 
@@ -291,8 +350,8 @@ internal class ListeningFootprintStore private constructor(private val context: 
         config: LocalCanonicalConfig = currentLocalConfig(),
         rebuildAll: Boolean = true,
         mutate: SQLiteDatabase.() -> Boolean,
-    ): Boolean = locked(device) {
-        if (!deviceFile.isFile && !rebuildAll) return@locked false
+    ): Boolean = writeDeviceLocked {
+        if (!deviceFile.isFile && !rebuildAll) return@writeDeviceLocked false
         val changed = openLocalHistory(deviceFile, config).use { db ->
             db.transaction {
                 if (!mutate()) return@transaction false
@@ -312,8 +371,8 @@ internal class ListeningFootprintStore private constructor(private val context: 
     fun rebuildDeviceCanonical(
         calendar: FootprintCalendar,
         config: LocalCanonicalConfig = currentLocalConfig(),
-    ) = locked(device) {
-        if (!deviceFile.isFile) return@locked
+    ) = writeDeviceLocked {
+        if (!deviceFile.isFile) return@writeDeviceLocked
         openLocalHistory(deviceFile, config).use { db ->
             db.transaction {
                 rebuildLocalCanonical(config)
@@ -330,7 +389,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
         calendar: FootprintCalendar,
         config: LocalCanonicalConfig = currentLocalConfig(),
         mutate: SQLiteDatabase.() -> Boolean,
-    ): Boolean {
+    ): Boolean = writeDeviceLocked {
         val changed = openLocalHistory(deviceFile, config).use { db ->
             db.transaction {
                 val cached = cachedStats(calendar)
@@ -343,10 +402,10 @@ internal class ListeningFootprintStore private constructor(private val context: 
             }
         }
         if (changed) mutableLocalRevision.value++
-        return changed
+        changed
     }
 
-    fun clearDevice(keepMergeRules: Boolean = false): Long = locked(device) {
+    fun clearDevice(keepMergeRules: Boolean = false): Long = writeDeviceLocked {
         if (keepMergeRules && deviceFile.isFile) {
             openLocalHistory(deviceFile, currentLocalConfig()).use { db ->
                 db.transaction { clearLocalPlaysKeepingRules() }
@@ -359,9 +418,9 @@ internal class ListeningFootprintStore private constructor(private val context: 
         (++mutableLocalRevision.value)
     }
 
-    fun snapshotDevice(destination: File): Long = locked(device) {
+    fun snapshotDevice(destination: File): Long = writeDeviceLocked {
         if (!deviceFile.isFile) {
-            return@locked openLocalHistory(destination, currentLocalConfig()).use { 0L }
+            return@writeDeviceLocked openLocalHistory(destination, currentLocalConfig()).use { 0L }
         }
         openLocalHistory(deviceFile, currentLocalConfig()).use {
             it.writeListeningSnapshot(destination)
@@ -374,7 +433,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
         calendar: FootprintCalendar,
         checkActive: () -> Unit,
         config: LocalCanonicalConfig = currentLocalConfig(),
-    ): Long = locked(device) {
+    ): Long = writeDeviceLocked {
         var sourceHasRules = false
         val added = openLocalHistory(deviceFile, config).use { db ->
             openListeningDatabaseReadOnly(source).use { incoming ->
@@ -409,7 +468,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
                 listeningTotalCount()
             }
         }
-        return locked(device) {
+        return writeDeviceLocked {
             checkActive()
             replaceListeningDatabase(
                 deviceFile,
@@ -499,6 +558,17 @@ internal class ListeningFootprintStore private constructor(private val context: 
                 ?: ListeningFootprintStore(app).also { instance = it }
         }
     }
+}
+
+private sealed interface DeviceReadResult<out T> {
+    data class Value<T>(val value: T) : DeviceReadResult<T>
+    data object NeedsMigration : DeviceReadResult<Nothing>
+}
+
+private sealed interface DeviceFootprintLookup {
+    data object Empty : DeviceFootprintLookup
+    data object NeedsStats : DeviceFootprintLookup
+    data class Ready(val value: StoredFootprint) : DeviceFootprintLookup
 }
 
 internal fun openLocalHistory(

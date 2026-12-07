@@ -563,6 +563,7 @@
     <string name="listening_sync_hours">%1$d hr ago</string>
     <string name="listening_sync_days">%1$d d ago</string>
     <string name="listening_sync_no_cache">No local data yet</string>
+    <string name="listening_sync_loading_data">Loading listening data…</string>
     <string name="listening_sync_no_recent">No recent listens</string>
     <string name="listening_sync_history_page">Page %1$s</string>
     <string name="listening_sync_history_page_total">Page %1$s / %2$s</string>

@@ -518,6 +518,7 @@
     <string name="listening_sync_hours">%1$d 小时前</string>
     <string name="listening_sync_days">%1$d 天前</string>
     <string name="listening_sync_no_cache">暂无本机缓存数据</string>
+    <string name="listening_sync_loading_data">正在加载听歌数据…</string>
     <string name="listening_sync_no_recent">暂无听歌记录</string>
     <string name="listening_sync_history_page">第 %1$s 页</string>
     <string name="listening_sync_history_page_total">第 %1$s / %2$s 页</string>

@@ -518,6 +518,7 @@
     <string name="listening_sync_hours">%1$d 時間前</string>
     <string name="listening_sync_days">%1$d 日前</string>
     <string name="listening_sync_no_cache">端末内にデータがありません</string>
+    <string name="listening_sync_loading_data">再生データを読み込み中…</string>
     <string name="listening_sync_no_recent">最近の再生履歴がありません</string>
     <string name="listening_sync_history_page">%1$s ページ</string>
     <string name="listening_sync_history_page_total">%1$s / %2$s ページ</string>

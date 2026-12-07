@@ -251,10 +251,16 @@ fun MiuixLastFmSettingsScreen(
                         MiuixTrackRow(sync, row.record.track, row, now, dashboard.songCount(row.record.track, totals),
                             divider = index < rows.lastIndex)
                     }
-                    if (rows.isEmpty() && pending.isEmpty() && current == null && !dashboard.refreshing) item {
-                        MiuixMessage(stringResource(if (sync.isDevice) sync.deviceEmptyLabel else if (snapshot.recent == null) {
-                            R.string.listening_sync_no_cache
-                        } else R.string.listening_sync_no_recent), Modifier.background(MiuixTheme.colorScheme.surfaceContainer))
+                    if (rows.isEmpty() && pending.isEmpty() && current == null) {
+                        val loadingHistory = dashboard.refreshing || sync.loadingHistoryPage ||
+                            (sync.isDevice && dashboard.localPage == null && dashboard.issue == null)
+                        if (loadingHistory) item {
+                            MiuixLoadingRow(Modifier.background(MiuixTheme.colorScheme.surfaceContainer))
+                        } else item {
+                            MiuixMessage(stringResource(if (sync.isDevice) sync.deviceEmptyLabel else if (snapshot.recent == null) {
+                                R.string.listening_sync_no_cache
+                            } else R.string.listening_sync_no_recent), Modifier.background(MiuixTheme.colorScheme.surfaceContainer))
+                        }
                     }
                     item { MiuixHistoryPager(sync, dashboard, pages, page) }
                 } else if (sync.hasTabs && sync.visibleTab == ListeningSyncTab.CHARTS) {
@@ -283,10 +289,19 @@ fun MiuixLastFmSettingsScreen(
                             } else null,
                         )
                     }
-                    if (ranks.isEmpty() && !dashboard.refreshing && dashboard.issue == null) item {
-                        MiuixMessage(stringResource(if (sync.isDevice && dashboard.localRevision != null && !sync.hasDeviceHistory) sync.deviceEmptyLabel
-                            else if (chart == null) R.string.listening_sync_no_cache
-                            else R.string.listening_sync_no_chart))
+                    val loadingChart = dashboard.refreshing || (sync.isDevice && chart == null && dashboard.issue == null)
+                    if (ranks.isEmpty() && loadingChart) item {
+                        MiuixLoadingRow()
+                    } else if (ranks.isEmpty() && dashboard.issue == null) item {
+                        val emptyLabel = if (sync.isDevice) {
+                            if (dashboard.localRevision != null && !sync.hasDeviceHistory) sync.deviceEmptyLabel
+                            else R.string.listening_sync_no_chart
+                        } else if (chart == null) {
+                            R.string.listening_sync_no_cache
+                        } else {
+                            R.string.listening_sync_no_chart
+                        }
+                        MiuixMessage(stringResource(emptyLabel))
                     }
                 }
             }
@@ -721,6 +736,22 @@ private fun MiuixRankRow(
             height = 2.dp,
         )
         if (divider) HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 0.5.dp)
+    }
+}
+
+@Composable
+private fun MiuixLoadingRow(modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CircularProgressIndicator(Modifier.size(16.dp))
+        Text(
+            stringResource(R.string.listening_sync_loading_data),
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
     }
 }
 

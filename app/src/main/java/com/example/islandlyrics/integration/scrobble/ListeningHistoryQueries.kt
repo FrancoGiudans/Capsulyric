@@ -998,15 +998,20 @@ internal fun SQLiteDatabase.listeningMemoryTracks(stats: FootprintStats): Map<In
 
 private fun SQLiteDatabase.historyRanks(dimension: ListeningChartDimension, where: String, limit: Int): List<ListeningRank> {
     if (hasLocalMergeSchema()) return localHistoryRanks(dimension, where, limit)
-    val plays = "FROM history_plays p JOIN history_tracks t ON t.id = p.track"
+    val trackCounts = "SELECT p.track AS track_id, COUNT(*) AS cnt FROM history_plays p WHERE $where GROUP BY p.track"
     val aggregation = when (dimension) {
-        ListeningChartDimension.ARTIST -> """SELECT MIN(a.id) id, COUNT(*) count $plays
-            JOIN history_credit_artists ca ON ca.credit = t.credit JOIN history_artists a ON a.id = ca.artist
-            WHERE $where GROUP BY a.identity"""
-        ListeningChartDimension.ALBUM -> """SELECT MIN(t.id) id, COUNT(*) count $plays
-            JOIN history_releases r ON r.id = t.release WHERE $where AND r.title <> '' GROUP BY r.album_key"""
-        ListeningChartDimension.SONG -> """SELECT MIN(t.id) id, COUNT(*) count $plays
-            WHERE $where AND t.title <> '' GROUP BY t.song_key"""
+        ListeningChartDimension.ARTIST -> """SELECT MIN(a.id) id, SUM(tc.cnt) count FROM track_counts tc
+            JOIN history_tracks t ON t.id = tc.track_id
+            JOIN history_credit_artists ca ON ca.credit = t.credit
+            JOIN history_artists a ON a.id = ca.artist
+            GROUP BY a.identity"""
+        ListeningChartDimension.ALBUM -> """SELECT MIN(t.id) id, SUM(tc.cnt) count FROM track_counts tc
+            JOIN history_tracks t ON t.id = tc.track_id
+            JOIN history_releases r ON r.id = t.release
+            WHERE r.title <> '' GROUP BY r.album_key"""
+        ListeningChartDimension.SONG -> """SELECT MIN(t.id) id, SUM(tc.cnt) count FROM track_counts tc
+            JOIN history_tracks t ON t.id = tc.track_id
+            WHERE t.title <> '' GROUP BY t.song_key"""
     }
     val select = when (dimension) {
         ListeningChartDimension.ARTIST -> "a.name, NULL, NULL FROM ranks JOIN history_artists a ON a.id = ranks.id"
@@ -1015,7 +1020,7 @@ private fun SQLiteDatabase.historyRanks(dimension: ListeningChartDimension, wher
         ListeningChartDimension.SONG -> """t.title, c.label, t.mbid FROM ranks JOIN history_tracks t ON t.id = ranks.id
             JOIN history_credits c ON c.id = t.credit"""
     }
-    return rawQuery("""WITH ranks AS ($aggregation) SELECT ranks.count, $select
+    return rawQuery("""WITH track_counts AS ($trackCounts), ranks AS ($aggregation) SELECT ranks.count, $select
         ORDER BY ranks.count DESC, 2 COLLATE NOCASE, 3 COLLATE NOCASE, 4, ranks.id LIMIT $limit""", null).use { cursor ->
         buildList { while (cursor.moveToNext()) add(cursor.rank()) }
     }
@@ -1028,21 +1033,43 @@ private fun SQLiteDatabase.localHistoryRanks(
     where: String,
     limit: Int,
 ): List<ListeningRank> {
+    val safeLimit = limit.coerceAtLeast(1)
+    val cutoffOffset = safeLimit - 1
+    val tieCap = maxOf(safeLimit * 4, 200)
     val sql = when (dimension) {
         ListeningChartDimension.ARTIST -> """
-            WITH credit_canon AS (
+            WITH track_counts AS (
+                SELECT p.track AS track_id, COUNT(*) AS cnt
+                FROM history_plays p
+                WHERE $where
+                GROUP BY p.track
+            ),
+            credit_canon AS (
                 SELECT DISTINCT ca.credit, a.canonical_key
                 FROM history_credit_artists ca
                 JOIN history_artists a ON a.id = ca.artist
                 WHERE a.name <> ''
             ),
             counts AS (
-                SELECT cc.canonical_key AS ck, COUNT(*) AS count
-                FROM history_plays p
-                JOIN history_tracks t ON t.id = p.track
+                SELECT cc.canonical_key AS ck, SUM(tc.cnt) AS count
+                FROM track_counts tc
+                JOIN history_tracks t ON t.id = tc.track_id
                 JOIN credit_canon cc ON cc.credit = t.credit
-                WHERE $where
                 GROUP BY cc.canonical_key
+            ),
+            cutoff AS (
+                SELECT count AS min_count FROM counts ORDER BY count DESC LIMIT 1 OFFSET $cutoffOffset
+            ),
+            top_counts AS (
+                SELECT ck, count FROM counts
+                WHERE count > COALESCE((SELECT min_count FROM cutoff), 0)
+                UNION ALL
+                SELECT ck, count FROM (
+                    SELECT ck, count FROM counts
+                    WHERE count = (SELECT min_count FROM cutoff)
+                    ORDER BY ck
+                    LIMIT $tieCap
+                )
             ),
             rep AS (
                 SELECT a.canonical_key AS ck, a.name AS disp_name, a.group_id AS gid,
@@ -1052,24 +1079,44 @@ private fun SQLiteDatabase.localHistoryRanks(
                 JOIN history_credit_artists ca ON ca.artist = a.id
                 JOIN history_tracks t ON t.credit = ca.credit
                 JOIN history_plays p ON p.track = t.id
-                WHERE a.name <> '' AND a.canonical_key IN (SELECT ck FROM counts)
+                WHERE a.name <> '' AND a.canonical_key IN (SELECT ck FROM top_counts)
                 GROUP BY a.id
             )
             SELECT c.count, COALESCE(g.display_name, rep.disp_name), NULL, NULL, lower(hex(c.ck)), g.id, rep.variants
-            FROM counts c
+            FROM top_counts c
             JOIN rep ON rep.ck = c.ck AND rep.rn = 1
             LEFT JOIN local_merge_groups g ON g.id = rep.gid
             ORDER BY c.count DESC, 2 COLLATE NOCASE, c.ck
-            LIMIT $limit
+            LIMIT $safeLimit
         """
         ListeningChartDimension.ALBUM -> """
-            WITH counts AS (
-                SELECT r.album_key AS ck, COUNT(*) AS count
+            WITH track_counts AS (
+                SELECT p.track AS track_id, COUNT(*) AS cnt
                 FROM history_plays p
-                JOIN history_tracks t ON t.id = p.track
+                WHERE $where
+                GROUP BY p.track
+            ),
+            counts AS (
+                SELECT r.album_key AS ck, SUM(tc.cnt) AS count
+                FROM track_counts tc
+                JOIN history_tracks t ON t.id = tc.track_id
                 JOIN history_releases r ON r.id = t.release
-                WHERE $where AND r.title IS NOT NULL AND r.title <> ''
+                WHERE r.title IS NOT NULL AND r.title <> ''
                 GROUP BY r.album_key
+            ),
+            cutoff AS (
+                SELECT count AS min_count FROM counts ORDER BY count DESC LIMIT 1 OFFSET $cutoffOffset
+            ),
+            top_counts AS (
+                SELECT ck, count FROM counts
+                WHERE count > COALESCE((SELECT min_count FROM cutoff), 0)
+                UNION ALL
+                SELECT ck, count FROM (
+                    SELECT ck, count FROM counts
+                    WHERE count = (SELECT min_count FROM cutoff)
+                    ORDER BY ck
+                    LIMIT $tieCap
+                )
             ),
             by_raw AS (
                 SELECT r.album_key AS ck, lower(r.title) || char(0) || lower(COALESCE(r.raw_artist, cr.label)) AS rk,
@@ -1079,7 +1126,7 @@ private fun SQLiteDatabase.localHistoryRanks(
                 JOIN history_tracks t ON t.release = r.id
                 JOIN history_credits cr ON cr.id = t.credit
                 JOIN history_plays p ON p.track = t.id
-                WHERE r.title IS NOT NULL AND r.title <> '' AND r.album_key IN (SELECT ck FROM counts)
+                WHERE r.title IS NOT NULL AND r.title <> '' AND r.album_key IN (SELECT ck FROM top_counts)
                 GROUP BY r.album_key, rk
             ),
             rep AS (
@@ -1089,19 +1136,39 @@ private fun SQLiteDatabase.localHistoryRanks(
                 FROM by_raw
             )
             SELECT c.count, COALESCE(g.display_name, rep.disp_name), COALESCE(g.display_artist, rep.disp_artist), NULL, lower(hex(c.ck)), g.id, rep.variants
-            FROM counts c
+            FROM top_counts c
             JOIN rep ON rep.ck = c.ck AND rep.rn = 1
             LEFT JOIN local_merge_groups g ON g.id = rep.gid
             ORDER BY c.count DESC, 2 COLLATE NOCASE, 3 COLLATE NOCASE, c.ck
-            LIMIT $limit
+            LIMIT $safeLimit
         """
         ListeningChartDimension.SONG -> """
-            WITH counts AS (
-                SELECT t.song_key AS ck, COUNT(*) AS count
+            WITH track_counts AS (
+                SELECT p.track AS track_id, COUNT(*) AS cnt
                 FROM history_plays p
-                JOIN history_tracks t ON t.id = p.track
-                WHERE $where AND t.title <> ''
+                WHERE $where
+                GROUP BY p.track
+            ),
+            counts AS (
+                SELECT t.song_key AS ck, SUM(tc.cnt) AS count
+                FROM track_counts tc
+                JOIN history_tracks t ON t.id = tc.track_id
+                WHERE t.title <> ''
                 GROUP BY t.song_key
+            ),
+            cutoff AS (
+                SELECT count AS min_count FROM counts ORDER BY count DESC LIMIT 1 OFFSET $cutoffOffset
+            ),
+            top_counts AS (
+                SELECT ck, count FROM counts
+                WHERE count > COALESCE((SELECT min_count FROM cutoff), 0)
+                UNION ALL
+                SELECT ck, count FROM (
+                    SELECT ck, count FROM counts
+                    WHERE count = (SELECT min_count FROM cutoff)
+                    ORDER BY ck
+                    LIMIT $tieCap
+                )
             ),
             by_raw AS (
                 SELECT t.song_key AS ck, t.text_key AS rk, t.title AS disp_name, cr.label AS disp_artist, t.group_id AS gid,
@@ -1109,7 +1176,7 @@ private fun SQLiteDatabase.localHistoryRanks(
                 FROM history_tracks t
                 JOIN history_credits cr ON cr.id = t.credit
                 JOIN history_plays p ON p.track = t.id
-                WHERE t.title <> '' AND t.song_key IN (SELECT ck FROM counts)
+                WHERE t.title <> '' AND t.song_key IN (SELECT ck FROM top_counts)
                 GROUP BY t.song_key, t.text_key
             ),
             rep AS (
@@ -1119,11 +1186,11 @@ private fun SQLiteDatabase.localHistoryRanks(
                 FROM by_raw
             )
             SELECT c.count, COALESCE(g.display_name, rep.disp_name), COALESCE(g.display_artist, rep.disp_artist), NULL, lower(hex(c.ck)), g.id, rep.variants
-            FROM counts c
+            FROM top_counts c
             JOIN rep ON rep.ck = c.ck AND rep.rn = 1
             LEFT JOIN local_merge_groups g ON g.id = rep.gid
             ORDER BY c.count DESC, 2 COLLATE NOCASE, 3 COLLATE NOCASE, c.ck
-            LIMIT $limit
+            LIMIT $safeLimit
         """
     }
     return rawQuery(sql, null).use { cursor ->

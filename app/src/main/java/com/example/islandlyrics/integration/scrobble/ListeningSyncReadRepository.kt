@@ -294,7 +294,14 @@ internal class ListeningSyncReadRepository(
             inFlight = job
             val cached = mutableDashboard.value.takeIf { it.account == account }
                 ?: ListeningDashboard(account, store.read(userName))
-            cached.copy(refreshing = false, issue = null, older = cached.older.copy(loading = false))
+            val footprintRevision = footprint.state.value.takeIf { it.account == account }?.history?.revision
+            val hasLocalMirror = footprintRevision != null || cached.localRevision != null
+            val willLoadLocal = hasLocalMirror && (
+                cached.localRevision != footprintRevision ||
+                    (chart != null && cached.snapshot.chart(chart, coveredOnly = true) == null) ||
+                    (overview && (cached.localPage == null || cached.localPage.request != localRequest))
+                )
+            cached.copy(refreshing = willLoadLocal, issue = null, older = cached.older.copy(loading = false))
                 .also { mutableDashboard.value = it }
         }
         val now = System.currentTimeMillis() / 1_000
@@ -357,7 +364,7 @@ internal class ListeningSyncReadRepository(
                 }
             }
             if (local != null) {
-                publish { local }
+                publish { local.copy(refreshing = false) }
                 if (refreshAllowed && playingDue) refreshPart {
                     val playing = api.playingNow(account.token, userName).getOrThrow()
                     val count = if (playing == null) null
