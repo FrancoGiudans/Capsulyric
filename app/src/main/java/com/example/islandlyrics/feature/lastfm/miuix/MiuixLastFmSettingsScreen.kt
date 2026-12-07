@@ -286,10 +286,11 @@ fun MiuixLastFmSettingsScreen(
                 }
             }
         }
-        when {
-            sync.overlay == ListeningSyncOverlay.HISTORY_TRANSFER -> MiuixHistoryTransferDialogs(sync)
-            sync.isDevice -> MiuixLocalListeningDialogs(sync)
-            else -> MiuixAccountOverlay(sync, dashboard, footprint)
+        MiuixHistoryTransferDialogs(sync)
+        if (sync.isDevice) {
+            MiuixLocalListeningDialogs(sync)
+        } else {
+            MiuixAccountOverlay(sync, dashboard, footprint)
         }
     }
 }

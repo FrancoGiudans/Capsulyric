@@ -115,6 +115,7 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
         return
     }
     val overlay = state.overlay ?: return
+    if (overlay == ListeningSyncOverlay.HISTORY_TRANSFER) return
     if (overlay == ListeningSyncOverlay.LOCAL_SETTINGS) {
         val context = LocalContext.current
         val related = LocalRelatedSettingsNavigator.current
@@ -211,203 +212,201 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
 internal fun MiuixHistoryTransferDialogs(state: ListeningSyncSettingsState) {
     val context = LocalContext.current
     val pickFiles = rememberHistoryTransferPicker(state)
+    val show = state.overlay == ListeningSyncOverlay.HISTORY_TRANSFER
     val direction = state.transferDirection
-    if (direction == null) {
-        MiuixBlurDialog(
-            show = true,
-            title = stringResource(R.string.history_transfer_title),
-            onDismissRequest = state::dismissTransfer,
-        ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+
+    MiuixBlurBottomSheet(
+        show = show,
+        title = stringResource(if (direction == null) R.string.history_transfer_title else state.transferDialogTitle()),
+        insideMargin = DpSize(12.dp, 16.dp),
+        allowDismiss = !state.transferBusy,
+        onDismissRequest = { if (!state.transferBusy) state.dismissTransfer() },
+    ) {
+        if (direction == null) {
+            Column(Modifier.fillMaxWidth()) {
                 for (option in state.platform.historyTransferOptions) {
-                    TextButton(
-                        text = stringResource(option.label),
+                    ArrowPreference(
+                        title = stringResource(option.label),
                         onClick = { state.selectTransferDirection(option.direction) },
-                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Spacer(Modifier.height(4.dp))
                 TextButton(
                     text = stringResource(android.R.string.cancel),
                     onClick = state::dismissTransfer,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                     colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
                 )
             }
-        }
-        return
-    }
-
-    val isApple = direction == HistoryTransferDirection.APPLE_TO_DEVICE
-    MiuixBlurDialog(
-        show = true,
-        title = stringResource(state.transferDialogTitle()),
-        onDismissRequest = { if (!state.transferBusy) state.dismissTransfer() },
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val error = state.transferError
-            val plan = state.transferCloudPlan
-            when {
-                state.transferBusy -> {
-                    val progress = state.transferProgress
-                    Text(
-                        text = stringResource(progress?.phase?.label() ?: R.string.history_transfer_working),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    LinearProgressIndicator(
-                        progress = progress?.fraction,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    val total = progress?.total?.takeIf { it > 0 }
-                    if (total != null) {
+        } else {
+            val isApple = direction == HistoryTransferDirection.APPLE_TO_DEVICE
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val error = state.transferError
+                val plan = state.transferCloudPlan
+                when {
+                    state.transferBusy -> {
+                        val progress = state.transferProgress
                         Text(
-                            text = stringResource(
-                                R.string.history_transfer_progress_count,
-                                listeningCount(progress.processed.toLong()),
-                                listeningCount(total.toLong()),
-                            ),
+                            text = stringResource(progress?.phase?.label() ?: R.string.history_transfer_working),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = progress?.fraction,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        val total = progress?.total?.takeIf { it > 0 }
+                        if (total != null) {
+                            Text(
+                                text = stringResource(
+                                    R.string.history_transfer_progress_count,
+                                    listeningCount(progress.processed.toLong()),
+                                    listeningCount(total.toLong()),
+                                ),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            text = stringResource(android.R.string.cancel),
+                            onClick = state::cancelTransfer,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
+                        )
+                    }
+                    state.transferResult != null -> {
+                        historyTransferResultLines(state).forEachIndexed { index, line ->
+                            Text(
+                                text = line,
+                                style = MiuixTheme.textStyles.body2,
+                                color = if (index == 0) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceSecondary,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            text = stringResource(R.string.lab_lyricify_import_done),
+                            onClick = state::finishTransfer,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
+                    error != null -> {
+                        Text(
+                            text = stringResource(error),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            text = stringResource(if (isApple) R.string.history_transfer_reselect_file else R.string.history_transfer_retry),
+                            onClick = if (isApple) pickFiles else state::retryTransfer,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                        TextButton(
+                            text = stringResource(android.R.string.cancel),
+                            onClick = state::dismissTransfer,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
+                        )
+                    }
+                    plan != null -> {
+                        val lines = historyTransferCloudPlanLines(plan)
+                        lines.forEachIndexed { index, line ->
+                            Text(
+                                text = line,
+                                style = MiuixTheme.textStyles.body2,
+                                color = if (index <= 1) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceSecondary,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            text = stringResource(R.string.history_transfer_start_upload),
+                            onClick = state::confirmTransfer,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                        TextButton(
+                            text = stringResource(android.R.string.cancel),
+                            onClick = state::dismissTransfer,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
+                        )
+                    }
+                    state.transferNeedsAccount -> {
+                        Text(
+                            text = stringResource(R.string.history_transfer_account_required),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            text = stringResource(R.string.history_transfer_open_account),
+                            onClick = state::openTransferAccount,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                        TextButton(
+                            text = stringResource(android.R.string.cancel),
+                            onClick = state::dismissTransfer,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
+                        )
+                    }
+                    state.transferNeedsConsent -> {
+                        Text(
+                            text = stringResource(R.string.history_transfer_consent),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            text = stringResource(R.string.history_transfer_allow),
+                            onClick = state::allowAndContinueTransfer,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                        TextButton(
+                            text = stringResource(android.R.string.cancel),
+                            onClick = state::dismissTransfer,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
+                        )
+                    }
+                    isApple -> {
+                        Text(
+                            text = stringResource(R.string.history_transfer_apple_guide_intro),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.history_transfer_apple_guide_steps),
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceSecondary,
                         )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        text = stringResource(android.R.string.cancel),
-                        onClick = state::cancelTransfer,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
-                    )
-                }
-                state.transferResult != null -> {
-                    historyTransferResultLines(state).forEachIndexed { index, line ->
-                        Text(
-                            text = line,
-                            style = MiuixTheme.textStyles.body2,
-                            color = if (index == 0) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceSecondary,
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(
+                            text = stringResource(R.string.history_transfer_files),
+                            onClick = pickFiles,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                        TextButton(
+                            text = stringResource(R.string.history_transfer_apple_request_data),
+                            onClick = { state.openApplePrivacyPage(context) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextButton(
+                            text = stringResource(android.R.string.cancel),
+                            onClick = state::dismissTransfer,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
                         )
                     }
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        text = stringResource(R.string.lab_lyricify_import_done),
-                        onClick = state::finishTransfer,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
-                error != null -> {
-                    Text(
-                        text = stringResource(error),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        text = stringResource(if (isApple) R.string.history_transfer_reselect_file else R.string.history_transfer_retry),
-                        onClick = if (isApple) pickFiles else state::retryTransfer,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                    TextButton(
-                        text = stringResource(android.R.string.cancel),
-                        onClick = state::dismissTransfer,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
-                    )
-                }
-                plan != null -> {
-                    val lines = historyTransferCloudPlanLines(plan)
-                    lines.forEachIndexed { index, line ->
-                        Text(
-                            text = line,
-                            style = MiuixTheme.textStyles.body2,
-                            color = if (index <= 1) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceSecondary,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        text = stringResource(R.string.history_transfer_start_upload),
-                        onClick = state::confirmTransfer,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                    TextButton(
-                        text = stringResource(android.R.string.cancel),
-                        onClick = state::dismissTransfer,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
-                    )
-                }
-                state.transferNeedsAccount -> {
-                    Text(
-                        text = stringResource(R.string.history_transfer_account_required),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        text = stringResource(R.string.history_transfer_open_account),
-                        onClick = state::openTransferAccount,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                    TextButton(
-                        text = stringResource(android.R.string.cancel),
-                        onClick = state::dismissTransfer,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
-                    )
-                }
-                state.transferNeedsConsent -> {
-                    Text(
-                        text = stringResource(R.string.history_transfer_consent),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        text = stringResource(R.string.history_transfer_allow),
-                        onClick = state::allowAndContinueTransfer,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                    TextButton(
-                        text = stringResource(android.R.string.cancel),
-                        onClick = state::dismissTransfer,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
-                    )
-                }
-                isApple -> {
-                    Text(
-                        text = stringResource(R.string.history_transfer_apple_guide_intro),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.history_transfer_apple_guide_steps),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        text = stringResource(R.string.history_transfer_files),
-                        onClick = pickFiles,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                    TextButton(
-                        text = stringResource(R.string.history_transfer_apple_request_data),
-                        onClick = { state.openApplePrivacyPage(context) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextButton(
-                        text = stringResource(android.R.string.cancel),
-                        onClick = state::dismissTransfer,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceVariantActions),
-                    )
                 }
             }
         }
