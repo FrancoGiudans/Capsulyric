@@ -92,9 +92,14 @@ internal class LocalListeningHistoryRepository private constructor(private val c
         }
     }
 
-    suspend fun saveProfileAvatar(uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        LocalListeningProfileStore.saveAvatarFromUri(context, uri)
+    suspend fun decodeProfileAvatarSource(uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+        LocalListeningProfileStore.decodeAvatarSource(context, uri)
     }
+
+    suspend fun saveCroppedProfileAvatar(source: Bitmap, transform: LocalAvatarCropTransform): Boolean =
+        withContext(Dispatchers.IO) {
+            LocalListeningProfileStore.saveCroppedAvatar(context, source, transform)
+        }
 
     suspend fun clearProfileAvatar() = withContext(Dispatchers.IO) {
         LocalListeningProfileStore.clearAvatar(context)

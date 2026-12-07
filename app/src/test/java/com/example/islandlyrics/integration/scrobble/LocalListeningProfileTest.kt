@@ -49,6 +49,54 @@ class LocalListeningProfileTest {
         assertArrayEquals(intArrayOf(0, 0, 256), centerCropSquareBounds(256, 256))
     }
 
+    @Test fun avatarCropZoomKeepsGesturePivotFixed() {
+        val crop = transformAvatarCropGesture(
+            sourceWidth = 400,
+            sourceHeight = 200,
+            transform = LocalAvatarCropTransform(),
+            pivotX = 0.25f,
+            pivotY = -0.25f,
+            panX = 0f,
+            panY = 0f,
+            zoom = 2f,
+            rotationDegrees = 0f,
+        )
+        assertEquals(2f, crop.scale, 0.0001f)
+        assertEquals(-0.25f, crop.offsetX, 0.0001f)
+        assertEquals(0.25f, crop.offsetY, 0.0001f)
+    }
+
+    @Test fun avatarCropPanStaysInsideRotatedImage() {
+        val crop = clampAvatarCropTransform(
+            sourceWidth = 400,
+            sourceHeight = 200,
+            transform = LocalAvatarCropTransform(offsetX = 3f, offsetY = -2f, quarterTurns = 1),
+        )
+        assertEquals(0f, crop.offsetX, 0.0001f)
+        assertEquals(-0.5f, crop.offsetY, 0.0001f)
+    }
+
+    @Test fun avatarCropTwistCrossesQuarterTurnsAndKeepsTheSelectedCenter() {
+        val start = LocalAvatarCropTransform(scale = 2f, offsetX = 0.25f, quarterTurns = 3)
+        val crop = transformAvatarCropGesture(
+            sourceWidth = 400,
+            sourceHeight = 200,
+            transform = start,
+            pivotX = 0f,
+            pivotY = 0f,
+            panX = 0f,
+            panY = 0f,
+            zoom = 1f,
+            rotationDegrees = 110f,
+        )
+        assertEquals(0, crop.quarterTurns)
+        assertEquals(20f, crop.fineRotationDegrees, 0.0001f)
+        val rotated = rotateAvatarCropQuarterTurn(400, 200, crop, deltaQuarters = 1)
+        assertEquals(110f, rotated.totalRotationDegrees, 0.0001f)
+        assertEquals(-crop.offsetY, rotated.offsetX, 0.0001f)
+        assertEquals(crop.offsetX, rotated.offsetY, 0.0001f)
+    }
+
     @Test fun listeningProfileSummaryIntegratesLocalNameAndAvatarRevision() {
         val localOnly = resolveListeningProfileSummary(
             ListeningProfileSnapshot(

@@ -40,8 +40,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -50,6 +52,7 @@ import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
+import com.example.islandlyrics.feature.lastfm.LocalAvatarCropPreview
 import com.example.islandlyrics.feature.lastfm.firstAvatarGlyph
 import com.example.islandlyrics.feature.lastfm.historyTransferCloudPlanLines
 import com.example.islandlyrics.feature.lastfm.historyTransferResultLines
@@ -277,13 +280,16 @@ internal fun MiuixLocalProfileSheet(state: ListeningSyncSettingsState) {
         uri?.let(state::selectLocalAvatar)
     }
     val show = state.overlay == ListeningSyncOverlay.LOCAL_PROFILE
+    val crop = state.localAvatarCrop
+    val focusManager = LocalFocusManager.current
     val localAvatar = rememberLocalProfileAvatar(state.localAvatarRevision)
     val previewInitial = firstAvatarGlyph(state.localProfileNameDraft.ifBlank { state.localProfileName })
 
     MiuixBlurBottomSheet(
         show = show,
         modifier = Modifier.imePadding(),
-        title = stringResource(R.string.local_listening_profile_title),
+        title = stringResource(if (crop == null) R.string.local_listening_profile_title
+            else R.string.local_listening_avatar_crop_title),
         insideMargin = DpSize(24.dp, 18.dp),
         allowDismiss = !state.localProfileSaving,
         onDismissRequest = state::dismissLocalProfile,
@@ -293,6 +299,55 @@ internal fun MiuixLocalProfileSheet(state: ListeningSyncSettingsState) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (crop != null) {
+                val colors = MiuixTheme.colorScheme
+                LocalAvatarCropPreview(
+                    crop = crop,
+                    background = colors.primary.copy(alpha = 0.16f).compositeOver(colors.surface),
+                    scrim = colors.windowDimming.copy(alpha = 0.62f),
+                    outline = colors.onSurface,
+                    enabled = !state.localProfileSaving,
+                )
+                Text(
+                    text = stringResource(R.string.local_listening_avatar_crop_hint),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(
+                        text = stringResource(R.string.local_listening_avatar_rotate),
+                        onClick = crop::rotateClockwise,
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.localProfileSaving,
+                    )
+                    TextButton(
+                        text = stringResource(R.string.local_listening_avatar_reset),
+                        onClick = crop::reset,
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.localProfileSaving,
+                    )
+                }
+                if (state.localProfileSaving) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                state.localProfileError?.let { errorRes ->
+                    Text(stringResource(errorRes), color = colors.error, style = MiuixTheme.textStyles.footnote1)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(
+                        text = stringResource(android.R.string.cancel),
+                        onClick = state::dismissLocalProfile,
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.localProfileSaving,
+                    )
+                    TextButton(
+                        text = stringResource(R.string.local_listening_avatar_apply),
+                        onClick = state::saveLocalAvatarCrop,
+                        modifier = Modifier.weight(1f),
+                        enabled = !state.localProfileSaving,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+                return@Column
+            }
             Box(
                 modifier = Modifier
                     .size(72.dp)
@@ -334,6 +389,7 @@ internal fun MiuixLocalProfileSheet(state: ListeningSyncSettingsState) {
                 TextButton(
                     text = stringResource(R.string.local_listening_avatar_choose),
                     onClick = {
+                        focusManager.clearFocus()
                         pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                     modifier = Modifier.weight(1f),
@@ -349,6 +405,7 @@ internal fun MiuixLocalProfileSheet(state: ListeningSyncSettingsState) {
                     )
                 }
             }
+            if (state.localProfileSaving) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             state.localProfileError?.let { errorRes ->
                 Text(
                     text = stringResource(errorRes),

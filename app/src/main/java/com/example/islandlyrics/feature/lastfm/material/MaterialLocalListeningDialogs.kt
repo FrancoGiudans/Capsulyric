@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -75,6 +76,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.islandlyrics.R
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
+import com.example.islandlyrics.feature.lastfm.LocalAvatarCropPreview
 import com.example.islandlyrics.feature.lastfm.firstAvatarGlyph
 import com.example.islandlyrics.feature.lastfm.historyTransferCloudPlanLines
 import com.example.islandlyrics.feature.lastfm.historyTransferResultLines
@@ -165,6 +167,8 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
     }
     val overlay = state.overlay ?: return
     if (overlay == ListeningSyncOverlay.LOCAL_PROFILE) {
+        val crop = state.localAvatarCrop
+        val focusManager = LocalFocusManager.current
         val localAvatar = rememberLocalProfileAvatar(state.localAvatarRevision)
         val previewInitial = firstAvatarGlyph(state.localProfileNameDraft.ifBlank { state.localProfileName })
         MaterialBlurAlertDialog(
@@ -173,13 +177,44 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
                 dismissOnBackPress = !state.localProfileSaving,
                 dismissOnClickOutside = !state.localProfileSaving,
             ),
-            title = { Text(stringResource(R.string.local_listening_profile_title)) },
+            title = {
+                Text(stringResource(if (crop == null) R.string.local_listening_profile_title
+                    else R.string.local_listening_avatar_crop_title))
+            },
             text = {
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    if (crop != null) {
+                        val colors = MaterialTheme.colorScheme
+                        LocalAvatarCropPreview(
+                            crop = crop,
+                            background = colors.primaryContainer,
+                            scrim = colors.scrim.copy(alpha = 0.62f),
+                            outline = colors.onPrimaryContainer,
+                            enabled = !state.localProfileSaving,
+                        )
+                        Text(
+                            text = stringResource(R.string.local_listening_avatar_crop_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = crop::rotateClockwise, enabled = !state.localProfileSaving) {
+                                Text(stringResource(R.string.local_listening_avatar_rotate))
+                            }
+                            TextButton(onClick = crop::reset, enabled = !state.localProfileSaving) {
+                                Text(stringResource(R.string.local_listening_avatar_reset))
+                            }
+                        }
+                        if (state.localProfileSaving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        state.localProfileError?.let { errorRes ->
+                            Text(stringResource(errorRes), color = colors.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        return@Column
+                    }
                     Box(
                         modifier = Modifier
                             .size(72.dp)
@@ -217,6 +252,7 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
+                                focusManager.clearFocus()
                                 pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
                             enabled = !state.localProfileSaving,
@@ -235,6 +271,7 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
                             }
                         }
                     }
+                    if (state.localProfileSaving) LinearProgressIndicator(Modifier.fillMaxWidth())
                     state.localProfileError?.let { errorRes ->
                         Text(
                             text = stringResource(errorRes),
@@ -264,8 +301,11 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = state::saveLocalProfileName, enabled = !state.localProfileSaving) {
-                    Text(stringResource(android.R.string.ok))
+                TextButton(
+                    onClick = if (crop == null) state::saveLocalProfileName else state::saveLocalAvatarCrop,
+                    enabled = !state.localProfileSaving,
+                ) {
+                    Text(stringResource(if (crop == null) android.R.string.ok else R.string.local_listening_avatar_apply))
                 }
             },
         )

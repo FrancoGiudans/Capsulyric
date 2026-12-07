@@ -529,6 +529,8 @@ internal class ListeningSyncSettingsState(
     var localProfileNameDraft by mutableStateOf("")
     var localProfileSaving by mutableStateOf(false)
         private set
+    var localAvatarCrop by mutableStateOf<LocalAvatarCropState?>(null)
+        private set
     var localProfileError by mutableStateOf<Int?>(null)
         private set
     private var returnToSettingsFromProfile = false
@@ -715,6 +717,10 @@ internal class ListeningSyncSettingsState(
 
     fun dismissLocalProfile() {
         if (overlay != ListeningSyncOverlay.LOCAL_PROFILE || localProfileSaving) return
+        if (localAvatarCrop != null) {
+            discardLocalAvatarCrop()
+            return
+        }
         val backToSettings = returnToSettingsFromProfile
         returnToSettingsFromProfile = false
         localProfileError = null
@@ -730,14 +736,44 @@ internal class ListeningSyncSettingsState(
     }
 
     fun selectLocalAvatar(uri: Uri) {
-        if (localProfileSaving) return
+        if (overlay != ListeningSyncOverlay.LOCAL_PROFILE || localProfileSaving || localAvatarCrop != null) return
         localProfileSaving = true
         localProfileError = null
         scope.launch {
             try {
-                val ok = device.saveProfileAvatar(uri)
-                localAvatarRevision = device.avatarRevision
-                if (!ok) localProfileError = R.string.local_listening_avatar_save_failed
+                val source = device.decodeProfileAvatarSource(uri)
+                if (overlay != ListeningSyncOverlay.LOCAL_PROFILE) return@launch
+                if (source == null) {
+                    localProfileError = R.string.local_listening_avatar_open_failed
+                } else {
+                    localAvatarCrop = LocalAvatarCropState(source)
+                }
+            } finally {
+                localProfileSaving = false
+            }
+        }
+    }
+
+    fun discardLocalAvatarCrop() {
+        if (localProfileSaving) return
+        localAvatarCrop = null
+        localProfileError = null
+    }
+
+    fun saveLocalAvatarCrop() {
+        val crop = localAvatarCrop ?: return
+        if (localProfileSaving) return
+        val transform = crop.transform
+        localProfileSaving = true
+        localProfileError = null
+        scope.launch {
+            try {
+                if (device.saveCroppedProfileAvatar(crop.source, transform)) {
+                    localAvatarRevision = device.avatarRevision
+                    localAvatarCrop = null
+                } else {
+                    localProfileError = R.string.local_listening_avatar_save_failed
+                }
             } finally {
                 localProfileSaving = false
             }
@@ -1339,6 +1375,7 @@ internal class ListeningSyncSettingsState(
             apiSecret = lastFmCredentials.apiSecret
         }
         pendingLocalRecord = null
+        localAvatarCrop = null
         keepMergeRulesOnClear = false
         mergeState.dismissDialogs()
         overlay = null

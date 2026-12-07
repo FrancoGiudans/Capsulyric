@@ -1794,6 +1794,15 @@
     <string name="local_listening_username_label">本機使用者名稱</string>
     <string name="local_listening_username_hint">僅在本機顯示，留空則恢復預設名稱。</string>
     <string name="local_listening_avatar_choose">選擇頭像</string>
+    <string name="local_listening_avatar_crop_title">裁剪頭像</string>
+    <string name="local_listening_avatar_crop_preview">圓形頭像預覽</string>
+    <string name="local_listening_avatar_crop_hint">拖曳調整位置，雙指縮放或旋轉。</string>
+    <string name="local_listening_avatar_rotate">旋轉 90°</string>
+    <string name="local_listening_avatar_reset">重設</string>
+    <string name="local_listening_avatar_apply">使用此照片</string>
+    <string name="local_listening_avatar_zoom_in">放大</string>
+    <string name="local_listening_avatar_zoom_out">縮小</string>
+    <string name="local_listening_avatar_open_failed">無法開啟所選圖片。</string>
     <string name="local_listening_avatar_remove">移除頭像</string>
     <string name="local_listening_avatar_save_failed">無法將所選圖片儲存為頭像。</string>
 </resources>

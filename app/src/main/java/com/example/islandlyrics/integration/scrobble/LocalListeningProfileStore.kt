@@ -22,7 +22,10 @@ package com.example.islandlyrics.integration.scrobble
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.net.Uri
 import androidx.core.content.edit
 import com.example.islandlyrics.core.settings.AppPreferences
@@ -31,8 +34,14 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 internal const val MAX_LOCAL_PROFILE_NAME_CODE_POINTS = 40
+internal const val MIN_AVATAR_CROP_SCALE = 1f
+internal const val MAX_AVATAR_CROP_SCALE = 5f
+internal const val MAX_AVATAR_FINE_ROTATION_DEGREES = 45f
 
 private val PROFILE_WHITESPACE_REGEX = Regex("""[\s\r\n\t]+""")
 
@@ -55,8 +64,138 @@ internal fun centerCropSquareBounds(width: Int, height: Int): IntArray {
     return intArrayOf(left, top, size)
 }
 
+internal data class LocalAvatarCropTransform(
+    val scale: Float = MIN_AVATAR_CROP_SCALE,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val quarterTurns: Int = 0,
+    val fineRotationDegrees: Float = 0f,
+) {
+    val totalRotationDegrees: Float get() = quarterTurns * 90f + fineRotationDegrees
+}
+
+internal fun clampAvatarCropTransform(
+    sourceWidth: Int,
+    sourceHeight: Int,
+    transform: LocalAvatarCropTransform,
+): LocalAvatarCropTransform {
+    require(sourceWidth > 0 && sourceHeight > 0)
+    val cleanScale = (if (transform.scale.isFinite()) transform.scale else MIN_AVATAR_CROP_SCALE)
+        .coerceIn(MIN_AVATAR_CROP_SCALE, MAX_AVATAR_CROP_SCALE)
+    val cleanFine = (if (transform.fineRotationDegrees.isFinite()) transform.fineRotationDegrees else 0f)
+        .coerceIn(-MAX_AVATAR_FINE_ROTATION_DEGREES, MAX_AVATAR_FINE_ROTATION_DEGREES)
+    val cleanTurns = ((transform.quarterTurns % 4) + 4) % 4
+    val cleanOffsetX = if (transform.offsetX.isFinite()) transform.offsetX else 0f
+    val cleanOffsetY = if (transform.offsetY.isFinite()) transform.offsetY else 0f
+
+    val theta = Math.toRadians((cleanTurns * 90f + cleanFine).toDouble())
+    val cosTheta = cos(theta).toFloat()
+    val sinTheta = sin(theta).toFloat()
+    val minSide = minOf(sourceWidth, sourceHeight).toFloat()
+    val maxLocalX = maxOf(0f, (sourceWidth * cleanScale) / (2f * minSide) - 0.5f)
+    val maxLocalY = maxOf(0f, (sourceHeight * cleanScale) / (2f * minSide) - 0.5f)
+
+    val localX = (-cleanOffsetX * cosTheta - cleanOffsetY * sinTheta).coerceIn(-maxLocalX, maxLocalX)
+    val localY = (cleanOffsetX * sinTheta - cleanOffsetY * cosTheta).coerceIn(-maxLocalY, maxLocalY)
+
+    val clampedOffsetX = -localX * cosTheta + localY * sinTheta
+    val clampedOffsetY = -localX * sinTheta - localY * cosTheta
+    return LocalAvatarCropTransform(
+        scale = cleanScale,
+        offsetX = normalizeZero(clampedOffsetX),
+        offsetY = normalizeZero(clampedOffsetY),
+        quarterTurns = cleanTurns,
+        fineRotationDegrees = normalizeZero(cleanFine),
+    )
+}
+
+internal fun rotateAvatarCropQuarterTurn(
+    sourceWidth: Int,
+    sourceHeight: Int,
+    transform: LocalAvatarCropTransform,
+    deltaQuarters: Int,
+): LocalAvatarCropTransform {
+    val cleanDelta = ((deltaQuarters % 4) + 4) % 4
+    val nextTurns = (((transform.quarterTurns + deltaQuarters) % 4) + 4) % 4
+    val (nextX, nextY) = when (cleanDelta) {
+        1 -> -transform.offsetY to transform.offsetX
+        2 -> -transform.offsetX to -transform.offsetY
+        3 -> transform.offsetY to -transform.offsetX
+        else -> transform.offsetX to transform.offsetY
+    }
+    return clampAvatarCropTransform(
+        sourceWidth = sourceWidth,
+        sourceHeight = sourceHeight,
+        transform = transform.copy(
+            offsetX = nextX,
+            offsetY = nextY,
+            quarterTurns = nextTurns,
+        ),
+    )
+}
+
+internal fun transformAvatarCropGesture(
+    sourceWidth: Int,
+    sourceHeight: Int,
+    transform: LocalAvatarCropTransform,
+    pivotX: Float,
+    pivotY: Float,
+    panX: Float,
+    panY: Float,
+    zoom: Float,
+    rotationDegrees: Float,
+): LocalAvatarCropTransform {
+    val scale = (transform.scale * zoom).coerceIn(MIN_AVATAR_CROP_SCALE, MAX_AVATAR_CROP_SCALE)
+    val scaleChange = scale / transform.scale
+    val angle = transform.totalRotationDegrees + rotationDegrees
+    val turns = (angle / 90f).roundToInt()
+    val radians = Math.toRadians(rotationDegrees.toDouble())
+    val cosTheta = cos(radians).toFloat()
+    val sinTheta = sin(radians).toFloat()
+    // Keep the image point under the previous gesture centroid under the new centroid.
+    val x = transform.offsetX - pivotX
+    val y = transform.offsetY - pivotY
+    return clampAvatarCropTransform(
+        sourceWidth,
+        sourceHeight,
+        LocalAvatarCropTransform(
+            scale = scale,
+            offsetX = pivotX + panX + (x * cosTheta - y * sinTheta) * scaleChange,
+            offsetY = pivotY + panY + (x * sinTheta + y * cosTheta) * scaleChange,
+            quarterTurns = turns,
+            fineRotationDegrees = angle - turns * 90f,
+        ),
+    )
+}
+
+internal fun buildAvatarCropMatrix(
+    sourceWidth: Int,
+    sourceHeight: Int,
+    outputDiameter: Float,
+    centerX: Float,
+    centerY: Float,
+    transform: LocalAvatarCropTransform,
+    outMatrix: Matrix = Matrix(),
+): Matrix {
+    val clamped = clampAvatarCropTransform(sourceWidth, sourceHeight, transform)
+    val baseScale = outputDiameter / minOf(sourceWidth, sourceHeight).toFloat()
+    val totalScale = baseScale * clamped.scale
+    outMatrix.reset()
+    outMatrix.postTranslate(-sourceWidth / 2f, -sourceHeight / 2f)
+    outMatrix.postScale(totalScale, totalScale)
+    outMatrix.postRotate(clamped.totalRotationDegrees)
+    outMatrix.postTranslate(
+        centerX + clamped.offsetX * outputDiameter,
+        centerY + clamped.offsetY * outputDiameter,
+    )
+    return outMatrix
+}
+
+private fun normalizeZero(value: Float): Float = if (value == 0f) 0f else value
+
 internal object LocalListeningProfileStore {
     private const val AVATAR_EDGE = 256
+    private const val MAX_CROP_SOURCE_EDGE = 1280
     private const val MAX_AVATAR_BYTES = 256 * 1024
     private val lock = Any()
 
@@ -69,62 +208,65 @@ internal object LocalListeningProfileStore {
         runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
     }
 
-    fun saveAvatarFromUri(context: Context, uri: Uri): Boolean = synchronized(lock) {
+    fun decodeAvatarSource(context: Context, uri: Uri): Bitmap? {
         val app = context.applicationContext
-        return@synchronized try {
+        return try {
             val source = ImageDecoder.createSource(app.contentResolver, uri)
-            val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val minSide = minOf(info.size.width, info.size.height)
-                if (minSide > AVATAR_EDGE * 2) {
-                    val targetW = (info.size.width.toLong() * AVATAR_EDGE / minSide).toInt().coerceAtLeast(1)
-                    val targetH = (info.size.height.toLong() * AVATAR_EDGE / minSide).toInt().coerceAtLeast(1)
+                val maxSide = maxOf(info.size.width, info.size.height)
+                if (maxSide > MAX_CROP_SOURCE_EDGE) {
+                    val targetW = (info.size.width.toLong() * MAX_CROP_SOURCE_EDGE / maxSide)
+                        .toInt().coerceAtLeast(1)
+                    val targetH = (info.size.height.toLong() * MAX_CROP_SOURCE_EDGE / maxSide)
+                        .toInt().coerceAtLeast(1)
                     decoder.setTargetSize(targetW, targetH)
                 }
             }
-            try {
-                val bounds = centerCropSquareBounds(decoded.width, decoded.height)
-                val cropped = if (
-                    bounds[0] == 0 && bounds[1] == 0 &&
-                    decoded.width == bounds[2] && decoded.height == bounds[2]
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveCroppedAvatar(
+        context: Context,
+        source: Bitmap,
+        transform: LocalAvatarCropTransform,
+    ): Boolean = synchronized(lock) {
+        val app = context.applicationContext
+        if (source.isRecycled || source.width <= 0 || source.height <= 0) return@synchronized false
+        val outputBitmap = Bitmap.createBitmap(AVATAR_EDGE, AVATAR_EDGE, Bitmap.Config.ARGB_8888)
+        return@synchronized try {
+            val canvas = Canvas(outputBitmap)
+            val matrix = buildAvatarCropMatrix(
+                sourceWidth = source.width,
+                sourceHeight = source.height,
+                outputDiameter = AVATAR_EDGE.toFloat(),
+                centerX = AVATAR_EDGE / 2f,
+                centerY = AVATAR_EDGE / 2f,
+                transform = transform,
+            )
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(source, matrix, paint)
+            val byteStream = ByteArrayOutputStream()
+            var encoded: ByteArray? = null
+            for (quality in listOf(85, 72, 58)) {
+                byteStream.reset()
+                if (outputBitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, byteStream) &&
+                    byteStream.size() in 1..MAX_AVATAR_BYTES
                 ) {
-                    decoded
-                } else {
-                    Bitmap.createBitmap(decoded, bounds[0], bounds[1], bounds[2], bounds[2])
+                    encoded = byteStream.toByteArray()
+                    break
                 }
-                try {
-                    val scaled = if (cropped.width != AVATAR_EDGE || cropped.height != AVATAR_EDGE) {
-                        Bitmap.createScaledBitmap(cropped, AVATAR_EDGE, AVATAR_EDGE, true)
-                    } else {
-                        cropped
-                    }
-                    try {
-                        val output = ByteArrayOutputStream()
-                        var encoded: ByteArray? = null
-                        for (quality in listOf(85, 72, 58)) {
-                            output.reset()
-                            if (scaled.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, output) &&
-                                output.size() in 1..MAX_AVATAR_BYTES
-                            ) {
-                                encoded = output.toByteArray()
-                                break
-                            }
-                        }
-                        val bytes = encoded ?: return@synchronized false
-                        writeAtomically(avatarFile(app), bytes)
-                        bumpAvatarRevision(app)
-                        true
-                    } finally {
-                        if (scaled !== cropped) scaled.recycle()
-                    }
-                } finally {
-                    if (cropped !== decoded) cropped.recycle()
-                }
-            } finally {
-                decoded.recycle()
             }
+            val bytes = encoded ?: return@synchronized false
+            writeAtomically(avatarFile(app), bytes)
+            bumpAvatarRevision(app)
+            true
         } catch (_: Exception) {
             false
+        } finally {
+            outputBitmap.recycle()
         }
     }
 

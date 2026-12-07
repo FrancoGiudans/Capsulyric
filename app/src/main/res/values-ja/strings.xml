@@ -1794,6 +1794,15 @@
     <string name="local_listening_username_label">ローカルユーザー名</string>
     <string name="local_listening_username_hint">この端末にのみ表示されます。空欄にすると既定の名前になります。</string>
     <string name="local_listening_avatar_choose">アバターを選択</string>
+    <string name="local_listening_avatar_crop_title">アバターを切り抜く</string>
+    <string name="local_listening_avatar_crop_preview">円形のアバタープレビュー</string>
+    <string name="local_listening_avatar_crop_hint">ドラッグで移動し、2 本指で拡大・縮小や回転ができます。</string>
+    <string name="local_listening_avatar_rotate">90° 回転</string>
+    <string name="local_listening_avatar_reset">リセット</string>
+    <string name="local_listening_avatar_apply">この写真を使う</string>
+    <string name="local_listening_avatar_zoom_in">拡大</string>
+    <string name="local_listening_avatar_zoom_out">縮小</string>
+    <string name="local_listening_avatar_open_failed">選択した画像を開けませんでした。</string>
     <string name="local_listening_avatar_remove">アバターを削除</string>
     <string name="local_listening_avatar_save_failed">選択した画像をアバターとして保存できませんでした。</string>
 </resources>

@@ -1833,6 +1833,15 @@
     <string name="local_listening_username_label">本地用户名</string>
     <string name="local_listening_username_hint">仅在本机显示，留空则恢复默认名称。</string>
     <string name="local_listening_avatar_choose">选择头像</string>
+    <string name="local_listening_avatar_crop_title">裁剪头像</string>
+    <string name="local_listening_avatar_crop_preview">圆形头像预览</string>
+    <string name="local_listening_avatar_crop_hint">拖动调整位置，双指缩放或旋转。</string>
+    <string name="local_listening_avatar_rotate">旋转 90°</string>
+    <string name="local_listening_avatar_reset">重置</string>
+    <string name="local_listening_avatar_apply">使用此照片</string>
+    <string name="local_listening_avatar_zoom_in">放大</string>
+    <string name="local_listening_avatar_zoom_out">缩小</string>
+    <string name="local_listening_avatar_open_failed">无法打开所选图片。</string>
     <string name="local_listening_avatar_remove">移除头像</string>
     <string name="local_listening_avatar_save_failed">无法将所选图片保存为头像。</string>
 </resources>
