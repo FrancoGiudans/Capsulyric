@@ -131,6 +131,8 @@ import com.example.islandlyrics.R
 import com.example.islandlyrics.feature.lastfm.LOCAL_LISTENING_SEARCH_TARGET
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryRow
+import com.example.islandlyrics.feature.lastfm.ListeningCardHorizontalPadding
+import com.example.islandlyrics.feature.lastfm.ListeningSectionTopSpacing
 import com.example.islandlyrics.feature.lastfm.ListeningSyncCover
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
 import com.example.islandlyrics.feature.lastfm.ListeningSyncPlatform
@@ -519,8 +521,9 @@ private fun MaterialSwitchRow(
 @Composable
 private fun MaterialHistoryHeader(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard, now: Long) {
     Row(
-        Modifier.fillMaxWidth().clip(listeningRowShape(first = true, last = false))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().padding(top = ListeningSectionTopSpacing)
+            .clip(listeningRowShape(first = true, last = false))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = ListeningCardHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.listening_sync_recent), style = MaterialTheme.typography.titleSmall, maxLines = 1)

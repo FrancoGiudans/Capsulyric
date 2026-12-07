@@ -79,6 +79,8 @@ import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.lastfm.LOCAL_LISTENING_SEARCH_TARGET
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryRow
+import com.example.islandlyrics.feature.lastfm.ListeningCardHorizontalPadding
+import com.example.islandlyrics.feature.lastfm.ListeningSectionTopSpacing
 import com.example.islandlyrics.feature.lastfm.ListeningSyncCover
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
 import com.example.islandlyrics.feature.lastfm.ListeningSyncPlatform
@@ -466,8 +468,9 @@ private fun MiuixHistoryHeader(sync: ListeningSyncSettingsState, dashboard: List
     val colors = MiuixTheme.colorScheme
     val textStyles = MiuixTheme.textStyles
     Row(
-        Modifier.fillMaxWidth().clip(listeningRowShape(first = true, last = false))
-            .background(colors.surfaceContainer).padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().padding(top = ListeningSectionTopSpacing)
+            .clip(listeningRowShape(first = true, last = false))
+            .background(colors.surfaceContainer).padding(horizontal = ListeningCardHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.listening_sync_recent), style = textStyles.title4, maxLines = 1)

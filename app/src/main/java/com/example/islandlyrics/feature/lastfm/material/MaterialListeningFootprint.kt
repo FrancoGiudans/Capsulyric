@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Button
@@ -45,6 +46,8 @@ import com.example.islandlyrics.feature.lastfm.FootprintDots
 import com.example.islandlyrics.feature.lastfm.FootprintHeatGrid
 import com.example.islandlyrics.feature.lastfm.FootprintHourBars
 import com.example.islandlyrics.feature.lastfm.FootprintRegionBar
+import com.example.islandlyrics.feature.lastfm.ListeningCardHorizontalPadding
+import com.example.islandlyrics.feature.lastfm.ListeningSectionTopSpacing
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.footprintDate
 import com.example.islandlyrics.feature.lastfm.footprintDateTime
@@ -198,7 +201,20 @@ private fun MaterialFootprintTotals(stats: FootprintStats) {
                 Text(stringResource(R.string.footprint_milestone,
                     listeningCount(milestone.remaining), listeningCount(milestone.next)), style = MaterialTheme.typography.bodySmall)
             }
-            MaterialFootprintMetric(R.string.footprint_year_to_date, listeningCount(stats.yearToDate), Modifier.weight(1f).fillMaxHeight())
+            MaterialFootprintMetric(
+                R.string.footprint_year_to_date,
+                stringResource(R.string.footprint_tracks_value, listeningCount(stats.yearToDate)),
+                Modifier.weight(1f).fillMaxHeight(),
+            ) {
+                Text(
+                    stringResource(R.string.footprint_active_day_count, listeningCount(stats.yearActiveDays.toLong())),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    stringResource(R.string.footprint_daily_average, footprintNumber(stats.yearDailyAverage)),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MaterialFootprintMetric(R.string.footprint_peak_day, listeningCount(stats.peak?.value ?: 0L), Modifier.weight(1f).fillMaxHeight()) {
@@ -222,7 +238,7 @@ private fun MaterialFootprintMetric(
     modifier: Modifier,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
-    MaterialFootprintCard(modifier, top = 0) {
+    MaterialFootprintCard(modifier, top = 0.dp) {
         Text(stringResource(label), style = MaterialTheme.typography.bodySmall)
         Text(value, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold))
         content()
@@ -421,11 +437,15 @@ private fun MaterialFootprintColors() = FootprintColors(
 @Composable
 private fun MaterialFootprintCard(
     modifier: Modifier = Modifier,
-    top: Int = 8,
+    top: Dp = ListeningSectionTopSpacing,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ListeningCard(modifier.fillMaxWidth().padding(top = top.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    ListeningCard(modifier.fillMaxWidth().padding(top = top)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = ListeningCardHorizontalPadding, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
     }
 }
 

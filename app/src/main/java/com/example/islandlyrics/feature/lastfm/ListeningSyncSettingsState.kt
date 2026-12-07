@@ -10,6 +10,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -430,9 +431,15 @@ internal class ListeningSyncSettingsState(
     var localSplitArtists by mutableStateOf(device.splitArtistsEnabled)
         private set
     var keepMergeRulesOnClear by mutableStateOf(false)
-    val mergeState = LocalListeningMergeState(device, scope) { message ->
-        notices[ListeningSyncPlatform.DEVICE] = message
-    }
+    val mergeState = LocalListeningMergeState(
+        device,
+        scope,
+        onGlobalNotice = { notices[ListeningSyncPlatform.DEVICE] = it },
+        onRuleSaved = {
+            notices.remove(ListeningSyncPlatform.DEVICE)
+            Toast.makeText(context, R.string.local_merge_saved, Toast.LENGTH_SHORT).show()
+        },
+    )
     private var devicePauseReason by mutableStateOf<Int?>(null)
     private var pendingLocalRecord by mutableStateOf<ListeningRecord?>(null)
     private var deviceLoadGeneration = 0L

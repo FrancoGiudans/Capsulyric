@@ -77,6 +77,9 @@ internal data class FootprintColors(val empty: Color, val active: Color, val out
         lerp(empty, active, .8f), active)
 }
 
+internal val ListeningSectionTopSpacing = 8.dp
+internal val ListeningCardHorizontalPadding = 16.dp
+
 @Composable
 internal fun FootprintDots(stats: FootprintStats, colors: FootprintColors) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {

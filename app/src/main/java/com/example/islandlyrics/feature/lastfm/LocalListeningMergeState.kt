@@ -111,6 +111,7 @@ internal class LocalListeningMergeState(
     private val repository: LocalListeningHistoryRepository,
     private val scope: CoroutineScope,
     private val onGlobalNotice: (Int) -> Unit,
+    private val onRuleSaved: () -> Unit,
 ) {
     var kind by mutableStateOf(LocalMergeKind.SONG)
         private set
@@ -428,7 +429,7 @@ internal class LocalListeningMergeState(
             } else null
         } else null
 
-        runMutation(R.string.local_merge_saved) {
+        runMutation(onSuccess = onRuleSaved) {
             repository.mergeEntities(
                 kind = state.kind,
                 members = allMembers,
@@ -593,14 +594,19 @@ internal class LocalListeningMergeState(
         }
     }
 
-    private fun runMutation(@StringRes successNotice: Int, block: suspend () -> Unit) {
+    private fun runMutation(
+        @StringRes successNotice: Int? = null,
+        onSuccess: () -> Unit = {},
+        block: suspend () -> Unit,
+    ) {
         if (busy) return
         busy = true
         scope.launch {
             try {
                 block()
                 notice = successNotice
-                onGlobalNotice(successNotice)
+                successNotice?.let(onGlobalNotice)
+                onSuccess()
                 summaryRevision = -1L
                 ensureSummary(repository.revision.value, force = true)
                 if (overview != null) refreshOverview()

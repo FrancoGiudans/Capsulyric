@@ -464,7 +464,8 @@
     <string name="footprint_active_days">再生日数</string>
     <string name="footprint_days_since">%1$s 日目</string>
     <string name="footprint_active_day_count">再生した日 %1$s 日</string>
-    <string name="footprint_daily_average">1 日平均 %1$s 回</string>
+    <string name="footprint_daily_average">1 日平均 %1$s 曲</string>
+    <string name="footprint_tracks_value">%1$s 曲</string>
     <string name="footprint_heatmap">再生ヒートマップ</string>
     <string name="footprint_heatmap_prompt">日付を選んでその日の再生履歴を表示</string>
     <string name="footprint_day_empty">この日の再生履歴はありません。</string>

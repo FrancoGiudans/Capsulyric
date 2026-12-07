@@ -33,6 +33,17 @@ class ListeningFootprintTest {
     }
 
     @Test
+    fun yearToDateAverageIncludesDaysWithoutListensAndUsesTheLocalYear() {
+        val stats = calculate("2024-03-01", "Asia/Kolkata",
+            "2023-12-31T18:29:59Z", "2023-12-31T18:30:00Z",
+            "2024-02-29T01:00:00Z", "2024-02-29T03:00:00Z", "2024-03-01T18:30:00Z")
+
+        assertEquals(3L, stats.yearToDate)
+        assertEquals(2, stats.yearActiveDays)
+        assertEquals(3.0 / 61, stats.yearDailyAverage, 0.000001)
+    }
+
+    @Test
     fun repeatedAndSkippedDstHoursUseTheSameLocalBuckets() {
         val fall = calculate("2025-11-02", "America/New_York", "2025-11-02T05:30:00Z", "2025-11-02T06:30:00Z")
         assertEquals(2L, fall.activity.getValue(FootprintRange.MONTH).hours[1])

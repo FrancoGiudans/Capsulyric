@@ -52,7 +52,10 @@ internal data class FootprintStats(
     val todayCount get() = daily[today] ?: 0L
     val total = daily.values.sum()
     val week = daily.filterKeys { it >= today.minusDays(6) }.values.sum()
-    val yearToDate = daily.filterKeys { it.year == today.year }.values.sum()
+    private val yearCounts = daily.filterKeys { it.year == today.year }
+    val yearToDate = yearCounts.values.sum()
+    val yearActiveDays get() = yearCounts.size
+    val yearDailyAverage get() = yearToDate.toDouble() / today.dayOfYear
     val peak = daily.entries.maxWithOrNull(compareBy({ it.value }, { it.key }))
     val daysSinceFirst = daily.keys.minOrNull()?.let { ChronoUnit.DAYS.between(it, today) + 1 } ?: 0L
     val dailyAverage = if (daysSinceFirst == 0L) 0.0 else total.toDouble() / daysSinceFirst
