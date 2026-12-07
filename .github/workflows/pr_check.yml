@@ -25,7 +25,7 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: 2
 
       - name: Validate release metadata for release PR
         if: startsWith(github.event.pull_request.title, '[release]')
@@ -33,7 +33,38 @@ jobs:
           PR_BASE_BRANCH: ${{ github.base_ref }}
         run: bash .github/scripts/validate_release_metadata.sh "$PR_BASE_BRANCH"
 
+      - name: Detect code changes
+        id: changes
+        shell: bash
+        run: |
+          run_gradle=false
+          if ! git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            run_gradle=true
+          else
+            CHANGED_FILES=$(git diff --name-only HEAD^1 HEAD)
+            if [ -z "$CHANGED_FILES" ]; then
+              run_gradle=true
+            else
+              while IFS= read -r file; do
+                [ -z "$file" ] && continue
+                case "$file" in
+                  *.md|LICENSE|LICENSES/*|.gitignore|screenshots/*|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md|.gitee/*|.agents/*)
+                    ;;
+                  *)
+                    run_gradle=true
+                    break
+                    ;;
+                esac
+              done <<< "$CHANGED_FILES"
+            fi
+          fi
+          echo "run_gradle=${run_gradle}" >> "$GITHUB_OUTPUT"
+          if [ "$run_gradle" = "false" ]; then
+            echo "Only non-code files changed; skipping Gradle build and JVM unit tests."
+          fi
+
       - name: Set up JDK 27
+        if: steps.changes.outputs.run_gradle == 'true'
         uses: actions/setup-java@v6
         with:
           java-version: '27'
@@ -41,15 +72,28 @@ jobs:
           problem-matcher: true
 
       - name: Setup Gradle
+        if: steps.changes.outputs.run_gradle == 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
-          cache-read-only: false
+          cache-read-only: true
 
       - name: Grant execute permission for gradlew
+        if: steps.changes.outputs.run_gradle == 'true'
         run: chmod +x gradlew
 
-      - name: Compile Debug Sources
+      - name: Compile Debug & Run JVM Unit Tests
+        if: steps.changes.outputs.run_gradle == 'true'
         # No -P version flags needed: gradle/scripts/versioning.gradle falls
         # back to the date-based prefix and gradle.properties appCodename.
-        # Validates Kotlin, Compose, and resource linking without full APK packaging/dexing.
-        run: ./gradlew compileDebugSources --console=plain
+        # Compiles :hidden-api + :app debug sources, resources, and unit test sources,
+        # and executes JVM unit tests without full APK packaging/dexing.
+        run: ./gradlew testDebugUnitTest --console=plain
+
+      - name: Upload JVM Test Report on Failure
+        if: failure() && steps.changes.outputs.run_gradle == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: jvm-unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
