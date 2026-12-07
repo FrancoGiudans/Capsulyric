@@ -126,6 +126,101 @@ class MediaMetadataLyricParserTest {
     }
 
     @Test
+    fun dynamicLyricsKeepPreviouslySplitTitleAndArtist() {
+        val parser = MediaMetadataLyricParser()
+        val rule = universalRule()
+        val track = RawMediaMetadata(rule.packageName, "晴天 - 周杰伦", "周杰伦", duration = 269_000L)
+        val initial = parser.resolve(track, rule)
+        assertEquals("晴天", initial.title)
+        assertEquals("周杰伦", initial.artist)
+
+        val lyric = parser.resolve(track.copy(title = "故事的小黄花"), rule)
+        assertEquals("晴天", lyric.title)
+        assertEquals("周杰伦", lyric.artist)
+        assertEquals("故事的小黄花", lyric.lyric)
+        assertTrue(lyric.isDynamicLyricMode)
+    }
+
+    @Test
+    fun lyricTransitionUsesConfiguredArtistFirstOrderWithPreviouslySplitTitle() {
+        val parser = MediaMetadataLyricParser()
+        val rule = universalRule().copy(separatorPattern = " | ", fieldOrder = FieldOrder.ARTIST_TITLE)
+        val track = RawMediaMetadata(rule.packageName, "周杰伦 | 晴天", null)
+        parser.resolve(track, rule)
+
+        val lyric = parser.resolve(track.copy(title = "故事的小黄花", artist = "周杰伦 | 晴天"), rule)
+        assertEquals("晴天", lyric.title)
+        assertEquals("周杰伦", lyric.artist)
+        assertEquals("故事的小黄花", lyric.lyric)
+        assertTrue(lyric.isDynamicLyricMode)
+    }
+
+    @Test
+    fun consecutiveConfirmedTitleArtistSplitsRemainTrackMetadata() {
+        val rule = universalRule()
+        for (artist in listOf("周杰伦", null)) {
+            val parser = MediaMetadataLyricParser()
+            val track = RawMediaMetadata(rule.packageName, "晴天 - 周杰伦", artist, duration = 269_000L)
+            parser.resolve(track, rule)
+
+            val nextTrack = parser.resolve(track.copy(title = "七里香 - 周杰伦"), rule)
+            assertEquals("七里香", nextTrack.title)
+            assertEquals("周杰伦", nextTrack.artist)
+            assertNull(nextTrack.lyric)
+            assertFalse(nextTrack.isDynamicLyricMode)
+        }
+    }
+
+    @Test
+    fun missingTitleAllowsSpacedArtistFieldSplitWithoutAlbumMatch() {
+        val rule = universalRule()
+        val track = RawMediaMetadata(rule.packageName, null, "晴天 - 周杰伦", album = "叶惠美")
+        val resolved = MediaMetadataLyricParser().resolve(track, rule)
+        assertEquals("晴天", resolved.title)
+        assertEquals("周杰伦", resolved.artist)
+        assertNull(resolved.lyric)
+
+        val hyphenatedArtist = MediaMetadataLyricParser().resolve(track.copy(artist = "A-Lin"), rule)
+        assertNull(hyphenatedArtist.title)
+        assertEquals("A-Lin", hyphenatedArtist.artist)
+    }
+
+    @Test
+    fun songTitleConfirmsTightArtistFieldSplitBeforeAndDuringLyrics() {
+        for ((separator, album) in listOf("-" to "", " - " to "Mojito")) {
+            val rule = universalRule().copy(separatorPattern = separator)
+            val parser = MediaMetadataLyricParser()
+            val track = RawMediaMetadata(rule.packageName, "Mojito", "Mojito-周杰伦", album = album)
+            val initial = parser.resolve(track, rule)
+            assertEquals("Mojito", initial.title)
+            assertEquals("周杰伦", initial.artist)
+            assertNull(initial.lyric)
+
+            val lyric = parser.resolve(track.copy(title = "麻烦给我的爱人来一杯 Mojito"), rule)
+            assertEquals("Mojito", lyric.title)
+            assertEquals("周杰伦", lyric.artist)
+            assertEquals("麻烦给我的爱人来一杯 Mojito", lyric.lyric)
+            assertTrue(lyric.isDynamicLyricMode)
+        }
+    }
+
+    @Test
+    fun songTitleAnchorsTheSplitWithoutCuttingHyphensInTheArtistsName() {
+        val rule = universalRule()
+        val track = RawMediaMetadata(rule.packageName, "有一种悲伤", "有一种悲伤-A-Lin")
+        val titleFirst = MediaMetadataLyricParser().resolve(track, rule)
+        assertEquals("有一种悲伤", titleFirst.title)
+        assertEquals("A-Lin", titleFirst.artist)
+
+        val artistFirst = MediaMetadataLyricParser().resolve(
+            track.copy(artist = "A-Lin-有一种悲伤"),
+            rule.copy(fieldOrder = FieldOrder.ARTIST_TITLE)
+        )
+        assertEquals("有一种悲伤", artistFirst.title)
+        assertEquals("A-Lin", artistFirst.artist)
+    }
+
+    @Test
     fun universalRule_joinedMidSongWithTitleArtistInArtist_recoversIdentity() {
         val rule = universalRule("com.luna.music")
 

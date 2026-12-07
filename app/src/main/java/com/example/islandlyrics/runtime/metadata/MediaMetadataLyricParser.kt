@@ -50,6 +50,7 @@ internal class MediaMetadataLyricParser {
         var isDynamicLyricMode: Boolean = false,
         var lastTitle: String? = null,
         var lastArtist: String? = null,
+        var lastTrackSplit: ParserRuleHelper.TitleArtistResolution? = null,
         var lastDuration: Long = 0L,
         var lastAlbum: String = "",
         var lastMediaId: String = "",
@@ -110,6 +111,9 @@ internal class MediaMetadataLyricParser {
 
         val prevTitle = state.lastTitle
         val prevArtist = state.lastArtist
+        val prevTrackSplit = state.lastTrackSplit
+        val prevTrackTitle = prevTrackSplit?.title ?: prevTitle
+        val prevTrackArtist = prevTrackSplit?.artist ?: prevArtist
         val prevDuration = state.lastDuration
         val prevAlbum = state.lastAlbum
         val prevMediaId = state.lastMediaId
@@ -139,6 +143,11 @@ internal class MediaMetadataLyricParser {
             !isAnomalousParse &&
             (signalSafeSeparator || signalAlbumMatch)
 
+        val titleResolution = ParserRuleHelper.resolveTitleMetadata(rawTitle.orEmpty(), rawArtist, rule)
+        val hasConfirmedTitleSplit = titleResolution.parsed &&
+            (!ParserRuleHelper.isPlaceholderArtist(rawArtist) ||
+                titleResolution.artist.equals(prevTrackSplit?.artist, ignoreCase = true))
+
         // --- Hard Track-Identity Change Detection ---
         val durationDiffers = duration > 0L &&
             prevDuration > 0L &&
@@ -160,15 +169,18 @@ internal class MediaMetadataLyricParser {
         // --- STRATEGY 1: Transition Detection (highest confidence) ---
         // Some apps enter lyric mode by changing BOTH Title and Artist simultaneously,
         // where the new Artist field embeds the old Title (e.g. "RealTitle - Artist").
+        val artistSplitMatchesPreviousTrack = ParserRuleHelper.extractArtistForTitle(rawArtist, prevTrackTitle, rule)
+            ?.equals(prevTrackArtist, ignoreCase = true) == true
         val isLyricTransition = !hardIdentityChanged &&
-            !prevTitle.isNullOrEmpty() &&
-            !prevArtist.isNullOrEmpty() &&
+            !prevTrackTitle.isNullOrEmpty() &&
+            !prevTrackArtist.isNullOrEmpty() &&
             rawTitle != prevTitle &&
             rawArtist != prevArtist &&
             !isFalsePositiveLyric &&
-            containsTitleReference(rawArtist, prevTitle)
+            !hasConfirmedTitleSplit &&
+            (artistSplitMatchesPreviousTrack || containsTitleReference(rawArtist, prevTrackTitle))
 
-        val albumReferencesKnownTitle = containsTitleReference(album, prevTitle) ||
+        val albumReferencesKnownTitle = containsTitleReference(album, prevTrackTitle) ||
             containsTitleReference(album, state.realTitle)
         val albumChanged = album.isNotBlank() &&
             prevAlbum.isNotBlank() &&
@@ -190,22 +202,23 @@ internal class MediaMetadataLyricParser {
             durationDroppedToZero ||
             artistChangedInDynamicMode
 
-        if (trackSwitched) {
+        if (trackSwitched || hasConfirmedTitleSplit) {
             isDynamicLyricMode = false
             state.realTitle = null
             state.realArtist = null
+        }
+        if (trackSwitched) {
             logger?.invoke("Parser", "🔄 New song detected for $pkg, resetting lyric state.")
         }
 
-        val titleResolution = ParserRuleHelper.resolveTitleMetadata(rawTitle ?: "", rawArtist, rule)
         val isSameTitleWithRedundantArtist = titleResolution.parsed &&
-            !prevTitle.isNullOrEmpty() &&
-            (titleResolution.title.equals(prevTitle, ignoreCase = true) ||
+            (titleResolution.title.equals(prevTrackTitle, ignoreCase = true) ||
                 titleResolution.title.equals(state.realTitle, ignoreCase = true))
 
         // --- Core Dynamic Mode Detection ---
         if (!trackSwitched &&
             !isLyricTransition &&
+            !hasConfirmedTitleSplit &&
             rawTitle != prevTitle &&
             !rawTitle.isNullOrEmpty() &&
             !prevTitle.isNullOrEmpty() &&
@@ -222,7 +235,8 @@ internal class MediaMetadataLyricParser {
             val canEnterDynamicMode = if (rule.usesCarProtocol) {
                 true
             } else {
-                !playbackPositionReset && (hasStablePositiveDuration || isConfirmedArtistSplit)
+                !playbackPositionReset &&
+                    (hasStablePositiveDuration || isConfirmedArtistSplit || artistSplitMatchesPreviousTrack)
             }
 
             if (canEnterDynamicMode) {
@@ -233,12 +247,14 @@ internal class MediaMetadataLyricParser {
                     "🔀 Title changed mid-song! Dynamic lyric mode ON. '$prevTitle' → '$rawTitle'"
                 )
                 if (enteringDynamicMode && state.realTitle.isNullOrEmpty()) {
-                    if (isConfirmedArtistSplit || (rule.usesCarProtocol && artistParse.third && !isAnomalousParse)) {
+                    val canRecoverFromArtist = isConfirmedArtistSplit ||
+                        (rule.usesCarProtocol && artistParse.third && !isAnomalousParse)
+                    if (prevTrackSplit == null && !artistSplitMatchesPreviousTrack && canRecoverFromArtist) {
                         state.realTitle = artistParse.first
                         state.realArtist = artistParse.second
                     } else {
-                        state.realTitle = prevTitle
-                        state.realArtist = prevArtist
+                        state.realTitle = prevTrackTitle
+                        state.realArtist = prevTrackArtist
                     }
                 }
             }
@@ -249,13 +265,13 @@ internal class MediaMetadataLyricParser {
         var finalLyric: String? = null
 
         if (isLyricTransition) {
-            state.realTitle = prevTitle
-            state.realArtist = prevArtist
+            state.realTitle = prevTrackTitle
+            state.realArtist = prevTrackArtist
             isDynamicLyricMode = true
-            finalTitle = prevTitle
-            finalArtist = prevArtist
+            finalTitle = prevTrackTitle
+            finalArtist = prevTrackArtist
             finalLyric = rawTitle
-            logger?.invoke("Parser", "🎯 Lyric transition detected for $pkg! RealTitle='$prevTitle'")
+            logger?.invoke("Parser", "🎯 Lyric transition detected for $pkg! RealTitle='$prevTrackTitle'")
         } else if (isDynamicLyricMode) {
             val cachedTitle = state.realTitle
             val cachedArtist = state.realArtist
@@ -288,13 +304,12 @@ internal class MediaMetadataLyricParser {
                 finalTitle = titleResolution.title
                 finalArtist = titleResolution.artist
             } else if (artistParse.third && !isFalsePositiveLyric && !isAnomalousParse) {
-                val allowArtistSplitFallback =
-                    (rule.usesCarProtocol && (signalSafeSeparator || signalAlbumMatch)) ||
-                        (!rule.usesCarProtocol && signalAlbumMatch)
+                val allowArtistSplitFallback = isConfirmedArtistSplit &&
+                    (rule.usesCarProtocol || signalAlbumMatch || rawTitle.isNullOrBlank())
                 if (allowArtistSplitFallback) {
                     finalTitle = artistParse.first
                     finalArtist = artistParse.second
-                    if (!rawTitle.isNullOrEmpty()) {
+                    if (!rawTitle.isNullOrBlank()) {
                         finalLyric = rawTitle
                         logger?.invoke(
                             "Parser",
@@ -310,6 +325,7 @@ internal class MediaMetadataLyricParser {
         // --- Save State ---
         state.lastTitle = rawTitle
         state.lastArtist = rawArtist
+        state.lastTrackSplit = titleResolution.takeIf { it.parsed && finalLyric == null && !isDynamicLyricMode }
         state.isDynamicLyricMode = isDynamicLyricMode
         if (trackSwitched) {
             state.lastDuration = duration
