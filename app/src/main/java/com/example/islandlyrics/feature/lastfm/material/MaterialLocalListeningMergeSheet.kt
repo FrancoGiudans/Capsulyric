@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -492,7 +492,7 @@ internal fun MaterialLocalMergeModals(merge: LocalListeningMergeState) {
             onDismissRequest = merge::dismissDialogs,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).imePadding(),
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     stringResource(R.string.local_merge_picker_title, stringResource(picker.kind.labelRes)),
@@ -512,37 +512,35 @@ internal fun MaterialLocalMergeModals(merge: LocalListeningMergeState) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (picker.loading) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                } else if (picker.candidates.isEmpty()) {
-                    Text(
-                        stringResource(R.string.local_merge_picker_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 20.dp),
-                    )
-                } else {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-                        items(picker.candidates, key = { it.canonicalKeyHex }) { item ->
-                            val selected = item.canonicalKeyHex in picker.selectedKeys
-                            ListItem(
-                                modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable {
-                                    merge.togglePickerSelection(item.canonicalKeyHex)
-                                },
-                                leadingContent = { Checkbox(checked = selected, onCheckedChange = { merge.togglePickerSelection(item.canonicalKeyHex) }) },
-                                headlineContent = { Text(item.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                supportingContent = {
-                                    val meta = listOfNotNull(
-                                        item.displayArtist?.takeIf { it.isNotBlank() },
-                                        formatLocalDuration(item.medianDurationMs),
-                                        stringResource(R.string.listening_sync_play_count, listeningCount(item.playCount)),
-                                    ).joinToString(" · ")
-                                    Text(meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            )
+                Box(Modifier.weight(1f, fill = false).fillMaxWidth().height(320.dp)) {
+                    when {
+                        picker.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        picker.candidates.isEmpty() -> Text(
+                            stringResource(R.string.local_merge_picker_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 20.dp),
+                        )
+                        else -> LazyColumn(Modifier.fillMaxSize()) {
+                            items(picker.candidates, key = { it.canonicalKeyHex }) { item ->
+                                val selected = item.canonicalKeyHex in picker.selectedKeys
+                                ListItem(
+                                    modifier = Modifier.clip(MaterialTheme.shapes.medium).clickable {
+                                        merge.togglePickerSelection(item.canonicalKeyHex)
+                                    },
+                                    leadingContent = { Checkbox(checked = selected, onCheckedChange = { merge.togglePickerSelection(item.canonicalKeyHex) }) },
+                                    headlineContent = { Text(item.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    supportingContent = {
+                                        val meta = listOfNotNull(
+                                            item.displayArtist?.takeIf { it.isNotBlank() },
+                                            formatLocalDuration(item.medianDurationMs),
+                                            stringResource(R.string.listening_sync_play_count, listeningCount(item.playCount)),
+                                        ).joinToString(" · ")
+                                        Text(meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    },
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                )
+                            }
                         }
                     }
                 }

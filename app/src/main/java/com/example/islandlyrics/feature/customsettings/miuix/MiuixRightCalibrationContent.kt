@@ -37,7 +37,7 @@ internal fun MiuixRightCalibrationContent(
     onDefaults: () -> Unit
 ) {
     var showCustom by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().heightIn(max = 600.dp).imePadding(),
+    Column(Modifier.fillMaxWidth().heightIn(max = 600.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -149,7 +149,7 @@ internal fun RightCalibrationSheet(miuix: Boolean, onDismiss: () -> Unit) {
     }
 
     val content: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().heightIn(max = 600.dp).imePadding()
+        Column(Modifier.fillMaxWidth().heightIn(max = 600.dp)
             .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             WizardText( stringResource(if (ring) R.string.wizard_ring_on else R.string.wizard_ring_off))
             WizardText( stringResource(R.string.wizard_ring_scope))

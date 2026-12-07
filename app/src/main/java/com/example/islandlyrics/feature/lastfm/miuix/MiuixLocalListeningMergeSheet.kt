@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -541,7 +542,7 @@ internal fun MiuixLocalMergeModals(merge: LocalListeningMergeState) {
             insideMargin = DpSize(12.dp, 16.dp),
             onDismissRequest = merge::dismissDialogs,
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     stringResource(R.string.local_merge_picker_source, picker.source.displayName),
                     style = styles.footnote1,
@@ -557,32 +558,30 @@ internal fun MiuixLocalMergeModals(merge: LocalListeningMergeState) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (picker.loading) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                } else if (picker.candidates.isEmpty()) {
-                    Text(
-                        stringResource(R.string.local_merge_picker_empty),
-                        style = styles.body2,
-                        color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 20.dp),
-                    )
-                } else {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
-                        items(picker.candidates, key = { it.canonicalKeyHex }) { item ->
-                            val selected = item.canonicalKeyHex in picker.selectedKeys
-                            val meta = listOfNotNull(
-                                item.displayArtist?.takeIf { it.isNotBlank() },
-                                formatLocalDuration(item.medianDurationMs),
-                                stringResource(R.string.listening_sync_play_count, listeningCount(item.playCount)),
-                            ).joinToString(" · ")
-                            CheckboxPreference(
-                                title = item.displayName,
-                                summary = meta,
-                                checked = selected,
-                                onCheckedChange = { merge.togglePickerSelection(item.canonicalKeyHex) },
-                            )
+                Box(Modifier.fillMaxWidth().height(300.dp)) {
+                    when {
+                        picker.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        picker.candidates.isEmpty() -> Text(
+                            stringResource(R.string.local_merge_picker_empty),
+                            style = styles.body2,
+                            color = colors.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 20.dp),
+                        )
+                        else -> LazyColumn(Modifier.fillMaxSize()) {
+                            items(picker.candidates, key = { it.canonicalKeyHex }) { item ->
+                                val selected = item.canonicalKeyHex in picker.selectedKeys
+                                val meta = listOfNotNull(
+                                    item.displayArtist?.takeIf { it.isNotBlank() },
+                                    formatLocalDuration(item.medianDurationMs),
+                                    stringResource(R.string.listening_sync_play_count, listeningCount(item.playCount)),
+                                ).joinToString(" · ")
+                                CheckboxPreference(
+                                    title = item.displayName,
+                                    summary = meta,
+                                    checked = selected,
+                                    onCheckedChange = { merge.togglePickerSelection(item.canonicalKeyHex) },
+                                )
+                            }
                         }
                     }
                 }

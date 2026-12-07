@@ -22,8 +22,6 @@
 
 package com.example.islandlyrics.feature.lastfm.miuix
 
-import android.view.WindowManager.LayoutParams
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -47,7 +45,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -163,19 +160,6 @@ fun MiuixLastFmSettingsScreen(
     if (sync.isDevice && sync.overlay == ListeningSyncOverlay.LOCAL_MERGE_MANAGER) {
         MiuixLocalListeningMergeScreen(merge = sync.mergeState, onBack = sync::closeOverlay)
         return
-    }
-    val window = LocalActivity.current?.window
-    val hasEditableSheet = sync.overlay == ListeningSyncOverlay.CREDENTIALS ||
-        sync.overlay == ListeningSyncOverlay.LOCAL_PROFILE
-    if (hasEditableSheet && window != null) {
-        DisposableEffect(window) {
-            // Let the sheet resize for the IME instead of panning the entire host window.
-            val previous = window.attributes.softInputMode
-            @Suppress("DEPRECATION")
-            val resize = (previous and LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            window.attributes = window.attributes.apply { softInputMode = resize }
-            onDispose { window.attributes = window.attributes.apply { softInputMode = previous } }
-        }
     }
     val history by sync.dashboard.collectAsState()
     val dashboard = sync.dashboardFor(history)
@@ -802,7 +786,6 @@ private fun MiuixAccountOverlay(
     val credentials = remember { BringIntoViewRequester() }
     MiuixBlurBottomSheet(
         show = overlay == ListeningSyncOverlay.ACCOUNT || overlay == ListeningSyncOverlay.CREDENTIALS,
-        modifier = Modifier.imePadding(),
         title = stringResource(R.string.listening_sync_settings_title),
         insideMargin = DpSize(12.dp, 16.dp),
         onDismissRequest = sync::closeOverlay,
