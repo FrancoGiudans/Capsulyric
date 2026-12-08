@@ -41,12 +41,13 @@ jobs:
           if ! git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
             run_gradle=true
           else
-            CHANGED_FILES=$(git diff --name-only HEAD^1 HEAD)
-            if [ -z "$CHANGED_FILES" ]; then
+            changed_files=$(mktemp)
+            trap 'rm -f -- "$changed_files"' EXIT
+            git diff --name-only -z HEAD^1 HEAD > "$changed_files"
+            if [ ! -s "$changed_files" ]; then
               run_gradle=true
             else
-              while IFS= read -r file; do
-                [ -z "$file" ] && continue
+              while IFS= read -r -d '' file; do
                 case "$file" in
                   *.md|LICENSE|LICENSES/*|.gitignore|screenshots/*|.github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md|.gitee/*|.agents/*)
                     ;;
@@ -55,7 +56,7 @@ jobs:
                     break
                     ;;
                 esac
-              done <<< "$CHANGED_FILES"
+              done < "$changed_files"
             fi
           fi
           echo "run_gradle=${run_gradle}" >> "$GITHUB_OUTPUT"
