@@ -1,97 +1,30 @@
 ---
 name: miuix-ui
-description: Build, review, and refactor Compose Miuix UI in IslandLyrics using Miuix 0.9.4 conventions, the app blur wrapper stack, theme tokens, popup-host rules, Miuix navigation, and compile-first verification. Use for any Miuix screen or component work; do not use for Material-only UI.
+description: Build, debug, review, and refactor IslandLyrics Miuix Compose screens, settings, overlays, navigation, and blur. Resolve component APIs against the app dependency and consult the pinned upstream source for upgrade work. Material-only UI is outside scope.
 ---
 
 # Miuix UI
 
-## First Decisions
+## Pick the version first
 
-1. Treat Material and Miuix as separate stacks. Change only the requested stack; never edit `ui/material` to fix a Miuix issue unless explicitly asked.
-2. Prefer an existing upstream 0.9.4 component before creating a wrapper. Add a project wrapper only when it supplies real behavior such as blur, fallback, preference listening, predictive back, drag reorder, or cross-page style policy.
-3. Read the closest reference before inventing layout:
-   - Upstream source: `reference/miuix`
-   - Chinese docs: `reference/miuix/docs/zh_CN/components` and `/guide`
-   - Project wrappers: `app/src/main/java/com/example/islandlyrics/ui/miuix`
+- **App work** uses the dependency selected by [the version catalog](../../../gradle/libs.versions.toml) and [the app build file](../../../app/build.gradle.kts). The app currently uses **0.9.4** for both `miuix` and `miuixBlur`. Check both aliases on the active branch when resolving imports, overloads, or dependency errors.
+- **Upgrade work** uses the official **0.9.5-rc05** tag at commit `a5e9370f2d553ff5c5c2c559df088a4312b0eced`. The local checkout is `reference/miuix`. Follow the [version lookup guide](references/source-lookup.md) to read the right tag or recover a missing checkout. A newer reference checkout does not select the app dependency.
 
-For 0.9.4 API migration details, read `references/miuix-0.9.4.md`.
+## Read by task
 
-## Non-Negotiable Rules
+| Task | Open |
+| --- | --- |
+| Pick a control, fix imports or overloads, or choose a popup host | [Components and overlays](references/components.md) |
+| Design or review a page, choose spacing and hierarchy, or change scrolling, adaptive layout, and back behavior | [IslandLyrics design guidelines](references/design-guidelines.md) |
+| Change colors, typography, blur, highlights, or a shared surface | [Theme and effects](references/theme-and-effects.md) |
+| Review a patch or verify a UI change | [Review and verification](references/code-review.md) |
+| Check a 0.9.4 compatibility issue or a prior API change | [0.9.4 compatibility notes](references/miuix-0.9.4.md) |
+| Investigate or plan the app upgrade to 0.9.5-rc05 | [0.9.5-rc05 migration](references/miuix-0.9.5-rc05.md) |
 
-- Wrap every page in a Miuix scaffold family component. `OverlayDialog`, `OverlayBottomSheet`, `OverlayListPopup`, dropdown preferences, and spinner preferences require its popup host.
-- Keep popups on the same host as their trigger surface. Inside `MiuixBlurDialog`, set `renderInRootScaffold = false`; ordinary page controls normally keep the default `true`.
-- Use `MiuixTheme.colorScheme.*` and `MiuixTheme.textStyles.*`. Do not hardcode colors, font sizes, or copy Material typography/colors.
-- Do not replace upstream `BasicComponent`'s custom layout with `Row + weight(1f)`; its start/center/end distribution intentionally handles overflow.
-- Respect minSdk/runtime capability for effects. Gate blur paths rather than assuming support; avoid recursive backdrop capture (never blur a surface from inside itself).
-- Preserve unrelated files and user-visible labels exactly when making targeted changes.
+## Work at the existing boundary
 
-## Project Defaults
-
-- Theme: use `MiuixAppTheme` / existing controller; derive light/dark and custom seed behavior there.
-- Page chrome: prefer `MiuixBlurScaffold` plus `MiuixBlurTopAppBar` / `MiuixBlurSmallTopAppBar`.
-- Dialogs/sheets: prefer `MiuixBlurDialog` / `MiuixBlurBottomSheet` when the product expects blur; use plain Window APIs only when blur is not wanted.
-- Dropdown settings rows: use `BlurOverlayDropdownPreference` (often imported as `SuperDropdown`) for the established blur + edge-highlight behavior.
-- Lists: use `BasicComponent` / preference components first; promote a local row helper only after reuse appears across pages.
-- Reordering: use `MiuixBlurReorderablePanel`; do not put it inside another vertically scrollable container without checking measurement.
-- Navigation: Miuix `PageStackHost` uses miuix-nav in the PageSpecific mode when predictive back is enabled; keep Material and Consistent-mode paths on their existing hosts. Use `OverlaySheetHost(useMiuixNavForDefault = true)` for the existing Miuix inline rule-editor sheet. Built-in swipe dismissal is opt-in and remains disabled here.
-
-## Component Selection
-
-Use this order:
-
-1. Direct upstream API: `Button`, `TextButton`, `Card`, `SwitchPreference`, `ArrowPreference`, `SliderPreference`, `TextField`, `TopAppBar`, etc.
-2. Established app wrapper when blur/project behavior is required: `MiuixBlur*`, `BlurOverlayDropdownPreference`, `MiuixBackHandler`, `MiuixBackIcon`.
-3. New shared component only with a real reusable behavior and an upstream-style API.
-4. Page-local helper only if no other page needs it.
-
-## Implementation Conventions
-
-Follow upstream API shape:
-
-```kotlin
-@Composable
-fun ComponentName(
-    requiredStateOrCallback: ...,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    colors: ComponentColors = ComponentDefaults.componentColors(),
-    content: @Composable () -> Unit,
-)
-```
-
-- Put dimensions/constants in `ComponentDefaults`; expose colors through a `@Composable` defaults factory backed by theme tokens.
-- Mark truly immutable color/style data classes `@Immutable`; use `@Stable` when they contain callbacks/state-backed properties.
-- Avoid unstable raw collections in public composable state where practical.
-- Use `rememberUpdatedState` only to keep long-lived closures current; forward callbacks directly when possible.
-- Keep interaction state consistent: mixed-height right-side actions need explicit vertical alignment; whole-row click semantics must not conflict with the embedded control's own click target.
-- For new screens, follow an existing feature screen under `feature/*/miuix`; do not introduce a second navigation/top-bar pattern.
-
-## Blur And Effects
-
-- Use one effect stack per surface. Do not mix Haze and miuix-blur approaches.
-- Capture backdrop at the stable ancestor/container, then apply texture/blur/highlight to the foreground panel.
-- Edge highlight is a separate opt-in behavior controlled by project preferences; do not bake a permanent global highlight into generic components.
-- Verify dark mode, light mode, edge-to-edge insets, dialog layering, and fallback behavior—not just normal-page rendering.
-
-## Verification
-
-Run targeted compilation before claiming success:
-
-```powershell
-.\gradlew.bat :app:compileDebugKotlin --console=plain -q
-```
-
-Then choose the smallest additional check that proves the change:
-
-- Existing unit/UI tests when applicable.
-- Emulator/UIAutomator or screenshots for layout, gesture, popup layering, dark mode, and blur regressions.
-- Explicitly distinguish code inference from visual/device verification; never claim you saw a screenshot unless one was actually inspected.
-
-## References
-
-Read only what is relevant:
-
-- `references/components.md`: common components, selection rules, host requirements.
-- `references/miuix-0.9.4.md`: breaking API changes and miuix-nav integration rules.
-- `references/theme-and-effects.md`: theme tokens, text styles, blur/backdrop/highlight constraints.
-- `references/code-review.md`: checklist for reviewing/refactoring Miuix changes.
+1. Locate the feature entry in [the architecture page map](../../../docs/ARCHITECTURE.md#feature--page-map-功能页面文件归属) and inspect the nearest Miuix screen and wrapper. Keep shared behavior in the existing feature state or ViewModel and keep the Material presentation outside a Miuix-only change.
+2. Reuse the current shell for sections and in-shell screens. Give a standalone Miuix screen a scaffold when it owns its bars, insets, or overlays. Reuse the app wrapper when behavior depends on blur, theme preferences, adaptive layout, or the current navigation host. Use Miuix text, surfaces, dialogs, and controls in Miuix UI.
+3. Keep overlay visibility and dismiss callbacks owned by the same feature. Keep animated overlays composed until dismissal finishes. Open a popup from the scaffold that should own its position and backdrop. Dropdowns inside this app's blur dialog use `renderInRootScaffold = false`.
+4. Use `MiuixTheme.colorScheme` and `MiuixTheme.textStyles` for ordinary controls. Sample the background from its owner when changing blur or highlights.
+5. Compile Kotlin UI changes with `.\gradlew.bat :app:compileDebugKotlin --console=plain -q`. Match the runtime check to the surface affected and report the checks performed separately.
