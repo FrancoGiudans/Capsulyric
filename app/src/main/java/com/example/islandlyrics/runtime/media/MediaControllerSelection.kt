@@ -44,14 +44,29 @@ object MediaControllerSelection {
         allowedPackages: Set<String>
     ): MediaController? {
         return controllers.maxByOrNull { controller ->
-            val state = controller.playbackState?.state
-            val whitelisted = allowedPackages.contains(controller.packageName)
-            when {
-                whitelisted && isActivePlaybackState(state) -> 3_000 + playbackPriority(state)
-                whitelisted -> 2_000 + playbackPriority(state)
-                else -> 1_000 + playbackPriority(state)
-            }
+            val playbackState = controller.playbackState
+            primarySelectionScore(
+                whitelisted = allowedPackages.contains(controller.packageName),
+                state = playbackState?.state,
+                actions = playbackState?.actions ?: 0L,
+                flags = controller.flags,
+            )
         }
+    }
+
+    internal fun primarySelectionScore(
+        whitelisted: Boolean,
+        state: Int?,
+        actions: Long,
+        flags: Long,
+    ): Int {
+        val base = when {
+            whitelisted && isActivePlaybackState(state) -> 3_000 + playbackPriority(state)
+            whitelisted -> 2_000 + playbackPriority(state)
+            else -> 1_000 + playbackPriority(state)
+        }
+        val controllabilityTieBreaker = (if (actions != 0L) 2 else 0) + (if (flags != 0L) 1 else 0)
+        return base + controllabilityTieBreaker
     }
 
     fun selectSuggestion(

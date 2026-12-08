@@ -491,6 +491,31 @@ object ParserRuleHelper {
         val parsed: Boolean
     )
 
+    internal fun extractArtistForTitle(input: String?, title: String?, rule: ParserRule): String? {
+        val text = input?.trim().orEmpty()
+        val knownTitle = title?.trim().orEmpty()
+        val separator = if (rule.separatorPattern.trim() == "-") "-" else rule.separatorPattern
+        if (knownTitle.isEmpty() || separator.isEmpty()) return null
+
+        val artist = when (rule.fieldOrder) {
+            FieldOrder.TITLE_ARTIST -> {
+                if (!text.startsWith(knownTitle, ignoreCase = true)) return null
+                val remainder = text.drop(knownTitle.length)
+                val suffix = if (separator == "-") remainder.trimStart() else remainder
+                if (!suffix.startsWith(separator)) return null
+                suffix.removePrefix(separator)
+            }
+            FieldOrder.ARTIST_TITLE -> {
+                if (!text.endsWith(knownTitle, ignoreCase = true)) return null
+                val remainder = text.dropLast(knownTitle.length)
+                val prefix = if (separator == "-") remainder.trimEnd() else remainder
+                if (!prefix.endsWith(separator)) return null
+                prefix.removeSuffix(separator)
+            }
+        }
+        return artist.trim().takeIf { it.isNotEmpty() }
+    }
+
     private val SUBTITLE_OR_VERSION_SUFFIX_REGEX = Regex(
         """(?i)(?:^|[\s(\[\-_/])(?:from\s+the\s+first\s+take|the\s+first\s+take|remaster(?:ed)?|live(?:\s+at|\s+in|\s+from|\s+version|\s+ver\.?)?|acoustic|unplugged|remix(?:ed)?|radio\s+(?:edit|version)|instrumental|off[\s-]?vocal|karaoke|cover|single\s+version|album\s+version|original\s+(?:mix|version)|extended(?:\s+(?:mix|version))?|deluxe|bonus\s+track|explicit|clean|mono|stereo|demo|studio\s+version|tv\s*size|short\s*ver\.?|full\s*ver\.?|movie\s*ver\.?|game\s*ver\.?|ver\.?\s*[\w.]*|version|ost|bgm|theme|soundtrack)(?:$|[\s)\]\-_/\d.,!?:;])"""
     )
@@ -525,15 +550,19 @@ object ParserRuleHelper {
     }
 
     /**
-     * Safely resolves Strategy-3 Case A (`rawTitle` containing separator) without
-     * overwriting a valid player-supplied `rawArtist` with a song subtitle such as
-     * `"夜に駆ける - From THE FIRST TAKE"` (artist `"YOASOBI"`).
+     * Resolves combined title and artist metadata when either field contains both.
+     * Uses the separately supplied field to recognize redundant metadata.
      */
     internal fun resolveTitleMetadata(
         rawTitle: String,
         rawArtist: String?,
         rule: ParserRule
     ): TitleArtistResolution {
+        val artistAfterRemovingTitle = extractArtistForTitle(rawArtist, rawTitle, rule)
+        if (artistAfterRemovingTitle != null) {
+            return TitleArtistResolution(rawTitle.trim(), artistAfterRemovingTitle, parsed = true)
+        }
+
         val fallbackArtist = rawArtist.orEmpty()
         val (suspectedTitle, suspectedArtist, ok) = parseWithRule(rawTitle, rule)
         if (!ok || suspectedTitle.isBlank() || suspectedArtist.isBlank()) {

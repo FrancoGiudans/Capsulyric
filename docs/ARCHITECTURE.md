@@ -1,5 +1,8 @@
 # Architecture
 
+> **Document Status (文档状态)**: Updated on `2026-12-06` · Based on commit `f7caf06b` (branch `fix/settings-bottom-padding-jump`).  
+> 更新于 `2026-12-06` · 对应代码基线 `f7caf06b`（`fix/settings-bottom-padding-jump` 分支）。
+
 This document describes the current package boundaries and runtime data flow for Capsulyric.
 
 本文档说明 Capsulyric 当前的包边界与运行时数据流。
@@ -25,14 +28,17 @@ com.example.islandlyrics/
   data/         Legacy shared-data helpers that have not moved into a narrower domain package
                 (currently data/mediadata/TitleParser.kt).
   lyrics/       Lyric domain: sources (SuperLyric v40, Lyric Getter, Lyricon, Online, Local),
-                importers (Lyrimuse, Lyricify), online fetching, parsing (ELRC, QRC, YRC, Richsync),
-                scoring, selection, cache, export, and repository state.
+                importers (Lyrimuse, Lyricify), online fetching & commit coordination,
+                parsing (ELRC, QRC, YRC, TTML, Richsync), sidecar alignment & filtering,
+                scoring, cache, export, word-level sidecar timing, and repository state.
   runtime/      Runtime services and playback integration: foreground services, media monitoring,
-                media action control, app launcher, notification policy, and render-mode coordination.
+                media action control & Media3 visibility bridge, app launcher, notification policy,
+                and render-mode coordination.
   feature/      Screen-level business features, ViewModels/contracts, and per-screen UI (Home,
                 Full-screen Playback, Apple Music, Custom Settings, Parser Rules, Settings, etc.).
-  ui/           Reusable UI, themes (Material/Miuix), navigation hosts, overlay renderers (Capsule,
-                Super Island with Calibration Wizard, Desktop Floating Lyrics), and view helpers.
+  ui/           Reusable UI, adaptive layout (landscape/multi-size), themes (Material/Miuix),
+                navigation hosts, overlay renderers (Capsule, Super Island with Calibration Wizard,
+                Desktop Floating Lyrics), and view helpers.
   integration/  External or privileged API bridges: Apple Music secure store, Last.fm scrobbler,
                 and Shizuku/system privileged integrations.
   rules/        Parser-rule models, matching helpers, and rule-management support.
@@ -82,20 +88,29 @@ lyrics/
   local/LocalLrcParser.kt                  # Local .lrc & enhanced ELRC parsing
   local/LocalLyricDirectoryManager.kt      # Scans configured local lyric directories
   online/OnlineLyricFetcher.kt             # Orchestrates online fetch (provider -> parser)
+  online/OnlineLyricCommitCoordinator.kt   # Serializes completed lookup commits & prevents stale overwrites
   online/OnlineLyricFetchSnapshotStore.kt  # Snapshot store for online fetch debug & rematch inspection
   online/crypto/                           # NetEase EAPI, QQ payload & QR code decrypt
   online/network/OnlineLyricHttpClient.kt  # Shared HTTP client for lyric APIs
+  online/parser/LyricChineseNormalizer.kt  # Traditional-to-Simplified Chinese normalization
   online/parser/OnlineLyricParser.kt       # Normalizes provider responses -> lyric models (LRC, ELRC)
-  online/parser/MusixmatchRichsyncParser.kt# Musixmatch Richsync word-by-word parser
+  online/parser/OnlineLyricDuetAligner.kt  # Duet / multi-agent alignment (TTML agent semantics)
+  online/parser/OnlineLyricInfoFilter.kt   # Filters metadata/credit info lines from lyrics
+  online/parser/OnlineLyricPresentationProcessor.kt # Post-processes parsed lyrics for display
   online/parser/OnlineLyricSidecarMerger.kt# Merges translation/romanization sidecar lines
+  online/parser/OnlineTranslationAligner.kt# Aligns donor/main translation timestamps
+  online/parser/MusixmatchRichsyncParser.kt# Musixmatch Richsync word-by-word parser
   online/parser/QrcParser.kt               # QQ Music QRC word-by-word lyric parser
+  online/parser/TtmlParser.kt              # Apple Music / TTML word-by-word & agent parser
   online/parser/YrcParser.kt               # NetEase YRC word-by-word lyric parser
   online/provider/                         # Apple Music, Kugou, LrcApi, Lrclib, Musixmatch, NetEase, QQ Music, Soda
   online/selection/OnlineLyricSelector.kt  # Scores/selects best candidate
   online/selection/CandidateMatcher.kt     # Candidate title/artist similarity & alias matcher
+  online/selection/MatchNormalizer.kt      # Shared text normalization & tokenization for matching
   online/selection/JapaneseRomajiMatcher.kt# Romaji / Japanese kana phonetic matcher
   online/selection/VersionTag.kt           # Version tag extractor (Live, Acoustic, Remastered, etc.)
-  source/                                  # LyricGetterSource, LocalLyricSource, LyriconSource, OnlineLyricSource
+  source/                                  # LyricGetterSource, LocalLyricSource, LyriconSource,
+                                           # LyriconMapper, OnlineLyricSource
   source/SuperLyricSource.kt               # SuperLyric v40 IPC adapter (AIDL communication)
   source/SuperLyricConnection.kt           # SuperLyric IPC service binding manager & reconnect logic
   source/SuperLyricMapper.kt               # Maps SuperLyric v40 protocol entities to domain models
@@ -104,6 +119,8 @@ lyrics/
   state/LyricSidecarStore.kt               # Translation/romanization sidecar state
   state/LyricSourceArbiter.kt              # Decides which source feeds current track
   state/TrackChangeDetector.kt             # Detects track switches
+  timing/AndroidLyricTextAnalysis.kt       # ICU word/grapheme boundaries & transliteration analysis
+  timing/SidecarTimingMapper.kt            # Generates word-level timing ranges for translation/romanization
 runtime/
   foreground/DelayedStopController.kt      # Delayed service stop after playback pauses
   foreground/LockScreenNotificationPolicy.kt # Determines lock-screen visibility & notification rules
@@ -112,6 +129,7 @@ runtime/
   media/MediaActionController.kt           # Executes media actions on active controller
   media/MediaAppLauncher.kt                # Resolves and launches playback app from media session/album cover
   media/MediaControllerSelection.kt        # Picks the active MediaController/session
+  media/MediaSessionVisibilityBridge.kt    # Grants implicit package visibility for Media3 1.11+ trust checks
   media/ProgressSyncController.kt          # Progress sync & timing estimation for lyric display
   memory/FairMemoryManager.kt              # OEM fair-memory (Android 16+) integration
   metadata/AppNameResolver.kt              # Resolves playing-app display name
@@ -150,6 +168,7 @@ feature/
   settings/                                # Settings page + About/Community/Third-party import dialogs/search
   update/                                  # Update changelog dialog + markdown parsing
 ui/
+  adaptive/                                # Responsive layout tokens (AppWindowLayout) & AdaptiveContainers
   material/blur/MaterialBlur.kt            # Material blur helpers (self-wrapped from miuix-blur)
   material/search/MaterialSettingHighlight.kt # Material settings search target highlight
   miuix/                                   # Miuix wrappers: blur (dialog/sheet/scaffold/topbar/
@@ -265,18 +284,21 @@ lyrics.source.*  (SuperLyricSource, LyricGetterSource, LyriconSource,
                    OnlineLyricSource, LocalLyricSource)
         |
         +---> lyrics.source.SuperLyricConnection / SuperLyricMapper / SuperLyricTrace (v40 IPC)
+        +---> lyrics.source.LyriconMapper (Lyricon subscriber model mapping)
         |
         v
 lyrics.importer.* (LyrimuseBackupImporter, LyricifyDatabaseImporter)
         |
         v
-lyrics.online.*  (OnlineLyricFetcher -> provider -> parser -> selector)
+lyrics.online.*  (OnlineLyricFetcher -> OnlineLyricCommitCoordinator -> provider -> parser -> selector)
   online/provider/{AppleMusic, Kugou, LrcApi, Lrclib, Musixmatch, Netease, QqMusic, Soda}LyricProvider.kt
   online/crypto/  (NeteaseEapiCrypto, QqLyricPayloadDecoder, QqQrcDecrypter)
   online/network/OnlineLyricHttpClient.kt
-  online/parser/  (OnlineLyricParser [LRC, ELRC], MusixmatchRichsyncParser, QrcParser, YrcParser,
-                   OnlineLyricSidecarMerger)
-  online/selection/ (OnlineLyricSelector, CandidateMatcher, JapaneseRomajiMatcher, VersionTag)
+  online/parser/  (OnlineLyricParser [LRC, ELRC], MusixmatchRichsyncParser, QrcParser, TtmlParser, YrcParser,
+                   OnlineLyricSidecarMerger, OnlineTranslationAligner, OnlineLyricDuetAligner,
+                   OnlineLyricInfoFilter, OnlineLyricPresentationProcessor, LyricChineseNormalizer)
+  online/selection/ (OnlineLyricSelector, CandidateMatcher, MatchNormalizer, JapaneseRomajiMatcher, VersionTag)
+lyrics.timing.*  (SidecarTimingMapper, AndroidLyricTextAnalysis)
 lyrics.local.*   (LocalLrcParser, LocalLyricDirectoryManager)
 lyrics.cache/ (OnlineLyricCacheStore, TrackIdentityCacheStore, OnlineLyricFetchSnapshotStore)
 lyrics.export/LyricExporter.kt
@@ -295,9 +317,9 @@ Key pipeline stages:
 1. **Source Collection & Arbitration**: `lyrics/state/LyricSourceArbiter.kt` decides whether the active track is fed by privileged sources (`SuperLyricSource` via SuperLyric v40 IPC, `LyricGetterSource`, `LyriconSource`), configured `LocalLyricSource`, or `OnlineLyricSource`.
 2. **Third-Party Import**: `lyrics/importer/LyrimuseBackupImporter.kt` and `LyricifyDatabaseImporter.kt` convert external backup archives and SQLite databases into local caches and rule configurations.
 3. **Online Providers & Crypto**: 8 online providers (NetEase, QQ Music, Kugou, Soda, LRCLIB, LrcApi, Musixmatch, Apple Music) fetch lyrics across multiple APIs, decrypting payloads via `NeteaseEapiCrypto`, `QqLyricPayloadDecoder`, and `QqQrcDecrypter`.
-4. **Format Parsing**: Normalizes standard LRC, Enhanced LRC (ELRC with `<mm:ss.xx>` word-level timestamps), Musixmatch Richsync JSON, QQ Music QRC, and NetEase YRC formats into unified sentence and word timelines.
-5. **Sidecar Merging & Caching**: Merges translation and romanization sidecars via `OnlineLyricSidecarMerger.kt` into `LyricSidecarStore.kt`; persists results in `OnlineLyricCacheStore.kt` and track identities (ISRC / platform IDs) in `TrackIdentityCacheStore.kt`.
-6. **Selection & Scoring**: `CandidateMatcher` evaluates title/artist similarity, handles Japanese kana/Romaji via `JapaneseRomajiMatcher`, filters version tags (`VersionTag`), and scores candidates in `OnlineLyricSelector`.
+4. **Format Parsing & Post-Processing**: Normalizes standard LRC, Enhanced LRC (ELRC with `<mm:ss.xx>` word-level timestamps), Apple Music TTML (`TtmlParser`), Musixmatch Richsync JSON, QQ Music QRC, and NetEase YRC formats into unified sentence and word timelines, followed by duet alignment (`OnlineLyricDuetAligner`), credit/info-line filtering (`OnlineLyricInfoFilter`), and Chinese normalization (`LyricChineseNormalizer`).
+5. **Sidecar Merging, Word Timing & Caching**: Merges translation and romanization sidecars via `OnlineLyricSidecarMerger.kt` and `OnlineTranslationAligner.kt` into `LyricSidecarStore.kt`, generates word-level timing ranges for translation/romanization via `lyrics/timing/SidecarTimingMapper.kt` and `AndroidLyricTextAnalysis.kt`, and persists results in `OnlineLyricCacheStore.kt` and track identities (ISRC / platform IDs) in `TrackIdentityCacheStore.kt`.
+6. **Selection & Scoring**: `CandidateMatcher` and `MatchNormalizer` evaluate normalized title/artist similarity, handle Japanese kana/Romaji via `JapaneseRomajiMatcher`, filter version tags (`VersionTag`), and score candidates in `OnlineLyricSelector`; `OnlineLyricCommitCoordinator` serializes completed lookup commits.
 
 ## UI Overlay Surfaces (悬浮层/系统表面)
 
@@ -343,7 +365,8 @@ Capsulyric integrates with several external or privileged APIs:
 
 - **SuperLyric API v40**: `lyrics/source/SuperLyricSource.kt`, `SuperLyricConnection.kt`, `SuperLyricMapper.kt`, `SuperLyricTrace.kt`. Full support for protocol v40 with IPC reconnect logic and keep rules for Parcelable transport.
 - **Lyric Getter API**: `lyrics/source/LyricGetterSource.kt`.
-- **Lyricon subscriber API**: `lyrics/source/LyriconSource.kt`.
+- **Lyricon subscriber API**: `lyrics/source/LyriconSource.kt`, `LyriconMapper.kt`.
+- **Media3 Package Visibility**: `runtime/media/MediaSessionVisibilityBridge.kt` grants implicit package visibility so Media3 1.11+ players recognize Capsulyric in `isTrustedForMediaControl()` checks.
 - **Online Lyric Providers**: NetEase, QQ Music, Kugou, Soda, LRCLIB, LrcApi, Musixmatch, Apple Music (`lyrics/online/provider/`).
 - **Apple Music Web Session**: `feature/applemusic/`, `integration/applemusic/AppleMusicSecureStore.kt`, `AppleMusicLyricProvider.kt`. Manages MusicKit web authentication, token cookies, and ISRC track matching.
 - **Musixmatch API**: `lyrics/online/provider/MusixmatchLyricProvider.kt`, `MusixmatchTokenStore.kt`, `MusixmatchRichsyncParser.kt`. Word-by-word richsync lyric support.
@@ -374,6 +397,8 @@ Guidelines:
   - Wrap dropdowns and popup menus in `BlurBackdrop` / `MiuixBlurPopupHost`.
   - Delegate page stack transitions via `PageStackHost` / `MiuixNavPageStackHost` with predictive back gestures enabled.
   - Present nested sheets using `OverlaySheetHost` / `MiuixNavOverlaySheetHost`.
+- **Adaptive / Responsive Layout**:
+  - Use `ui/adaptive/AppWindowLayout.kt` and `AdaptiveContainers.kt` for landscape and multi-window width-class adaptation across Material and Miuix screens.
 - **Search Highlighting**:
   - Connect settings items to `SettingsSearchRegistry.kt`.
   - Support instant navigation and visual target highlighting via `MiuixSettingHighlight` and `MaterialSettingHighlight`.
