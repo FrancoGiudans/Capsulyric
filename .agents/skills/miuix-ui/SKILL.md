@@ -8,7 +8,8 @@ description: Build, debug, review, and refactor IslandLyrics Miuix Compose scree
 ## Pick the version first
 
 - **App work** uses the dependency selected by [the version catalog](../../../gradle/libs.versions.toml) and [the app build file](../../../app/build.gradle.kts). The app currently uses **0.9.4** for both `miuix` and `miuixBlur`. Check both aliases on the active branch when resolving imports, overloads, or dependency errors.
-- **Upgrade work** uses the official **0.9.5-rc05** tag at commit `a5e9370f2d553ff5c5c2c559df088a4312b0eced`. The local checkout is `reference/miuix`. Follow the [version lookup guide](references/source-lookup.md) to read the right tag or recover a missing checkout. A newer reference checkout does not select the app dependency.
+- **Upgrade work** uses the official **0.9.5-rc05** tag at commit `a5e9370f2d553ff5c5c2c559df088a4312b0eced`.
+- **New checkout or missing tag**. When the task needs upstream source, follow [Prepare local reference sources](references/source-lookup.md#prepare-local-reference-sources) to populate `reference/miuix` for the selected version. Read the requested tag even if an existing checkout has a different HEAD.
 
 ## Read by task
 
