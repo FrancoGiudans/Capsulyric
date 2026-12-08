@@ -44,6 +44,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -495,7 +497,11 @@ private fun MiuixHistoryHeader(sync: ListeningSyncSettingsState, dashboard: List
 
 @Composable
 private fun MiuixChartHeader(sync: ListeningSyncSettingsState, updatedAt: Long?, now: Long) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 6.dp, top = 2.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         MiuixChartFilter(
             labels = listeningChartRangeOptions.map { stringResource(it.label) },
             selected = listeningChartRangeOptions.indexOf(sync.chartRange),
@@ -543,16 +549,32 @@ internal fun MiuixChartFilter(
     onSelect: (Int) -> Unit,
     selectedLabel: String = labels[selected],
 ) {
+    val labelColor = MiuixTheme.colorScheme.onBackgroundVariant
     BlurOverlayIconDropdownMenu(
         entry = DropdownEntry(items = labels.mapIndexed { index, label ->
             DropdownItem(text = label, selected = index == selected, onClick = { onSelect(index) })
         }),
-        minHeight = 44.dp,
+        minHeight = 36.dp,
+        minWidth = 0.dp,
+        cornerRadius = 10.dp,
     ) {
-        Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(selectedLabel, style = MiuixTheme.textStyles.footnote1, maxLines = 1)
-            DropdownArrowEndAction(actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions)
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = selectedLabel,
+                style = MiuixTheme.textStyles.subtitle,
+                color = labelColor,
+                maxLines = 1,
+            )
+            Icon(
+                imageVector = Icons.Rounded.UnfoldMore,
+                contentDescription = null,
+                tint = labelColor,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
