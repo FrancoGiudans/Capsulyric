@@ -115,11 +115,13 @@ import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.search.miuixSettingHighlight
 import com.example.islandlyrics.ui.miuix.blur.BlurOverlayIconDropdownMenu
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
+import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.miuix.search.LocalRelatedSettingsNavigator
@@ -151,6 +153,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -321,6 +324,9 @@ fun MiuixLastFmSettingsScreen(
 
 @Composable
 private fun MiuixPlatformMenu(sync: ListeningSyncSettingsState) {
+    val useSoftGlassPill = isMiuixSoftGlassEnabled() &&
+        LocalMiuixBlurBackdrop.current != null &&
+        isRuntimeShaderSupported()
     val entries = ListeningSyncPlatform.entries.map { platform ->
         DropdownItem(
             text = stringResource(platform.label),
@@ -331,13 +337,22 @@ private fun MiuixPlatformMenu(sync: ListeningSyncSettingsState) {
     }
     BlurOverlayIconDropdownMenu(
         entry = DropdownEntry(items = entries),
-        modifier = Modifier.padding(end = 4.dp),
+        modifier = if (useSoftGlassPill) Modifier else Modifier.padding(end = 4.dp),
         enabled = !sync.initializing,
         minHeight = 44.dp,
+        topBarGlassPill = true,
     ) {
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(sync.platform.toolbarLabel), style = MiuixTheme.textStyles.body2, maxLines = 1)
+        Row(
+            modifier = if (useSoftGlassPill) Modifier else Modifier.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(sync.platform.toolbarLabel),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
             DropdownArrowEndAction(actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions)
         }
     }
