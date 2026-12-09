@@ -74,6 +74,9 @@ import com.example.islandlyrics.feature.navigation.TopLevelDestination
 import com.example.islandlyrics.feature.main.miuix.MiuixMainScreen
 import com.example.islandlyrics.feature.main.miuix.MiuixLyricsPlaybackScreen
 import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackStart
+import com.example.islandlyrics.feature.main.miuix.playbackLines
+import com.example.islandlyrics.feature.main.miuix.playbackWriters
+import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.feature.onlinelyricdebug.material.OnlineLyricDebugScreen
 import com.example.islandlyrics.feature.onlinelyricdebug.miuix.MiuixOnlineLyricDebugScreen
 import com.example.islandlyrics.feature.oobe.OobeActivity
@@ -195,6 +198,7 @@ class MainActivity : BaseActivity() {
     private var aboutReleaseDialogState by mutableStateOf<ReleaseDialogState?>(null)
     private var aboutReleaseLookupMessage by mutableStateOf<String?>(null)
     private var pendingStartupSnackbarMessage by mutableStateOf<String?>(null)
+    private var pendingOpenLyricsPlayback by mutableStateOf(false)
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -245,6 +249,7 @@ class MainActivity : BaseActivity() {
         checkPromotedNotificationPermission()
         maybeHandleUpdateSnackbarIntent(intent)
         maybeHandleStartupSnackbarIntent(intent)
+        maybeHandleOpenLyricsPlaybackIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -252,6 +257,7 @@ class MainActivity : BaseActivity() {
         setIntent(intent)
         maybeHandleUpdateSnackbarIntent(intent)
         maybeHandleStartupSnackbarIntent(intent)
+        maybeHandleOpenLyricsPlaybackIntent(intent)
     }
 
     // API 36 Permission Check (Standard Runtime Permission)
@@ -339,6 +345,7 @@ class MainActivity : BaseActivity() {
         const val EXTRA_SHOW_DEBUG_UPDATE_SNACKBAR = "com.example.islandlyrics.extra.SHOW_DEBUG_UPDATE_SNACKBAR"
         const val EXTRA_DEBUG_UPDATE_TAG = "com.example.islandlyrics.extra.DEBUG_UPDATE_TAG"
         const val EXTRA_STARTUP_SNACKBAR_MESSAGE = "com.example.islandlyrics.extra.STARTUP_SNACKBAR_MESSAGE"
+        const val EXTRA_OPEN_LYRICS_PLAYBACK = "com.example.islandlyrics.extra.OPEN_LYRICS_PLAYBACK"
         private const val UPDATE_SNACKBAR_DURATION_MS = 5000L
         private var hasCheckedForUpdates = false
     }
@@ -699,6 +706,18 @@ class MainActivity : BaseActivity() {
 
         androidx.compose.runtime.LaunchedEffect(pagerState.currentPage) {
             if (pageStack.isEmpty()) bottomBarVisible = true
+        }
+        LaunchedEffect(pendingOpenLyricsPlayback) {
+            if (!pendingOpenLyricsPlayback) return@LaunchedEffect
+            pendingOpenLyricsPlayback = false
+            val repo = LyricRepository.getInstance()
+            val track = repo.liveMetadata.value
+            val parsed = repo.liveParsedLyrics.value
+            val lines = parsed.playbackLines()
+            val writers = parsed.playbackWriters()
+            if (track != null && lines.isNotEmpty() && pageStack.lastOrNull() !is AppPage.LyricsPlayback) {
+                pushPage(AppPage.LyricsPlayback(expansion = null, start = LyricsPlaybackStart(track, lines, writers)))
+            }
         }
         DisposableEffect(prefs) {
             val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -1160,6 +1179,12 @@ class MainActivity : BaseActivity() {
         if (message.isNullOrBlank()) return
         pendingStartupSnackbarMessage = message
         intent.removeExtra(EXTRA_STARTUP_SNACKBAR_MESSAGE)
+    }
+
+    private fun maybeHandleOpenLyricsPlaybackIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_LYRICS_PLAYBACK, false) != true) return
+        pendingOpenLyricsPlayback = true
+        intent.removeExtra(EXTRA_OPEN_LYRICS_PLAYBACK)
     }
 
     private fun buildDebugUpdateBody(): String {
