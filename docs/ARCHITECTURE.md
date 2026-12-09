@@ -172,7 +172,7 @@ ui/
   material/blur/MaterialBlur.kt            # Material blur helpers (self-wrapped from miuix-blur)
   material/search/MaterialSettingHighlight.kt # Material settings search target highlight
   miuix/                                   # Miuix wrappers: blur (dialog/sheet/scaffold/topbar/
-                                           # popup/backdrop/navbar/snackbar), effects, navigation,
+                                           # popup/backdrop/navbar/snackbar/visual-style selector + miuix-glass), effects, navigation,
                                            # preference, reorderable panel, search highlight, theme
   navigation/                              # BaseActivity, PredictiveBack*, PageStackHost,
                                            # MiuixNavPageStackHost, OverlaySheetHost, MiuixNavOverlaySheetHost, PageExpansion
@@ -218,7 +218,7 @@ hidden-api/                        # compileOnly module: hidden-system AIDL stub
   src/main/java/android/net/IConnectivityManager.java
   src/main/java/android/os/INetworkManagementService.java
 gradle/
-  libs.versions.toml               # Version catalog (AGP 9.5.1, Kotlin 2.5.0-RC, Miuix 0.9.4)
+  libs.versions.toml               # Version catalog (AGP 9.5.1, Kotlin 2.5.0-RC, Miuix 0.9.5-rc05)
   scripts/versioning.gradle        # Version name/code derivation
   scripts/signing.gradle           # Signing configuration
   scripts/android-app.gradle       # Shared Android app options (Java 26 source / Java 27 target bytecode)
@@ -392,8 +392,8 @@ Feature contract / ViewModel / shared state
 Guidelines:
 
 - Keep business decisions out of Material/Miuix component files when a shared ViewModel or contract can own them.
-- **Miuix 0.9.4 Conventions**:
-  - Use `MiuixBlurScaffold`, `MiuixBlurTopAppBar`, `MiuixBlurBottomSheet`, `MiuixBlurDialog`, `MiuixBlurPopupHost`, and `MiuixBlurNavigationBar` for blur consistency.
+- **Miuix 0.9.5-rc05 Conventions**:
+  - Use `MiuixBlurScaffold`, `MiuixBlurTopAppBar`, `MiuixTopBarIconButton`, `MiuixBlurBottomSheet`, `MiuixBlurDialog`, `MiuixBlurPopupHost`, and `MiuixBlurNavigationBar` / `MiuixTopLevelGlassNavigationBar` / `MiuixTopLevelGlassNavigationRail` for blur and dual-material (`MiuixMaterialStyle`: Frosted glass vs Soft glass) consistency.
   - Wrap dropdowns and popup menus in `BlurBackdrop` / `MiuixBlurPopupHost`.
   - Delegate page stack transitions via `PageStackHost` / `MiuixNavPageStackHost` with predictive back gestures enabled.
   - Present nested sheets using `OverlaySheetHost` / `MiuixNavOverlaySheetHost`.
@@ -431,9 +431,9 @@ gradle/libs.versions.toml       # Version catalog
 ```
 
 Key build configuration highlights:
-- `compileSdk = 37`, `targetSdk = 37`, `minSdk = 35`.
+- `compileSdk = 37.2` (`release(37) { minorApiLevel = 2 }`), `targetSdk = 37`, `minSdk = 35`.
 - `sourceCompatibility = JavaVersion.VERSION_26`, `targetCompatibility = JavaVersion.VERSION_27` (supporting Java 27 bytecode output).
-- Android Gradle Plugin (AGP) `9.5.1`, Kotlin `2.5.0-RC`, Miuix `0.9.4`.
+- Android Gradle Plugin (AGP) `9.5.1`, Kotlin `2.5.0-RC`, Miuix `0.9.5-rc05`.
 
 Keep versioning, signing, and Android app options separate. A future `build-logic` convention plugin can replace these scripts once the build shape stops changing frequently.
 
