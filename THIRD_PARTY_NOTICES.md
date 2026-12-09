@@ -249,6 +249,14 @@ Build toolchain (build-time only, not distributed): Gradle 9.9.1, Android Gradle
 
 ---
 
+## 7. Media assets (媒体资源)
+
+| File / 文件 | Author / Source / 作者与来源 | License / 协议 | Usage / 用途 |
+| --- | --- | --- | --- |
+| `app/src/main/res/drawable-nodpi/bg_visual_style_preview.jpg` | Image by [Himmelstraeume](https://pixabay.com/users/himmelstraeume-28503001/?utm_source=link-attribution&utm_medium=referral&utm_campaign=image&utm_content=7572681) from [Pixabay](https://pixabay.com//?utm_source=link-attribution&utm_medium=referral&utm_campaign=image&utm_content=7572681) | Pixabay Content License (open-license; attribution retained voluntarily) | Visual style selector preview backdrop in `ui/miuix/blur/MiuixVisualStyleSelector.kt` (cropped to `672x600`) |
+
+---
+
 ## Compliance notes (合规说明)
 
 - This project is released under [GPL-3.0](LICENSE). Apache-2.0 is compatible with GPL-3.0, so the combined work may remain GPL-3.0; the Apache-2.0 attribution requirements below still apply to the files listed above.
