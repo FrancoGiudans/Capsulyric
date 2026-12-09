@@ -138,6 +138,7 @@ import com.example.islandlyrics.feature.settings.miuix.MiuixSensitiveBackupPassw
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.MiuixAuroraBackground
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
@@ -769,9 +770,9 @@ private fun StandardStepPage(
                 color = pageBackgroundColor(),
                 navigationIcon = {
                     if (showBack) {
-                        IconButton(
+                        MiuixTopBarIconButton(
                             onClick = onBack,
-                            modifier = Modifier.padding(start = 12.dp)
+                            legacyModifier = Modifier.padding(start = 12.dp)
                         ) {
                             MiuixBackIcon(contentDescription = null)
                         }

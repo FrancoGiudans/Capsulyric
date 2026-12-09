@@ -44,6 +44,7 @@ import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -79,7 +80,7 @@ fun MiuixCommunityScreen(
                 largeTitle = stringResource(R.string.settings_community_header),
                 navigationIcon = {
                     if (showBackButton) {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
+                        MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
                             MiuixBackIcon(contentDescription = "Back")
                         }
                     }

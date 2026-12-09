@@ -119,6 +119,7 @@ import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.miuix.search.LocalRelatedSettingsNavigator
@@ -144,11 +145,12 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Settings
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -180,7 +182,7 @@ fun MiuixLastFmSettingsScreen(
                 largeTitle = title,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    if (showBackButton) IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
+                    if (showBackButton) MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
                         MiuixBackIcon(contentDescription = stringResource(R.string.listening_sync_back))
                     }
                 },
@@ -416,7 +418,7 @@ private fun MiuixAccountCard(
                                 modifier = Modifier.semantics { contentDescription = profileDesc },
                             )
                             else -> Icon(
-                                imageVector = MiuixIcons.Music,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                                 contentDescription = profileDesc,
                                 tint = colors.onSurfaceVariantSummary,
                                 modifier = Modifier.size(20.dp),
@@ -434,7 +436,7 @@ private fun MiuixAccountCard(
                         minHeight = 44.dp, minWidth = 44.dp,
                     ) {
                         if (refreshing) CircularProgressIndicator(Modifier.size(20.dp))
-                        else Icon(MiuixIcons.Refresh, stringResource(R.string.listening_sync_refresh), Modifier.size(20.dp))
+                        else Icon(rememberSymbolPainter(MiuixIcons.Symbol.Refresh), stringResource(R.string.listening_sync_refresh), Modifier.size(20.dp))
                     }
                     if (sync.platform.requiresAccount && !sync.connected) TextButton(
                         text = stringResource(R.string.listening_sync_login),
@@ -445,7 +447,7 @@ private fun MiuixAccountCard(
                     )
                     IconButton(onClick = sync::openSettings, enabled = !sync.initializing,
                         minHeight = 44.dp, minWidth = 44.dp) {
-                        Icon(MiuixIcons.Settings, stringResource(sync.settingsLabel), Modifier.size(20.dp))
+                        Icon(rememberSymbolPainter(MiuixIcons.Symbol.Settings), stringResource(sync.settingsLabel), Modifier.size(20.dp))
                     }
                 }
             },
@@ -605,7 +607,7 @@ private fun MiuixHistoryPager(
                 minHeight = 44.dp,
                 minWidth = 44.dp,
             ) {
-                Icon(MiuixIcons.ChevronBackward, stringResource(R.string.listening_sync_history_previous), Modifier.size(20.dp),
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward), stringResource(R.string.listening_sync_history_previous), Modifier.size(20.dp),
                     tint = if (canGoBack) colors.onSurface else colors.onSurfaceVariantSummary)
             }
             TextButton(
@@ -633,7 +635,7 @@ private fun MiuixHistoryPager(
                 minWidth = 44.dp,
             ) {
                 if (sync.loadingHistoryPage) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Icon(MiuixIcons.ChevronForward, stringResource(R.string.listening_sync_history_next), Modifier.size(20.dp),
+                else Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward), stringResource(R.string.listening_sync_history_next), Modifier.size(20.dp),
                     tint = if (canGoForward) colors.onSurface else colors.onSurfaceVariantSummary)
             }
         }
@@ -671,7 +673,7 @@ private fun MiuixTrackRow(
                         playingNow = row == null,
                         modifier = Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(colors.secondaryContainer),
                     ) {
-                        Icon(MiuixIcons.Music, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
+                        Icon(rememberSymbolPainter(MiuixIcons.Symbol.Music1), contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
                     }
                 }
             },

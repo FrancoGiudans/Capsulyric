@@ -37,15 +37,23 @@
 package com.example.islandlyrics.ui.miuix.navigation
 
 import androidx.compose.runtime.Composable
+import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun MiuixBackIcon(contentDescription: String?) {
+    val symbol = if (isMiuixSoftGlassEnabled()) {
+        MiuixIcons.Symbol.ChevronBackward
+    } else {
+        MiuixIcons.Symbol.Back
+    }
     Icon(
-        imageVector = MiuixIcons.Back,
+        painter = rememberSymbolPainter(symbol),
         contentDescription = contentDescription,
         tint = MiuixTheme.colorScheme.onBackground
     )

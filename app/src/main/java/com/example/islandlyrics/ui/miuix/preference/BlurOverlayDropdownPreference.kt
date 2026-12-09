@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurStyleDefaults
+import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.blur.miuixBlurColors
 import com.example.islandlyrics.ui.miuix.blur.miuixSurfaceBlur
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -77,6 +78,9 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.glassSurface
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -261,6 +265,7 @@ private fun BlurOverlayDropdownPopup(
 
     val backdrop = LocalMiuixBlurBackdrop.current
     val blurEnabled = LocalMiuixBlurEnabled.current && backdrop != null
+    val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
     val panelShape = RoundedCornerShape(16.dp)
     val panelColor = MiuixTheme.colorScheme.surface
     val isLight = panelColor.luminance() > 0.5f
@@ -286,9 +291,11 @@ private fun BlurOverlayDropdownPopup(
         maxHeight = maxHeight,
         renderInRootScaffold = renderInRootScaffold,
     ) {
-        Box(
-            modifier = Modifier
-                .wrapContentSize()
+        val popupSurfaceModifier = if (useSoftGlass) {
+            val visuals = GlassPopupDefaults.visuals()
+            glassSurface(backdrop = backdrop, visuals = visuals, cornerRadius = 16.dp)(panelShape)
+        } else {
+            Modifier
                 .clip(panelShape)
                 .miuixSurfaceBlur(
                     enabled = blurEnabled,
@@ -306,7 +313,12 @@ private fun BlurOverlayDropdownPopup(
                         MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
                     },
                     shape = panelShape,
-                ),
+                )
+        }
+        Box(
+            modifier = Modifier
+                .wrapContentSize()
+                .then(popupSurfaceModifier),
         ) {
             ListPopupColumn {
                 val lastEntryIndex = entries.lastIndex

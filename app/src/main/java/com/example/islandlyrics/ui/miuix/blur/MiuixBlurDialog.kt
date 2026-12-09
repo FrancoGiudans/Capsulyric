@@ -95,8 +95,14 @@ import androidx.navigationevent.OnBackInvokedDefaultInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.example.islandlyrics.core.settings.MiuixMaterialStyle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassDialogDefaults
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassShadows
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -126,6 +132,7 @@ fun MiuixBlurDialog(
         LocalMiuixBlurBackdrop.current
     }
     val blurEnabled = LocalMiuixBlurEnabled.current
+    val materialStyle = LocalMiuixMaterialStyle.current
     val edgeHighlightEnabled = LocalMiuixBlurEdgeHighlightEnabled.current
     val popupHostAvailable = LocalMiuixPopupHostAvailable.current
     val hasOpened = remember { mutableStateOf(show) }
@@ -137,10 +144,11 @@ fun MiuixBlurDialog(
     }
 
     val shouldUseBlur = blurEnabled && backdrop != null
+    val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
     val colorScheme = MiuixTheme.colorScheme
     val textStyles = MiuixTheme.textStyles
     val callerContentColor = LocalContentColor.current
-    val windowDimmingColor = colorScheme.windowDimming
+    val windowDimmingColor = if (useSoftGlass) GlassDialogDefaults.ScrimColor else colorScheme.windowDimming
     val panelColor = colorScheme.surface
     val isLightPanel = panelColor.luminance() > 0.5f
     val dialogContentColors = if (isLightPanel) {
@@ -220,8 +228,10 @@ fun MiuixBlurDialog(
                 maxDialogHeight = maxDialogHeight,
                 topInset = topInset,
                 shouldUseBlur = shouldUseBlur,
+                useSoftGlass = useSoftGlass,
                 backdrop = backdrop,
                 blurEnabled = blurEnabled,
+                materialStyle = materialStyle,
                 edgeHighlightEnabled = edgeHighlightEnabled,
                 panelColor = panelColor,
                 windowDimmingColor = windowDimmingColor,
@@ -283,8 +293,10 @@ fun MiuixBlurDialog(
                     maxDialogHeight = maxDialogHeight,
                     topInset = topInset,
                     shouldUseBlur = shouldUseBlur,
+                    useSoftGlass = useSoftGlass,
                     backdrop = backdrop,
                     blurEnabled = blurEnabled,
+                    materialStyle = materialStyle,
                     edgeHighlightEnabled = edgeHighlightEnabled,
                     panelColor = panelColor,
                     windowDimmingColor = windowDimmingColor,
@@ -317,8 +329,10 @@ private fun BlurDialogHostContent(
     maxDialogHeight: Dp,
     topInset: Dp,
     shouldUseBlur: Boolean,
+    useSoftGlass: Boolean,
     backdrop: Backdrop?,
     blurEnabled: Boolean,
+    materialStyle: MiuixMaterialStyle,
     edgeHighlightEnabled: Boolean,
     panelColor: Color,
     windowDimmingColor: Color,
@@ -347,6 +361,7 @@ private fun BlurDialogHostContent(
     CompositionLocalProvider(
         LocalMiuixBlurBackdrop provides backdrop,
         LocalMiuixBlurEnabled provides blurEnabled,
+        LocalMiuixMaterialStyle provides materialStyle,
         LocalMiuixBlurEdgeHighlightEnabled provides edgeHighlightEnabled,
         LocalContentColor provides callerContentColor,
     ) {
@@ -382,6 +397,29 @@ private fun BlurDialogHostContent(
                         .padding(horizontal = outsideMargin.width)
                         .padding(top = topInset, bottom = outsideMargin.height)
                 ) {
+                    val panelShapeModifier = if (useSoftGlass && backdrop != null) {
+                        Modifier.glassPanel(
+                            backdrop = backdrop,
+                            shape = remember { GlassShape(28.dp) },
+                            material = GlassDialogDefaults.material(),
+                            stroke = GlassDialogDefaults.stroke(),
+                            shadow = GlassShadows.Regular,
+                            shading = false,
+                        )
+                    } else {
+                        Modifier
+                            .clip(BlurDialogShape)
+                            .miuixSurfaceBlur(
+                                enabled = shouldUseBlur,
+                                backdrop = backdrop,
+                                shape = BlurDialogShape,
+                                fallbackColor = panelColor,
+                                blurRadius = MiuixBlurStyleDefaults.DialogBlurRadius,
+                                noiseCoefficient = MiuixBlurStyleDefaults.DialogNoiseCoefficient,
+                                colors = miuixDialogBlurColors(surfaceColor = panelColor)
+                            )
+                            .border(1.dp, borderColor, BlurDialogShape)
+                    }
                     val panelModifier = Modifier
                         .align(if (isCenteredDialog) Alignment.Center else Alignment.BottomCenter)
                         .widthIn(max = maxDialogWidth)
@@ -397,17 +435,7 @@ private fun BlurDialogHostContent(
                         .pointerInput(Unit) {
                             detectTapGestures { }
                         }
-                        .clip(BlurDialogShape)
-                        .miuixSurfaceBlur(
-                            enabled = shouldUseBlur,
-                            backdrop = backdrop,
-                            shape = BlurDialogShape,
-                            fallbackColor = panelColor,
-                            blurRadius = MiuixBlurStyleDefaults.DialogBlurRadius,
-                            noiseCoefficient = MiuixBlurStyleDefaults.DialogNoiseCoefficient,
-                            colors = miuixDialogBlurColors(surfaceColor = panelColor)
-                        )
-                        .border(1.dp, borderColor, BlurDialogShape)
+                        .then(panelShapeModifier)
                         .padding(
                             horizontal = 24.dp + insideMargin.width,
                             vertical = 22.dp + insideMargin.height

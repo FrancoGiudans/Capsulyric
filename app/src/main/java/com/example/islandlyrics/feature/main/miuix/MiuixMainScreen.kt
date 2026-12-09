@@ -24,6 +24,7 @@ package com.example.islandlyrics.feature.main.miuix
 
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import android.graphics.Bitmap
 import com.example.islandlyrics.R
@@ -109,8 +110,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 import com.example.islandlyrics.core.settings.AppPreferences
@@ -413,7 +415,7 @@ internal fun MiuixMainScreen(
                 },
                 actions = {
                     if (isDebugBuild) {
-                        IconButton(onClick = onOpenDebug, modifier = Modifier.padding(end = 12.dp)) {
+                        MiuixTopBarIconButton(onClick = onOpenDebug, legacyModifier = Modifier.padding(end = 12.dp)) {
                             androidx.compose.material3.Icon(
                                 imageVector = Icons.Filled.BugReport,
                                 contentDescription = "Debug Center",
@@ -1343,7 +1345,7 @@ private fun MiuixMediaSessionCard(
                 modifier = btnModifier.fillMaxWidth()
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Refresh,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -1408,7 +1410,7 @@ private fun MiuixMediaSessionCard(
             if (onOpenLyricsPlayback != null) {
                 IconButton(onClick = { onOpenLyricsPlayback(lyricCoordinates) }) {
                     Icon(
-                        imageVector = MiuixIcons.ExpandMore,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
                         contentDescription = stringResource(R.string.lyrics_playback_open),
                         tint = MiuixTheme.colorScheme.onSurface,
                         // Match the 16 dp path inside the 32 dp skip icon.

@@ -51,10 +51,13 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.Dp
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TopAppBar
@@ -62,7 +65,42 @@ import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * Top bar icon button that renders as a [GlassIconButton] in Soft glass mode
+ * and a standard [IconButton] otherwise.
+ */
+@Composable
+fun MiuixTopBarIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    legacyModifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val useSoftGlass = isMiuixSoftGlassEnabled() &&
+        LocalMiuixBlurBackdrop.current != null &&
+        isRuntimeShaderSupported()
+    if (useSoftGlass) {
+        GlassIconButton(
+            onClick = { if (enabled) onClick() },
+            modifier = modifier.then(if (!enabled) Modifier.alpha(0.38f) else Modifier),
+            content = content,
+        )
+    } else {
+        IconButton(
+            onClick = onClick,
+            modifier = modifier.then(legacyModifier),
+            enabled = enabled,
+            content = content,
+        )
+    }
+}
 
 /**
  * A [TopAppBar] with blur effect.
@@ -103,6 +141,26 @@ fun MiuixBlurTopAppBar(
     }
     val innerBarColor = if (shouldUseBlur || handleEndInsetsOnly) Color.Transparent else topBarColor
     val effectiveDefaultInsets = defaultWindowInsetsPadding && !hasStartRail
+    val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
+
+    if (useSoftGlass) {
+        GlassTopAppBar(
+            title = title,
+            modifier = modifier,
+            contentModifier = innerInsetsModifier,
+            expandable = !layoutInfo.useCompactTopBar,
+            backdrop = backdrop,
+            largeTitle = largeTitle,
+            subtitle = subtitle,
+            scrollBehavior = scrollBehavior,
+            bandBrush = remember(topBarColor) { GlassTopAppBarDefaults.bandBrush(topBarColor) },
+            defaultWindowInsetsPadding = effectiveDefaultInsets,
+            navigationIcon = navigationIcon,
+            actions = actions,
+            bottomContent = bottomContent,
+        )
+        return
+    }
 
     DemoBlurredTopBar(
         modifier = modifier,
@@ -187,6 +245,26 @@ fun MiuixBlurSmallTopAppBar(
     }
     val innerBarColor = if (shouldUseBlur || handleEndInsetsOnly) Color.Transparent else topBarColor
     val effectiveDefaultInsets = defaultWindowInsetsPadding && !hasStartRail
+    val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
+
+    if (useSoftGlass) {
+        GlassTopAppBar(
+            title = title,
+            modifier = modifier,
+            contentModifier = innerInsetsModifier,
+            expandable = false,
+            backdrop = backdrop,
+            largeTitle = title,
+            subtitle = subtitle,
+            scrollBehavior = scrollBehavior,
+            bandBrush = remember(topBarColor) { GlassTopAppBarDefaults.bandBrush(topBarColor) },
+            defaultWindowInsetsPadding = effectiveDefaultInsets,
+            navigationIcon = navigationIcon,
+            actions = actions,
+            bottomContent = bottomContent,
+        )
+        return
+    }
 
     DemoBlurredTopBar(
         modifier = modifier,

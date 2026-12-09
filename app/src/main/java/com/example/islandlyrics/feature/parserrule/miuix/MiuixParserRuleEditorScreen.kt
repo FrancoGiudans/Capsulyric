@@ -73,6 +73,7 @@ import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurSmallTopAppBar
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.reorderable.MiuixBlurReorderablePanel
 import com.example.islandlyrics.ui.miuix.reorderable.MiuixReorderableListItem
@@ -93,8 +94,9 @@ import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import com.example.islandlyrics.ui.miuix.blur.BlurOverlayIconDropdownMenu
 import androidx.compose.material.icons.filled.MoreVert
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
@@ -191,11 +193,11 @@ fun MiuixParserRuleEditorScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = if (showBackButton) {
                     {
-                        IconButton(
+                        MiuixTopBarIconButton(
                             onClick = {
                                 onBack()
                             },
-                            modifier = Modifier.padding(start = 12.dp)
+                            legacyModifier = Modifier.padding(start = 12.dp)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = MiuixTheme.colorScheme.onBackground)
                         }
@@ -431,7 +433,7 @@ fun MiuixParserRuleEditorScreen(
                         showOnlineProviderOrderSheet = false
                     }) {
                         Icon(
-                            imageVector = MiuixIcons.Close,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                             contentDescription = stringResource(R.string.backup_dialog_cancel),
                             tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                         )
@@ -565,9 +567,9 @@ fun MiuixParserRuleSourceConfigScreen(
                 },
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    IconButton(
+                    MiuixTopBarIconButton(
                         onClick = onBack,
-                        modifier = Modifier.padding(start = 12.dp)
+                        legacyModifier = Modifier.padding(start = 12.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = MiuixTheme.colorScheme.onBackground)
                     }
@@ -912,7 +914,7 @@ private fun MiuixOnlineProviderOrderSheet(
         startAction = {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                     contentDescription = stringResource(R.string.backup_dialog_cancel),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                 )
@@ -921,7 +923,7 @@ private fun MiuixOnlineProviderOrderSheet(
         endAction = {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    imageVector = MiuixIcons.Ok,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                     contentDescription = stringResource(R.string.backup_dialog_confirm),
                     tint = MiuixTheme.colorScheme.primary
                 )

@@ -70,6 +70,7 @@ import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackHandler
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
@@ -87,7 +88,8 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -121,20 +123,20 @@ internal fun MiuixLocalListeningMergeScreen(
                     titlePadding = contentPadding,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
+                        MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
                             MiuixBackIcon(contentDescription = stringResource(R.string.listening_sync_back))
                         }
                     },
                     actions = {
-                        IconButton(
+                        MiuixTopBarIconButton(
                             onClick = merge::refreshOverview,
                             enabled = !merge.loadingOverview && !merge.busy,
-                            modifier = Modifier.padding(end = 8.dp),
+                            legacyModifier = Modifier.padding(end = 8.dp),
                         ) {
                             if (merge.loadingOverview) {
                                 CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
                             } else {
-                                Icon(MiuixIcons.Refresh, stringResource(R.string.local_merge_rescan), Modifier.size(20.dp))
+                                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Refresh), stringResource(R.string.local_merge_rescan), Modifier.size(20.dp))
                             }
                         }
                     },

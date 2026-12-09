@@ -64,6 +64,9 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.IconButtonDefaults
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.glassSurface
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -195,6 +198,7 @@ private fun BlurOverlayIconDropdownMenuPopup(
 
     val backdrop = LocalMiuixBlurBackdrop.current
     val blurEnabled = LocalMiuixBlurEnabled.current && backdrop != null
+    val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
     val panelShape = RoundedCornerShape(16.dp)
     val panelColor = MiuixTheme.colorScheme.surface
     val isLight = panelColor.luminance() > 0.5f
@@ -220,9 +224,11 @@ private fun BlurOverlayIconDropdownMenuPopup(
         maxHeight = maxHeight,
         renderInRootScaffold = renderInRootScaffold,
     ) {
-        Box(
-            modifier = Modifier
-                .wrapContentSize()
+        val popupSurfaceModifier = if (useSoftGlass) {
+            val visuals = GlassPopupDefaults.visuals()
+            glassSurface(backdrop = backdrop, visuals = visuals, cornerRadius = 16.dp)(panelShape)
+        } else {
+            Modifier
                 .clip(panelShape)
                 .miuixSurfaceBlur(
                     enabled = blurEnabled,
@@ -240,7 +246,12 @@ private fun BlurOverlayIconDropdownMenuPopup(
                         MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
                     },
                     shape = panelShape,
-                ),
+                )
+        }
+        Box(
+            modifier = Modifier
+                .wrapContentSize()
+                .then(popupSurfaceModifier),
         ) {
             ListPopupColumn {
                 val lastEntryIndex = entries.lastIndex

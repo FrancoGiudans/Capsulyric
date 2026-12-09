@@ -56,16 +56,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Share
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import com.example.islandlyrics.ui.miuix.preference.BlurOverlayDropdownPreference as SuperDropdown
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
+import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 
 private enum class LogAction { SHARE, SAVE }
 
@@ -137,18 +140,14 @@ fun MiuixLogViewerScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     if (showBackButton) {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
-                            Icon(
-                                imageVector = MiuixIcons.Back,
-                                contentDescription = stringResource(R.string.log_viewer_back),
-                                tint = MiuixTheme.colorScheme.onBackground
-                            )
+                        MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
+                            MiuixBackIcon(contentDescription = stringResource(R.string.log_viewer_back))
                         }
                     }
                 },
                 actions = {
                     // Export
-                    IconButton(
+                    MiuixTopBarIconButton(
                         onClick = { 
                             currentAction.value = LogAction.SHARE
                             showExportDialog.value = true 
@@ -156,13 +155,13 @@ fun MiuixLogViewerScreen(
                         modifier = Modifier.padding(end = 4.dp)
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Share,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Share),
                             contentDescription = stringResource(R.string.log_viewer_export),
                             tint = MiuixTheme.colorScheme.onBackground
                         )
                     }
                     // Save
-                    IconButton(
+                    MiuixTopBarIconButton(
                         onClick = {
                             currentAction.value = LogAction.SAVE
                             showExportDialog.value = true
@@ -170,18 +169,18 @@ fun MiuixLogViewerScreen(
                         modifier = Modifier.padding(end = 4.dp)
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Download,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Download),
                             contentDescription = stringResource(R.string.log_viewer_save),
                             tint = MiuixTheme.colorScheme.onBackground
                         )
                     }
                     // Clear
-                    IconButton(
+                    MiuixTopBarIconButton(
                         onClick = { showClearDialog.value = true },
-                        modifier = Modifier.padding(end = 12.dp)
+                        legacyModifier = Modifier.padding(end = 12.dp)
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.Delete,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
                             contentDescription = stringResource(R.string.log_viewer_clear),
                             tint = MiuixTheme.colorScheme.onBackground
                         )
