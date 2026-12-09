@@ -757,7 +757,7 @@ class MainActivity : BaseActivity() {
             ) {
                 val layoutInfo = LocalAppWindowLayout.current
                 val useSoftGlass = blurEnabled && materialStyle == MiuixMaterialStyle.SOFT_GLASS
-                val useGlassNavBar = useSoftGlass || navigationBarStyle == MiuixNavigationBarStyle.LIQUID
+                val useGlassNavBar = useSoftGlass
                 val targetBottomBarVisible =
                     (if (!useGlassNavBar && navigationBarStyle == MiuixNavigationBarStyle.NORMAL) true else bottomBarVisible) &&
                         pageStack.isEmpty()
@@ -1074,8 +1074,7 @@ class MainActivity : BaseActivity() {
                                                         )
                                                     }
 
-                                                    MiuixNavigationBarStyle.FLOATING,
-                                                    MiuixNavigationBarStyle.LIQUID -> {
+                                                    MiuixNavigationBarStyle.FLOATING -> {
                                                         MiuixTopLevelFloatingNavigationBar(
                                                             currentDestination = TopLevelDestination.entries[pagerState.currentPage],
                                                             onNavigate = { destination ->

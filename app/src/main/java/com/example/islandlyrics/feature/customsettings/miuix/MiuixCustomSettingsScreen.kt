@@ -1743,7 +1743,6 @@ fun MiuixCustomSettingsScreen(
                                                 when (style) {
                                                     MiuixNavigationBarStyle.NORMAL -> R.string.settings_navigation_bar_style_normal
                                                     MiuixNavigationBarStyle.FLOATING -> R.string.settings_navigation_bar_style_floating
-                                                    MiuixNavigationBarStyle.LIQUID -> R.string.settings_navigation_bar_style_liquid
                                                 }
                                             )
                                         }

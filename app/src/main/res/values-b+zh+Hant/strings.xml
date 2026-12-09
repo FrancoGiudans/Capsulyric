@@ -1198,7 +1198,6 @@
     <string name="settings_navigation_bar_style_desc">選擇 Miuix 導覽列的外觀與互動樣式</string>
     <string name="settings_navigation_bar_style_normal">普通樣式</string>
     <string name="settings_navigation_bar_style_floating">懸浮底欄</string>
-    <string name="settings_navigation_bar_style_liquid">液態懸浮欄</string>
     <string name="diag_lab_feed_source_title">社群動態來源</string>
     <string name="diag_lab_feed_source_desc">切換社群動態資料的取得線路</string>
     <string name="diag_lab_feed_source_github">GitHub (全球)</string>
