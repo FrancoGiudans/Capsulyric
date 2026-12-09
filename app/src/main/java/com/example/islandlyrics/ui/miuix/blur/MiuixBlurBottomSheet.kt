@@ -133,6 +133,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
@@ -832,6 +833,7 @@ private fun BlurBottomSheetPanel(
         Modifier.glassPanel(
             backdrop = backdrop,
             shape = glassSheetShape,
+            style = GlassDefaults.style(panelColor.luminance() < 0.5f),
             material = GlassBottomSheetDefaults.material(),
             stroke = GlassBottomSheetDefaults.stroke(),
             shadow = null,

@@ -78,8 +78,11 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.glassSurface
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -104,6 +107,31 @@ fun BlurOverlayDropdownPreference(
     onExpandedChange: ((Boolean) -> Unit)? = null,
     onSelectedIndexChange: ((Int) -> Unit)? = null,
 ) {
+    val backdrop = LocalMiuixBlurBackdrop.current
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    if (isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()) {
+        GlassDropdownPreference(
+            onSelectedIndexChange = { onSelectedIndexChange?.invoke(it) },
+            items = items,
+            selectedIndex = selectedIndex,
+            title = title,
+            backdrop = backdrop,
+            modifier = modifier,
+            enabled = enabled,
+            showValue = showValue,
+            renderInRootScaffold = renderInRootScaffold,
+            titleColor = titleColor,
+            summary = summary,
+            summaryColor = summaryColor,
+            startAction = startAction,
+            bottomAction = bottomAction,
+            insideMargin = insideMargin,
+            sizing = if (maxHeight != null) GlassPopupSizing(maxHeight = maxHeight) else GlassPopupSizing(),
+            visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(isDark)),
+            onExpandedChange = onExpandedChange,
+        )
+        return
+    }
     val entry = remember(items, selectedIndex, onSelectedIndexChange) {
         DropdownEntry(
             items = items.mapIndexed { index, item ->
@@ -292,7 +320,8 @@ private fun BlurOverlayDropdownPopup(
         renderInRootScaffold = renderInRootScaffold,
     ) {
         val popupSurfaceModifier = if (useSoftGlass) {
-            val visuals = GlassPopupDefaults.visuals()
+            val isDark = !isLight
+            val visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(isDark))
             glassSurface(backdrop = backdrop, visuals = visuals, cornerRadius = 16.dp)(panelShape)
         } else {
             Modifier

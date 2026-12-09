@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
@@ -112,7 +113,9 @@ import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassNavigationRail
+import top.yukonga.miuix.kmp.glass.GlassNavigationRailState
 import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -336,6 +339,7 @@ fun MiuixTopLevelGlassNavigationBar(
     onNavigate: (TopLevelDestination) -> Unit,
     backdrop: Backdrop?,
     modifier: Modifier = Modifier,
+    visible: Boolean = true,
 ) {
     val destinations = TopLevelDestination.entries
     val selectedIndex = destinations.indexOf(currentDestination).coerceAtLeast(0)
@@ -345,6 +349,8 @@ fun MiuixTopLevelGlassNavigationBar(
             label = stringResource(destination.labelRes),
         )
     }
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val glassStyle = remember(isDark) { GlassDefaults.style(isDark) }
     GlassNavigationBar(
         items = items,
         selectedIndex = selectedIndex,
@@ -352,7 +358,11 @@ fun MiuixTopLevelGlassNavigationBar(
             destinations.getOrNull(index)?.let(onNavigate)
         },
         backdrop = backdrop,
-        modifier = modifier,
+        modifier = modifier
+            .widthIn(max = 360.dp)
+            .padding(horizontal = 24.dp),
+        style = glassStyle,
+        visible = visible,
     )
 }
 
@@ -364,6 +374,7 @@ fun MiuixTopLevelGlassNavigationRail(
     expandable: Boolean,
     expandedByDefault: Boolean,
     modifier: Modifier = Modifier,
+    state: GlassNavigationRailState = rememberGlassNavigationRailState(initialExpanded = expandedByDefault),
 ) {
     val destinations = TopLevelDestination.entries
     val selectedIndex = destinations.indexOf(currentDestination).coerceAtLeast(0)
@@ -373,10 +384,8 @@ fun MiuixTopLevelGlassNavigationRail(
             label = stringResource(destination.labelRes),
         )
     }
-    val railState = rememberGlassNavigationRailState(initialExpanded = expandedByDefault)
-    LaunchedEffect(expandedByDefault) {
-        railState.expanded = expandedByDefault
-    }
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val glassStyle = remember(isDark) { GlassDefaults.style(isDark) }
     GlassNavigationRail(
         items = items,
         selectedIndex = selectedIndex,
@@ -385,8 +394,9 @@ fun MiuixTopLevelGlassNavigationRail(
         },
         backdrop = backdrop,
         modifier = modifier,
-        state = railState,
+        state = state,
         showToggle = expandable,
+        style = glassStyle,
     )
 }
 

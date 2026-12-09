@@ -96,6 +96,8 @@ import com.example.islandlyrics.feature.settings.miuix.MiuixLocalLyricDirectorie
 import com.example.islandlyrics.ui.miuix.theme.MiuixAppTheme
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixGlassRailCenterObstructionStart
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixGlassRailTitleAlpha
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixMaterialStyle
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixPopupHostAvailable
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixRootBackdrop
@@ -157,8 +159,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModel
@@ -167,6 +172,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassNavigationRailDefaults
+import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurSnackbar
@@ -174,6 +181,7 @@ import top.yukonga.miuix.kmp.basic.SnackbarDuration as MiuixSnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHost as MiuixSnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState as MiuixSnackbarHostState
 import top.yukonga.miuix.kmp.basic.SnackbarResult as MiuixSnackbarResult
+import kotlin.math.roundToInt
 
 class MainActivity : BaseActivity() {
 
@@ -680,14 +688,8 @@ class MainActivity : BaseActivity() {
         }
         val snackbarHostState = remember { MiuixSnackbarHostState() }
         val backdropBackground = MiuixTheme.colorScheme.surface
-        val backdrop = rememberLayerBackdrop {
-            drawRect(backdropBackground)
-            drawContent()
-        }
-        val sidebarBackdrop = rememberLayerBackdrop {
-            drawRect(backdropBackground)
-            drawContent()
-        }
+        val backdrop = rememberLayerBackdrop(backgroundColor = backdropBackground)
+        val sidebarBackdrop = rememberLayerBackdrop(backgroundColor = backdropBackground)
         val prefs = remember { AppPreferences.of(this) }
         var blurEnabled by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)) }
         var materialStyle by remember { mutableStateOf(AppPreferences.miuixMaterialStyle(prefs)) }
@@ -785,7 +787,33 @@ class MainActivity : BaseActivity() {
                             expandedByDefault = layoutInfo.expandNavigationRailByDefault,
                         )
                     }
-                    CompositionLocalProvider(LocalAdaptiveHasStartRail provides (showNavigationRail && !useGlassNavRail)) {
+                    val glassRailState = rememberGlassNavigationRailState(
+                        initialExpanded = layoutInfo.expandNavigationRailByDefault
+                    )
+                    LaunchedEffect(layoutInfo.expandNavigationRailByDefault) {
+                        glassRailState.expanded = layoutInfo.expandNavigationRailByDefault
+                    }
+                    val glassRailTitleAlpha: () -> Float = remember(useGlassNavRail, glassRailState) {
+                        if (useGlassNavRail) {
+                            { glassRailState.progress }
+                        } else {
+                            { 1f }
+                        }
+                    }
+                    val glassRailObstructionStart: () -> Dp = remember(useGlassNavRail, glassRailState) {
+                        if (useGlassNavRail) {
+                            {
+                                if (!glassRailState.expanded) glassRailState.collapsedStart else Dp.Unspecified
+                            }
+                        } else {
+                            { Dp.Unspecified }
+                        }
+                    }
+                    CompositionLocalProvider(
+                        LocalAdaptiveHasStartRail provides (showNavigationRail && !useGlassNavRail),
+                        LocalMiuixGlassRailTitleAlpha provides glassRailTitleAlpha,
+                        LocalMiuixGlassRailCenterObstructionStart provides glassRailObstructionStart,
+                    ) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -801,9 +829,26 @@ class MainActivity : BaseActivity() {
                                 stack = pageStack,
                                 onPop = ::popPage,
                                 backdropColor = MiuixTheme.colorScheme.surface,
-                                modifier = Modifier.fillMaxSize().onGloballyPositioned {
-                                    navigationBounds = it.boundsInWindow()
-                                },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (useGlassNavRail) {
+                                            Modifier.layout { measurable, constraints ->
+                                                val inset = ((GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth).toPx() * glassRailState.progress)
+                                                    .roundToInt()
+                                                    .coerceIn(0, constraints.maxWidth)
+                                                val placeable = measurable.measure(constraints.offset(horizontal = -inset))
+                                                layout(constraints.maxWidth, placeable.height) {
+                                                    placeable.placeRelative(inset, 0)
+                                                }
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .onGloballyPositioned {
+                                        navigationBounds = it.boundsInWindow()
+                                    },
                                 useMiuixNavForDefault = true,
                                 pageExpansion = { (it as? AppPage.LyricsPlayback)?.expansion },
                                 backgroundContent = {
@@ -811,8 +856,13 @@ class MainActivity : BaseActivity() {
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .clipToBounds()
-                                            .background(MiuixTheme.colorScheme.surface)
-                                            .then(if (recordMainBackdrop) Modifier.layerBackdrop(backdrop) else Modifier)
+                                            .then(
+                                                if (recordMainBackdrop) {
+                                                    Modifier.layerBackdrop(backdrop)
+                                                } else {
+                                                    Modifier.background(MiuixTheme.colorScheme.surface)
+                                                }
+                                            )
                                     ) {
                                         HorizontalPager(
                                             state = pagerState,
@@ -986,18 +1036,7 @@ class MainActivity : BaseActivity() {
                                         }
                                     }
 
-                                    AdaptiveNavBottomBarContainer(
-                                        visible = showBottomBar,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .then(
-                                                if (!useGlassNavBar && navigationBarStyle == MiuixNavigationBarStyle.FLOATING) {
-                                                    Modifier.padding(horizontal = 4.dp)
-                                                } else {
-                                                    Modifier
-                                                }
-                                            )
-                                    ) {
+                                    if (hasBottomBar) {
                                         if (useGlassNavBar) {
                                             MiuixTopLevelGlassNavigationBar(
                                                 currentDestination = TopLevelDestination.entries[pagerState.currentPage],
@@ -1006,31 +1045,46 @@ class MainActivity : BaseActivity() {
                                                         pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
                                                     }
                                                 },
-                                                backdrop = if (recordMainBackdrop) backdrop else null
+                                                backdrop = if (recordMainBackdrop) backdrop else null,
+                                                visible = targetBottomBarVisible,
+                                                modifier = Modifier.align(Alignment.BottomCenter),
                                             )
                                         } else {
-                                            when (navigationBarStyle) {
-                                                MiuixNavigationBarStyle.NORMAL -> {
-                                                    MiuixTopLevelNavigationBar(
-                                                        currentDestination = TopLevelDestination.entries[pagerState.currentPage],
-                                                        onNavigate = { destination ->
-                                                            scope.launch {
-                                                                pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
-                                                            }
+                                            AdaptiveNavBottomBarContainer(
+                                                visible = showBottomBar,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .then(
+                                                        if (navigationBarStyle == MiuixNavigationBarStyle.FLOATING) {
+                                                            Modifier.padding(horizontal = 4.dp)
+                                                        } else {
+                                                            Modifier
                                                         }
                                                     )
-                                                }
+                                            ) {
+                                                when (navigationBarStyle) {
+                                                    MiuixNavigationBarStyle.NORMAL -> {
+                                                        MiuixTopLevelNavigationBar(
+                                                            currentDestination = TopLevelDestination.entries[pagerState.currentPage],
+                                                            onNavigate = { destination ->
+                                                                scope.launch {
+                                                                    pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
+                                                                }
+                                                            }
+                                                        )
+                                                    }
 
-                                                MiuixNavigationBarStyle.FLOATING,
-                                                MiuixNavigationBarStyle.LIQUID -> {
-                                                    MiuixTopLevelFloatingNavigationBar(
-                                                        currentDestination = TopLevelDestination.entries[pagerState.currentPage],
-                                                        onNavigate = { destination ->
-                                                            scope.launch {
-                                                                pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
+                                                    MiuixNavigationBarStyle.FLOATING,
+                                                    MiuixNavigationBarStyle.LIQUID -> {
+                                                        MiuixTopLevelFloatingNavigationBar(
+                                                            currentDestination = TopLevelDestination.entries[pagerState.currentPage],
+                                                            onNavigate = { destination ->
+                                                                scope.launch {
+                                                                    pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
+                                                                }
                                                             }
-                                                        }
-                                                    )
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -1078,6 +1132,7 @@ class MainActivity : BaseActivity() {
                                     backdrop = sidebarBackdrop,
                                     expandable = layoutInfo.showNavigationRailToggle,
                                     expandedByDefault = layoutInfo.expandNavigationRailByDefault,
+                                    state = glassRailState,
                                 )
                             }
                         }

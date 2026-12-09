@@ -66,6 +66,7 @@ import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.glassSurface
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -225,7 +226,8 @@ private fun BlurOverlayIconDropdownMenuPopup(
         renderInRootScaffold = renderInRootScaffold,
     ) {
         val popupSurfaceModifier = if (useSoftGlass) {
-            val visuals = GlassPopupDefaults.visuals()
+            val isDark = !isLight
+            val visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(isDark))
             glassSurface(backdrop = backdrop, visuals = visuals, cornerRadius = 16.dp)(panelShape)
         } else {
             Modifier

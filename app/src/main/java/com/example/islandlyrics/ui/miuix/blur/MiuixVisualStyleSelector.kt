@@ -64,9 +64,9 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.EdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassBlur
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.edgeStroke
@@ -142,7 +142,9 @@ private fun VisualStylePreviewCard(
     val innerShape = RoundedCornerShape(18.dp)
     val borderColor = if (selected) MiuixTheme.colorScheme.primary else Color.Transparent
     val labelColor = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
-    val previewBackdrop = rememberLayerBackdrop()
+    val previewBackdrop = rememberLayerBackdrop(
+        backgroundColor = if (isDark) Color(0xFF103E8A) else Color(0xFF53B2F6),
+    )
     val capsuleGlassShape = remember {
         GlassShape(
             topStart = CornerSize(50),
@@ -184,11 +186,16 @@ private fun VisualStylePreviewCard(
                 val capsuleModifier = when (style) {
                     MiuixMaterialStyle.SOFT_GLASS -> {
                         if (isRuntimeShaderSupported()) {
+                            val softGlassStyle = remember(isDark) {
+                                GlassDefaults.style(isDark).copy(
+                                    blur = GlassBlur(small = 8f, big = 360f),
+                                )
+                            }
                             Modifier.glassPanel(
                                 backdrop = previewBackdrop,
                                 shape = capsuleGlassShape,
-                                style = GlassDefaults.style(isDark),
-                                material = GlassMaterials.puredThinGlass(isDark),
+                                style = softGlassStyle,
+                                material = null,
                                 stroke = GlassEdgeStrokes.forTheme(isDark),
                                 shadow = GlassShadows.Regular,
                                 shading = true,
@@ -223,7 +230,7 @@ private fun VisualStylePreviewCard(
                                 .textureBlur(
                                     backdrop = previewBackdrop,
                                     shape = CircleShape,
-                                    blurRadius = 22f,
+                                    blurRadius = 24f,
                                     noiseCoefficient = 0.015f,
                                     colors = BlurColors(
                                         blendColors = listOf(BlendColorEntry(color = blendTint))

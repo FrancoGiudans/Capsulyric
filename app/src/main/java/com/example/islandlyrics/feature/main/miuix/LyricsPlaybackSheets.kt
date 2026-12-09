@@ -39,6 +39,7 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.glassBottomSheetSurface
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.SheetMotion
@@ -71,15 +72,30 @@ internal fun LyricsPlaybackSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (onOpenOnlineLyricRematch != null) {
-                Card(Modifier.fillMaxWidth()) {
-                    ArrowPreference(
-                        title = stringResource(R.string.online_lyric_rematch_entry),
-                        onClick = onOpenOnlineLyricRematch,
-                    )
+                if (useGlassSurface) {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        ArrowPreference(
+                            title = stringResource(R.string.online_lyric_rematch_entry),
+                            onClick = onOpenOnlineLyricRematch,
+                        )
+                    }
+                } else {
+                    Card(Modifier.fillMaxWidth()) {
+                        ArrowPreference(
+                            title = stringResource(R.string.online_lyric_rematch_entry),
+                            onClick = onOpenOnlineLyricRematch,
+                        )
+                    }
                 }
             }
-            Card(Modifier.fillMaxWidth()) {
-                LyricsPlaybackSettings(prefs, renderInRootScaffold = false)
+            if (useGlassSurface) {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    LyricsPlaybackSettings(prefs, renderInRootScaffold = false)
+                }
+            } else {
+                Card(Modifier.fillMaxWidth()) {
+                    LyricsPlaybackSettings(prefs, renderInRootScaffold = false)
+                }
             }
         }
     }

@@ -107,10 +107,7 @@ fun MiuixBlurScaffold(
     } else {
         MiuixTheme.colorScheme.surface
     }
-    val backdrop = rememberLayerBackdrop {
-        drawRect(backdropBackground)
-        drawContent()
-    }
+    val backdrop = rememberLayerBackdrop(backgroundColor = backdropBackground)
     val hasStartRail = LocalAdaptiveHasStartRail.current
     val effectiveWindowInsets = if (hasStartRail) {
         contentWindowInsets.exclude(

@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -68,6 +69,7 @@ import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -142,6 +144,10 @@ fun MiuixBlurTopAppBar(
     val innerBarColor = if (shouldUseBlur || handleEndInsetsOnly) Color.Transparent else topBarColor
     val effectiveDefaultInsets = defaultWindowInsetsPadding && !hasStartRail
     val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val glassStyle = remember(isDark) { GlassDefaults.style(isDark) }
+    val railTitleAlpha = LocalMiuixGlassRailTitleAlpha.current
+    val railCenterObstructionStart = LocalMiuixGlassRailCenterObstructionStart.current()
 
     if (useSoftGlass) {
         GlassTopAppBar(
@@ -149,12 +155,16 @@ fun MiuixBlurTopAppBar(
             modifier = modifier,
             contentModifier = innerInsetsModifier,
             expandable = !layoutInfo.useCompactTopBar,
+            progressiveBlur = true,
             backdrop = backdrop,
             largeTitle = largeTitle,
             subtitle = subtitle,
             scrollBehavior = scrollBehavior,
             bandBrush = remember(topBarColor) { GlassTopAppBarDefaults.bandBrush(topBarColor) },
+            style = glassStyle,
             defaultWindowInsetsPadding = effectiveDefaultInsets,
+            titleAlpha = railTitleAlpha,
+            centerObstructionStart = railCenterObstructionStart,
             navigationIcon = navigationIcon,
             actions = actions,
             bottomContent = bottomContent,
@@ -246,6 +256,10 @@ fun MiuixBlurSmallTopAppBar(
     val innerBarColor = if (shouldUseBlur || handleEndInsetsOnly) Color.Transparent else topBarColor
     val effectiveDefaultInsets = defaultWindowInsetsPadding && !hasStartRail
     val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val glassStyle = remember(isDark) { GlassDefaults.style(isDark) }
+    val railTitleAlpha = LocalMiuixGlassRailTitleAlpha.current
+    val railCenterObstructionStart = LocalMiuixGlassRailCenterObstructionStart.current()
 
     if (useSoftGlass) {
         GlassTopAppBar(
@@ -253,12 +267,16 @@ fun MiuixBlurSmallTopAppBar(
             modifier = modifier,
             contentModifier = innerInsetsModifier,
             expandable = false,
+            progressiveBlur = true,
             backdrop = backdrop,
             largeTitle = title,
             subtitle = subtitle,
             scrollBehavior = scrollBehavior,
             bandBrush = remember(topBarColor) { GlassTopAppBarDefaults.bandBrush(topBarColor) },
+            style = glassStyle,
             defaultWindowInsetsPadding = effectiveDefaultInsets,
+            titleAlpha = railTitleAlpha,
+            centerObstructionStart = railCenterObstructionStart,
             navigationIcon = navigationIcon,
             actions = actions,
             bottomContent = bottomContent,

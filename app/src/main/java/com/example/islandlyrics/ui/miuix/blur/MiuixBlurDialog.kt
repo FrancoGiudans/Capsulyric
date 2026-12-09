@@ -98,8 +98,11 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.islandlyrics.core.settings.MiuixMaterialStyle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.layout.DialogDefaults
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
@@ -199,6 +202,44 @@ fun MiuixBlurDialog(
     }.copy(alpha = MiuixBlurStyleDefaults.DialogBorderAlpha)
 
     if (popupHostAvailable) {
+        if (useSoftGlass && backdrop != null) {
+            GlassDialog(
+                onDismissRequest = { currentOnDismissRequest?.invoke() },
+                show = show,
+                backdrop = backdrop,
+                modifier = modifier,
+                enableWindowDim = enableWindowDim,
+                defaultWindowInsetsPadding = defaultWindowInsetsPadding,
+                renderInRootScaffold = renderInRootScaffold,
+                largeScreen = isCenteredDialog,
+                title = title,
+                summary = summary,
+                maxWidth = maxDialogWidth,
+                outsideMargin = outsideMargin,
+                insideMargin = DpSize(
+                    DialogDefaults.insideMargin.width + insideMargin.width,
+                    DialogDefaults.insideMargin.height + insideMargin.height,
+                ),
+                onDismissFinished = {
+                    hasOpened.value = false
+                    currentOnDismissFinished?.invoke()
+                },
+            ) {
+                CompositionLocalProvider(
+                    LocalMiuixBlurBackdrop provides backdrop,
+                    LocalMiuixBlurEnabled provides blurEnabled,
+                    LocalMiuixMaterialStyle provides materialStyle,
+                    LocalMiuixBlurEdgeHighlightEnabled provides edgeHighlightEnabled,
+                    LocalMiuixBlurSurfaceActive provides true,
+                    LocalContentColor provides callerContentColor,
+                ) {
+                    MiuixTheme(colors = dialogContentColors, textStyles = textStyles) {
+                        content()
+                    }
+                }
+            }
+            return
+        }
         val visibleState = remember { mutableStateOf(false) }
         visibleState.value = show
         DialogLayout(
@@ -401,6 +442,7 @@ private fun BlurDialogHostContent(
                         Modifier.glassPanel(
                             backdrop = backdrop,
                             shape = remember { GlassShape(28.dp) },
+                            style = GlassDefaults.style(panelColor.luminance() < 0.5f),
                             material = GlassDialogDefaults.material(),
                             stroke = GlassDialogDefaults.stroke(),
                             shadow = GlassShadows.Regular,

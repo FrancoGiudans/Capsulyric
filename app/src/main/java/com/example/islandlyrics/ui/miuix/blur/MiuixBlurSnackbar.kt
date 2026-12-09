@@ -78,6 +78,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShadows
@@ -127,10 +128,11 @@ fun MiuixBlurSnackbar(
                         Modifier.glassPanel(
                             backdrop = backdrop,
                             shape = GlassShape(cornerRadius),
+                            style = GlassDefaults.style(isDark),
                             material = GlassMaterials.puredThinGlass(isDark),
                             stroke = GlassEdgeStrokes.forTheme(isDark),
                             shadow = GlassShadows.Float,
-                            shading = false,
+                            shading = true,
                         )
                     } else {
                         Modifier

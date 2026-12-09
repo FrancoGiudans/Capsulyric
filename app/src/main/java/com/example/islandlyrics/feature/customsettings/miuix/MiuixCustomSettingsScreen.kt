@@ -27,6 +27,8 @@ import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.blur.MiuixVisualStyleSelector
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
+import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
@@ -94,6 +96,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -105,9 +108,12 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import com.example.islandlyrics.ui.miuix.preference.BlurOverlayDropdownPreference as SuperDropdown
@@ -490,25 +496,43 @@ fun MiuixCustomSettingsScreen(
                     },
                     bottomContent = {
                         if (tabLabels.size > 1) {
+                            val backdrop = LocalMiuixBlurBackdrop.current
+                            val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
+                            val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
                             Column(modifier = Modifier.windowInsetsPadding(tabCutoutInsets)) {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                TabRowWithContour(
-                                    tabs = tabLabels,
-                                    selectedTabIndex = pagerState.currentPage,
-                                    onTabSelected = { index ->
-                                        scope.launch { pagerState.animateScrollToPage(index) }
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp),
-                                    colors = TabRowDefaults.tabRowColors(
-                                        backgroundColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                        contentColor = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                        selectedBackgroundColor = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.12f),
-                                        selectedContentColor = MiuixTheme.colorScheme.onBackground
-                                    ),
-                                    maxWidth = tabMaxWidth
-                                )
+                                if (useSoftGlass && backdrop != null) {
+                                    GlassSegmentedTabRow(
+                                        tabs = tabLabels,
+                                        selectedIndex = pagerState.currentPage,
+                                        onSelect = { index ->
+                                            scope.launch { pagerState.animateScrollToPage(index) }
+                                        },
+                                        backdrop = backdrop,
+                                        style = GlassDefaults.style(isDark),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp),
+                                    )
+                                } else {
+                                    TabRowWithContour(
+                                        tabs = tabLabels,
+                                        selectedTabIndex = pagerState.currentPage,
+                                        onTabSelected = { index ->
+                                            scope.launch { pagerState.animateScrollToPage(index) }
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp),
+                                        colors = TabRowDefaults.tabRowColors(
+                                            backgroundColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                            contentColor = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                            selectedBackgroundColor = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.12f),
+                                            selectedContentColor = MiuixTheme.colorScheme.onBackground
+                                        ),
+                                        maxWidth = tabMaxWidth
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
                         }
