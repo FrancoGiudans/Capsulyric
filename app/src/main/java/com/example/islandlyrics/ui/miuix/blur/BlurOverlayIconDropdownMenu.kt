@@ -36,40 +36,169 @@
 
 package com.example.islandlyrics.ui.miuix.blur
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.DropdownColors
 import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.IconButtonDefaults
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
-import top.yukonga.miuix.kmp.glass.glassSurface
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.GlassPopupSizing
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.MiuixIndication
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
+
+/**
+ * Shared option row for glass popups, preserving multi-line [DropdownItem.summary] wrapping and
+ * optional composable [DropdownItem.icon] while delegating plain items to official [GlassPopupItem].
+ */
+@Composable
+internal fun MiuixGlassPopupItem(
+    item: DropdownItem,
+    enabled: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentColor: Color = MiuixTheme.colorScheme.onSurfaceContainer,
+    summaryColor: Color = MiuixTheme.colorScheme.onSurfaceContainerVariant,
+    selectedContentColor: Color = MiuixTheme.colorScheme.primary,
+    pressedColor: Color = GlassPopupDefaults.itemPressedColor(),
+) {
+    if (item.summary.isNullOrEmpty() && item.icon == null) {
+        GlassPopupItem(
+            text = item.text,
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            selected = selected,
+            contentColor = contentColor,
+            summaryColor = summaryColor,
+            selectedContentColor = selectedContentColor,
+            pressedColor = pressedColor,
+        )
+        return
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val itemShape = remember { RoundedCornerShape(GlassPopupDefaults.ItemPressRadius) }
+    val itemIndication = remember(pressedColor) {
+        MiuixIndication(
+            color = pressedColor.copy(alpha = 1f),
+            pressAlpha = pressedColor.alpha,
+        )
+    }
+    val resolvedContentColor = when {
+        !enabled -> contentColor.copy(alpha = 0.4f)
+        selected -> selectedContentColor
+        else -> contentColor
+    }
+    val resolvedSummaryColor = if (!enabled) summaryColor.copy(alpha = 0.4f) else summaryColor
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = GlassPopupDefaults.ItemMinHeight)
+            .padding(horizontal = GlassPopupDefaults.ItemPressInset)
+            .clip(itemShape)
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = itemIndication,
+            ) { onClick() }
+            .padding(
+                horizontal = GlassPopupDefaults.ItemPaddingHorizontal - GlassPopupDefaults.ItemPressInset,
+                vertical = GlassPopupDefaults.ItemPaddingVertical,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        item.icon?.let { iconContent ->
+            iconContent(
+                Modifier
+                    .padding(end = GlassPopupDefaults.ItemIconGap)
+                    .size(GlassPopupDefaults.ItemIconSize)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.text,
+                fontSize = MiuixTheme.textStyles.body1.fontSize,
+                fontWeight = FontWeight.Medium,
+                color = resolvedContentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val summaryText = item.summary
+            if (!summaryText.isNullOrEmpty()) {
+                Text(
+                    text = summaryText,
+                    style = MiuixTheme.textStyles.body2,
+                    color = resolvedSummaryColor,
+                )
+            }
+        }
+        Icon(
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok, weight = SymbolWeights.Max),
+            contentDescription = null,
+            modifier = Modifier
+                .padding(start = GlassPopupDefaults.ItemIconGap)
+                .size(GlassPopupDefaults.ItemTickSize),
+            tint = if (selected) selectedContentColor else Color.Transparent,
+        )
+    }
+}
 
 /**
  * A blur-enabled [top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu] wrapper supporting per-entry and per-item dropdown colors.
@@ -93,42 +222,124 @@ fun BlurOverlayIconDropdownMenu(
     content: @Composable () -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
+    val backdrop = LocalMiuixBlurBackdrop.current
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
     var isExpanded by remember { mutableStateOf(false) }
+    val mounted = remember { mutableStateOf(false) }
+    var anchorBounds by remember { mutableStateOf<Rect?>(null) }
+    val actualEnabled = enabled && entries.any { it.items.isNotEmpty() }
 
     fun setExpanded(expanded: Boolean) {
         if (isExpanded != expanded) {
             isExpanded = expanded
+            if (expanded) mounted.value = true
             onExpandedChange?.invoke(expanded)
         }
     }
 
-    Box(modifier = modifier) {
+    LaunchedEffect(actualEnabled) {
+        if (!actualEnabled) setExpanded(false)
+    }
+    LaunchedEffect(isExpanded) {
+        if (!isExpanded && mounted.value) {
+            delay(500L)
+            mounted.value = false
+        }
+    }
+
+    Box(
+        modifier = modifier.onGloballyPositioned { anchorBounds = it.boundsInWindow() },
+    ) {
         IconButton(
             onClick = {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                 setExpanded(!isExpanded)
             },
-            enabled = enabled && entries.any { it.items.isNotEmpty() },
+            enabled = actualEnabled,
             holdDownState = isExpanded,
             backgroundColor = backgroundColor,
             cornerRadius = cornerRadius,
             minHeight = minHeight,
             minWidth = minWidth,
-            content = content
+            content = content,
         )
 
-        BlurOverlayIconDropdownMenuPopup(
-            show = isExpanded,
-            entries = entries,
-            dropdownColors = dropdownColors,
-            entryColors = entryColors,
-            itemColors = itemColors,
-            onDismiss = { setExpanded(false) },
-            onDismissFinished = { setExpanded(false) },
-            maxHeight = maxHeight,
+        if (!useSoftGlass) {
+            BlurOverlayIconDropdownMenuPopup(
+                show = isExpanded,
+                entries = entries,
+                dropdownColors = dropdownColors,
+                entryColors = entryColors,
+                itemColors = itemColors,
+                onDismiss = { setExpanded(false) },
+                onDismissFinished = { setExpanded(false) },
+                maxHeight = maxHeight,
+                renderInRootScaffold = renderInRootScaffold,
+                collapseOnSelection = collapseOnSelection,
+            )
+        }
+    }
+
+    if (useSoftGlass && mounted.value) {
+        PopupLayout(
+            visible = mounted,
+            enableWindowDim = false,
+            enableBackHandler = false,
+            enterTransition = EnterTransition.None,
+            exitTransition = ExitTransition.None,
             renderInRootScaffold = renderInRootScaffold,
-            collapseOnSelection = collapseOnSelection,
-        )
+        ) {
+            val bounds = anchorBounds
+            if (isExpanded && bounds == null) return@PopupLayout
+            var popupShow by remember { mutableStateOf(false) }
+            LaunchedEffect(isExpanded) {
+                popupShow = isExpanded
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
+                GlassPopup(
+                    show = popupShow,
+                    onDismissRequest = { setExpanded(false) },
+                    anchorBounds = bounds ?: Rect.Zero,
+                    backdrop = backdrop,
+                    sizing = if (maxHeight != null) GlassPopupSizing(maxHeight = maxHeight) else GlassPopupSizing(),
+                    visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(isDark)),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    val nonEmptyEntries = entries.mapIndexedNotNull { entryIndex, entry ->
+                        if (entry.items.isEmpty()) null else entryIndex to entry
+                    }
+                    nonEmptyEntries.forEachIndexed { visibleGroupIdx, (entryIndex, entry) ->
+                        entry.items.forEachIndexed { itemIndex, item ->
+                            val customColors = itemColors[entryIndex to itemIndex] ?: entryColors[entryIndex]
+                            MiuixGlassPopupItem(
+                                item = item,
+                                enabled = entry.enabled && item.enabled,
+                                selected = item.selected,
+                                contentColor = customColors?.contentColor ?: MiuixTheme.colorScheme.onSurfaceContainer,
+                                summaryColor = customColors?.summaryColor ?: MiuixTheme.colorScheme.onSurfaceContainerVariant,
+                                onClick = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    item.onClick?.invoke()
+                                    if (collapseOnSelection) {
+                                        setExpanded(false)
+                                    }
+                                },
+                            )
+                        }
+                        if (visibleGroupIdx < nonEmptyEntries.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(
+                                    horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
+                                    vertical = GlassPopupDefaults.DividerPaddingVertical,
+                                ),
+                                thickness = GlassPopupDefaults.DividerThickness,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -199,7 +410,6 @@ private fun BlurOverlayIconDropdownMenuPopup(
 
     val backdrop = LocalMiuixBlurBackdrop.current
     val blurEnabled = LocalMiuixBlurEnabled.current && backdrop != null
-    val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
     val panelShape = RoundedCornerShape(16.dp)
     val panelColor = MiuixTheme.colorScheme.surface
     val isLight = panelColor.luminance() > 0.5f
@@ -225,12 +435,9 @@ private fun BlurOverlayIconDropdownMenuPopup(
         maxHeight = maxHeight,
         renderInRootScaffold = renderInRootScaffold,
     ) {
-        val popupSurfaceModifier = if (useSoftGlass) {
-            val isDark = !isLight
-            val visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(isDark))
-            glassSurface(backdrop = backdrop, visuals = visuals, cornerRadius = 16.dp)(panelShape)
-        } else {
-            Modifier
+        Box(
+            modifier = Modifier
+                .wrapContentSize()
                 .clip(panelShape)
                 .miuixSurfaceBlur(
                     enabled = blurEnabled,
@@ -248,12 +455,7 @@ private fun BlurOverlayIconDropdownMenuPopup(
                         MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
                     },
                     shape = panelShape,
-                )
-        }
-        Box(
-            modifier = Modifier
-                .wrapContentSize()
-                .then(popupSurfaceModifier),
+                ),
         ) {
             ListPopupColumn {
                 val lastEntryIndex = entries.lastIndex
