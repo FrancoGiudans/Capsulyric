@@ -48,13 +48,12 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
-import top.yukonga.miuix.kmp.blur.BlurDefaults
-import top.yukonga.miuix.kmp.blur.highlight.BloomStroke
-import top.yukonga.miuix.kmp.blur.highlight.Highlight
-import top.yukonga.miuix.kmp.blur.highlight.LightPosition
-import top.yukonga.miuix.kmp.blur.highlight.LightSource
 import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.shader.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.EdgeLightSource
+import top.yukonga.miuix.kmp.material.EdgePeak
+import top.yukonga.miuix.kmp.material.EdgeStroke
+import top.yukonga.miuix.kmp.material.edgeStroke
+import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal object MiuixBlurStyleDefaults {
@@ -81,28 +80,21 @@ internal object MiuixBlurStyleDefaults {
     const val SnackbarNoiseCoefficient = 0.0045f
 }
 
-private fun uniformEdgeHighlight(width: Dp, alpha: Float): Highlight = Highlight(
+private fun uniformEdgeStroke(width: Dp, alpha: Float): EdgeStroke = EdgeStroke(
     width = width,
-    style = BloomStroke(
-        color = Color.White.copy(alpha = alpha),
-        innerBlurRadius = 0.dp,
-        primaryLight = LightSource(
-            position = LightPosition(0.5f, 0.5f, -0.5f),
-            intensity = 0f,
-        ),
-        secondaryLight = LightSource(
-            position = LightPosition(0.5f, 0.95f, -0.5f),
-            intensity = 0f,
-        ),
-    ),
+    bevel = 0.dp,
+    color = Color.White.copy(alpha = alpha),
+    primary = EdgeLightSource(0.5f, 0.5f, -0.5f, intensity = 0f),
+    secondary = EdgeLightSource(0.5f, 0.95f, -0.5f, intensity = 0f),
+    peak = EdgePeak.Axial,
 )
 
-private val MiuixLightUniformEdgeHighlight = uniformEdgeHighlight(
+private val MiuixLightUniformEdgeStroke = uniformEdgeStroke(
     width = 1.25.dp,
     alpha = 0.45f,
 )
 
-private val MiuixDarkUniformEdgeHighlight = uniformEdgeHighlight(
+private val MiuixDarkUniformEdgeStroke = uniformEdgeStroke(
     width = 1.dp,
     alpha = 0.18f,
 )
@@ -141,14 +133,14 @@ internal fun miuixDialogBlurColors(
 }
 
 @Composable
-internal fun miuixBlurHighlight(surfaceColor: Color): Highlight? {
+internal fun miuixBlurEdgeStroke(surfaceColor: Color): EdgeStroke? {
     if (!LocalMiuixBlurEdgeHighlightEnabled.current) {
         return null
     }
     return if (surfaceColor.luminance() > 0.5f) {
-        MiuixLightUniformEdgeHighlight
+        MiuixLightUniformEdgeStroke
     } else {
-        MiuixDarkUniformEdgeHighlight
+        MiuixDarkUniformEdgeStroke
     }
 }
 
@@ -168,14 +160,14 @@ internal fun Modifier.miuixSurfaceBlur(
     showEdgeHighlight: Boolean = true,
 ): Modifier {
     return if (enabled && backdrop != null && isRenderEffectSupported()) {
+        val stroke = if (showEdgeHighlight) miuixBlurEdgeStroke(fallbackColor) else null
         textureBlur(
             backdrop = backdrop,
             shape = shape,
             blurRadius = blurRadius,
             noiseCoefficient = noiseCoefficient,
             colors = colors,
-            highlight = if (showEdgeHighlight) miuixBlurHighlight(fallbackColor) else null
-        )
+        ).let { if (stroke != null) it.edgeStroke(shape = shape, stroke = stroke) else it }
     } else {
         background(fallbackColor, shape)
     }

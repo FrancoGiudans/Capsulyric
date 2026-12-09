@@ -41,7 +41,8 @@ import com.example.islandlyrics.feature.settings.BackupCategorySelection
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -87,7 +88,7 @@ fun MiuixBackupCategoryDialog(
                             onCheckedChange = { selection.setCategory(category, it) },
                             endActions = if (hasChildren) {{
                                 IconButton(onClick = { expanded[category.id] = !isExpanded }) {
-                                    Icon(MiuixIcons.ExpandMore, stringResource(
+                                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1), stringResource(
                                         if (isExpanded) R.string.backup_dialog_collapse_category
                                         else R.string.backup_dialog_expand_category
                                     ), modifier = Modifier.rotate(if (isExpanded) 180f else 0f))

@@ -177,11 +177,12 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.MoreCircle
-import top.yukonga.miuix.kmp.icon.extended.Translate
-import top.yukonga.miuix.kmp.icon.extended.VolumeUp
+import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
+import top.yukonga.miuix.kmp.icon.symbol.Translate
+import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
-import top.yukonga.miuix.kmp.shader.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import kotlin.math.abs
@@ -2056,14 +2057,14 @@ private fun PlaybackActions(
     Row(Modifier.width(buttonSize * 3)) {
         IconButton(onClick = onOpenVolume, modifier = Modifier.weight(1f), minHeight = buttonSize) {
             Icon(
-                MiuixIcons.VolumeUp,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.VolumeUp),
                 contentDescription = stringResource(R.string.lyrics_playback_volume),
                 modifier = Modifier.size(30.dp),
             )
         }
         IconButton(onClick = onOpenSettings, modifier = Modifier.weight(1f), minHeight = buttonSize) {
             Icon(
-                MiuixIcons.MoreCircle,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.MoreCircle),
                 contentDescription = stringResource(R.string.settings_fullscreen_playback),
                 modifier = Modifier.size(30.dp),
             )
@@ -2102,7 +2103,7 @@ private fun PlaybackLanguageMenu(
             minHeight = buttonSize,
         ) {
             Icon(
-                imageVector = MiuixIcons.Translate,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Translate),
                 contentDescription = stringResource(R.string.lyric_text_display_mode_translation),
                 modifier = Modifier.size(30.dp),
                 tint = MiuixTheme.colorScheme.onSurface.copy(alpha = if (showTranslation || showRomanization) 1f else 0.65f),
