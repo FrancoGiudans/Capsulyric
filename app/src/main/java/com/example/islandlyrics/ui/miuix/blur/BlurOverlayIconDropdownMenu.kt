@@ -555,6 +555,7 @@ private fun BlurOverlayIconDropdownMenuPopup(
         maxHeight = maxHeight,
         renderInRootScaffold = renderInRootScaffold,
     ) {
+        val hasActiveEdgeHighlight = isMiuixBlurEdgeHighlightActive(blurEnabled)
         Box(
             modifier = Modifier
                 .wrapContentSize()
@@ -566,16 +567,23 @@ private fun BlurOverlayIconDropdownMenuPopup(
                     fallbackColor = panelColor,
                     blurRadius = MiuixBlurStyleDefaults.BlurRadius,
                     colors = miuixBlurColors(panelColor),
+                    edgeSize = MiuixBlurEdgeSize.MIDDLE,
                 )
-                .border(
-                    width = 1.dp,
-                    color = if (isLight) {
-                        Color.White.copy(alpha = 0.35f)
+                .let {
+                    if (hasActiveEdgeHighlight) {
+                        it
                     } else {
-                        MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                    },
-                    shape = panelShape,
-                ),
+                        it.border(
+                            width = 1.dp,
+                            color = if (isLight) {
+                                Color.White.copy(alpha = 0.35f)
+                            } else {
+                                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                            },
+                            shape = panelShape,
+                        )
+                    }
+                },
         ) {
             ListPopupColumn {
                 val lastEntryIndex = entries.lastIndex

@@ -36,24 +36,28 @@
 
 package com.example.islandlyrics.ui.miuix.blur
 
-import androidx.compose.runtime.Composable
 import androidx.compose.foundation.background
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.material.EdgeLightSource
-import top.yukonga.miuix.kmp.material.EdgePeak
 import top.yukonga.miuix.kmp.material.EdgeStroke
+import top.yukonga.miuix.kmp.material.EdgeStrokes
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
 import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.material.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal object MiuixBlurStyleDefaults {
@@ -73,31 +77,16 @@ internal object MiuixBlurStyleDefaults {
     const val BottomSheetBlurRadius = 72f
     const val BottomSheetNoiseCoefficient = 0.0045f
     const val BottomSheetBorderAlpha = 0.06f
-    const val BottomSheetLightEdgeAlpha = 0.45f
-    const val BottomSheetDarkEdgeAlpha = 0.18f
 
     const val SnackbarBlurRadius = 72f
     const val SnackbarNoiseCoefficient = 0.0045f
 }
 
-private fun uniformEdgeStroke(width: Dp, alpha: Float): EdgeStroke = EdgeStroke(
-    width = width,
-    bevel = 0.dp,
-    color = Color.White.copy(alpha = alpha),
-    primary = EdgeLightSource(0.5f, 0.5f, -0.5f, intensity = 0f),
-    secondary = EdgeLightSource(0.5f, 0.95f, -0.5f, intensity = 0f),
-    peak = EdgePeak.Axial,
-)
-
-private val MiuixLightUniformEdgeStroke = uniformEdgeStroke(
-    width = 1.25.dp,
-    alpha = 0.45f,
-)
-
-private val MiuixDarkUniformEdgeStroke = uniformEdgeStroke(
-    width = 1.dp,
-    alpha = 0.18f,
-)
+internal enum class MiuixBlurEdgeSize {
+    BIG,
+    MIDDLE,
+    SMALL,
+}
 
 @Composable
 internal fun miuixBlurColors(
@@ -133,16 +122,24 @@ internal fun miuixDialogBlurColors(
 }
 
 @Composable
-internal fun miuixBlurEdgeStroke(surfaceColor: Color): EdgeStroke? {
+internal fun miuixBlurEdgeStroke(
+    surfaceColor: Color,
+    size: MiuixBlurEdgeSize = MiuixBlurEdgeSize.MIDDLE,
+): EdgeStroke? {
     if (!LocalMiuixBlurEdgeHighlightEnabled.current) {
         return null
     }
-    return if (surfaceColor.luminance() > 0.5f) {
-        MiuixLightUniformEdgeStroke
-    } else {
-        MiuixDarkUniformEdgeStroke
+    val isLight = surfaceColor.luminance() > 0.5f
+    return when (size) {
+        MiuixBlurEdgeSize.BIG -> if (isLight) EdgeStrokes.BigLight else EdgeStrokes.BigDark
+        MiuixBlurEdgeSize.MIDDLE -> if (isLight) EdgeStrokes.MiddleLight else EdgeStrokes.MiddleDark
+        MiuixBlurEdgeSize.SMALL -> if (isLight) EdgeStrokes.SmallLight else EdgeStrokes.SmallDark
     }
 }
+
+@Composable
+internal fun isMiuixBlurEdgeHighlightActive(blurEnabled: Boolean): Boolean =
+    blurEnabled && LocalMiuixBlurEdgeHighlightEnabled.current && isRuntimeShaderSupported()
 
 @Composable
 internal fun Modifier.miuixSurfaceBlur(
@@ -158,9 +155,10 @@ internal fun Modifier.miuixSurfaceBlur(
         surfaceVariantColor = surfaceVariantColor
     ),
     showEdgeHighlight: Boolean = true,
+    edgeSize: MiuixBlurEdgeSize = MiuixBlurEdgeSize.MIDDLE,
 ): Modifier {
     return if (enabled && backdrop != null && isRenderEffectSupported()) {
-        val stroke = if (showEdgeHighlight) miuixBlurEdgeStroke(fallbackColor) else null
+        val stroke = if (showEdgeHighlight) miuixBlurEdgeStroke(fallbackColor, edgeSize) else null
         textureBlur(
             backdrop = backdrop,
             shape = shape,
@@ -170,6 +168,34 @@ internal fun Modifier.miuixSurfaceBlur(
         ).let { if (stroke != null) it.edgeStroke(shape = shape, stroke = stroke) else it }
     } else {
         background(fallbackColor, shape)
+    }
+}
+
+internal fun Modifier.miuixBottomSheetEdgeStroke(
+    shape: Shape,
+    stroke: EdgeStroke?,
+): Modifier = if (stroke == null) {
+    this
+} else {
+    drawWithCache {
+        val extraBottomPx = (stroke.width + stroke.bevel).toPx() + 1f
+        val strokeSize = Size(size.width, size.height + extraBottomPx)
+        val strokeDrawScope = CanvasDrawScope()
+        onDrawWithContent {
+            drawContent()
+            clipRect {
+                drawIntoCanvas { canvas ->
+                    strokeDrawScope.draw(
+                        density = this,
+                        layoutDirection = layoutDirection,
+                        canvas = canvas,
+                        size = strokeSize,
+                    ) {
+                        drawEdgeStroke(shape = shape, stroke = stroke)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -218,6 +218,7 @@ private fun VisualStylePreviewCard(
                     }
 
                     MiuixMaterialStyle.FROSTED_GLASS -> {
+                        val edgeHighlightEnabled = LocalMiuixBlurEdgeHighlightEnabled.current
                         val blendTint = if (isDark) {
                             Color(0xFF1A2538).copy(alpha = 0.52f)
                         } else {
@@ -234,10 +235,20 @@ private fun VisualStylePreviewCard(
                                         blendColors = listOf(BlendColorEntry(color = blendTint))
                                     ),
                                 )
-                                .edgeStroke(
-                                    shape = CircleShape,
-                                    stroke = if (isDark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight,
-                                )
+                                .let {
+                                    if (edgeHighlightEnabled) {
+                                        it.edgeStroke(
+                                            shape = CircleShape,
+                                            stroke = if (isDark) EdgeStrokes.MiddleDark else EdgeStrokes.MiddleLight,
+                                        )
+                                    } else {
+                                        it.border(
+                                            width = 0.6.dp,
+                                            color = Color.White.copy(alpha = if (isDark) 0.08f else 0.22f),
+                                            shape = CircleShape,
+                                        )
+                                    }
+                                }
                         } else {
                             Modifier
                                 .clip(CircleShape)

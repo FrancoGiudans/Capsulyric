@@ -70,8 +70,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
+import com.example.islandlyrics.ui.miuix.blur.MiuixBlurEdgeSize
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurStyleDefaults
 import com.example.islandlyrics.ui.miuix.blur.MiuixGlassPopupItem
+import com.example.islandlyrics.ui.miuix.blur.isMiuixBlurEdgeHighlightActive
 import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.blur.miuixBlurColors
 import com.example.islandlyrics.ui.miuix.blur.miuixSurfaceBlur
@@ -499,6 +501,7 @@ private fun BlurOverlayDropdownPopup(
         maxHeight = maxHeight,
         renderInRootScaffold = renderInRootScaffold,
     ) {
+        val hasActiveEdgeHighlight = isMiuixBlurEdgeHighlightActive(blurEnabled)
         Box(
             modifier = Modifier
                 .wrapContentSize()
@@ -510,16 +513,23 @@ private fun BlurOverlayDropdownPopup(
                     fallbackColor = panelColor,
                     blurRadius = MiuixBlurStyleDefaults.BlurRadius,
                     colors = miuixBlurColors(panelColor),
+                    edgeSize = MiuixBlurEdgeSize.MIDDLE,
                 )
-                .border(
-                    width = 1.dp,
-                    color = if (isLight) {
-                        Color.White.copy(alpha = 0.35f)
+                .let {
+                    if (hasActiveEdgeHighlight) {
+                        it
                     } else {
-                        MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                    },
-                    shape = panelShape,
-                ),
+                        it.border(
+                            width = 1.dp,
+                            color = if (isLight) {
+                                Color.White.copy(alpha = 0.35f)
+                            } else {
+                                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                            },
+                            shape = panelShape,
+                        )
+                    }
+                },
         ) {
             ListPopupColumn {
                 val lastEntryIndex = entries.lastIndex

@@ -97,7 +97,9 @@ import com.example.islandlyrics.ui.material.blur.LocalMaterialBlurRadius
 import com.example.islandlyrics.ui.material.blur.materialBlurPanel
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
+import com.example.islandlyrics.ui.miuix.blur.MiuixBlurEdgeSize
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurNavigationBar
+import com.example.islandlyrics.ui.miuix.blur.miuixBlurEdgeStroke
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
@@ -116,7 +118,6 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationRail
 import top.yukonga.miuix.kmp.glass.GlassNavigationRailState
 import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.File
@@ -288,7 +289,7 @@ fun MiuixTopLevelFloatingNavigationBar(
     val navShape = RoundedCornerShape(28.dp)
     val navColor = MiuixTheme.colorScheme.surfaceContainer
     val isDark = navColor.luminance() < 0.5f
-    val floatingStroke = remember(isDark) { GlassEdgeStrokes.forTheme(isDark) }
+    val floatingStroke = miuixBlurEdgeStroke(navColor, MiuixBlurEdgeSize.MIDDLE)
     val navModifier = if (shouldUseBlur) {
         Modifier
             .textureBlur(
@@ -301,7 +302,7 @@ fun MiuixTopLevelFloatingNavigationBar(
                     )
                 ),
             )
-            .edgeStroke(shape = navShape, stroke = floatingStroke)
+            .let { if (floatingStroke != null) it.edgeStroke(shape = navShape, stroke = floatingStroke) else it }
     } else {
         Modifier
     }

@@ -154,6 +154,7 @@ fun MiuixBlurSnackbar(
                                         blurRadius = MiuixBlurStyleDefaults.SnackbarBlurRadius,
                                         noiseCoefficient = MiuixBlurStyleDefaults.SnackbarNoiseCoefficient,
                                         colors = miuixDialogBlurColors(surfaceColor = colors.containerColor),
+                                        edgeSize = MiuixBlurEdgeSize.SMALL,
                                     )
                                 } else {
                                     Modifier.squircleBackground(

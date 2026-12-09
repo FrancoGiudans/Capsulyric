@@ -135,7 +135,6 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -233,12 +232,7 @@ fun MiuixBlurBottomSheet(
     } else {
         colorScheme
     }
-    val edgeHighlightEnabled = shouldUseBlur && edgeHighlightPref && isRenderEffectSupported()
-    val borderAlpha = when {
-        !edgeHighlightEnabled -> MiuixBlurStyleDefaults.BottomSheetBorderAlpha
-        isLightPanel -> MiuixBlurStyleDefaults.BottomSheetLightEdgeAlpha
-        else -> MiuixBlurStyleDefaults.BottomSheetDarkEdgeAlpha
-    }
+    val borderAlpha = MiuixBlurStyleDefaults.BottomSheetBorderAlpha
     val borderColor = if (isLightPanel) {
         colorScheme.onPrimary
     } else {
@@ -840,6 +834,12 @@ private fun BlurBottomSheetPanel(
             shading = false,
         )
     } else {
+        val bottomSheetStroke = if (shouldUseBlur) {
+            miuixBlurEdgeStroke(panelColor, MiuixBlurEdgeSize.BIG)
+        } else {
+            null
+        }
+        val hasActiveEdgeHighlight = isMiuixBlurEdgeHighlightActive(shouldUseBlur)
         Modifier
             .clip(sheetShape)
             .miuixSurfaceBlur(
@@ -852,7 +852,13 @@ private fun BlurBottomSheetPanel(
                 colors = miuixDialogBlurColors(surfaceColor = panelColor),
                 showEdgeHighlight = false,
             )
-            .border(1.dp, edgeBrush, sheetShape)
+            .let {
+                if (hasActiveEdgeHighlight && bottomSheetStroke != null) {
+                    it.miuixBottomSheetEdgeStroke(shape = sheetShape, stroke = bottomSheetStroke)
+                } else {
+                    it.border(1.dp, edgeBrush, sheetShape)
+                }
+            }
     }
     val imeInsets = WindowInsets.ime
 

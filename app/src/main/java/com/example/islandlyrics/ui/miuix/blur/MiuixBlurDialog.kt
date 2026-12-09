@@ -449,6 +449,7 @@ private fun BlurDialogHostContent(
                             shading = false,
                         )
                     } else {
+                        val hasActiveEdgeHighlight = isMiuixBlurEdgeHighlightActive(shouldUseBlur)
                         Modifier
                             .clip(BlurDialogShape)
                             .miuixSurfaceBlur(
@@ -458,9 +459,12 @@ private fun BlurDialogHostContent(
                                 fallbackColor = panelColor,
                                 blurRadius = MiuixBlurStyleDefaults.DialogBlurRadius,
                                 noiseCoefficient = MiuixBlurStyleDefaults.DialogNoiseCoefficient,
-                                colors = miuixDialogBlurColors(surfaceColor = panelColor)
+                                colors = miuixDialogBlurColors(surfaceColor = panelColor),
+                                edgeSize = MiuixBlurEdgeSize.BIG,
                             )
-                            .border(1.dp, borderColor, BlurDialogShape)
+                            .let {
+                                if (hasActiveEdgeHighlight) it else it.border(1.dp, borderColor, BlurDialogShape)
+                            }
                     }
                     val panelModifier = Modifier
                         .align(if (isCenteredDialog) Alignment.Center else Alignment.BottomCenter)
