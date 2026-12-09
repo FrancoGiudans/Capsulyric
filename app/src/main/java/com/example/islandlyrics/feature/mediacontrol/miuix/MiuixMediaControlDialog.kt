@@ -66,8 +66,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -94,7 +96,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -109,6 +110,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -116,6 +118,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.createBitmap
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.palette.graphics.Palette
 import com.example.islandlyrics.BuildConfig
 import com.example.islandlyrics.R
@@ -185,6 +190,19 @@ fun MiuixMediaControlDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val hostLifecycleOwner = LocalLifecycleOwner.current
+    val selfAppIcon = remember(context) {
+        try {
+            val drawable = context.packageManager.getApplicationIcon(context.packageName)
+            val bmp = createBitmap(128, 128)
+            val canvas = android.graphics.Canvas(bmp)
+            drawable.setBounds(0, 0, 128, 128)
+            drawable.draw(canvas)
+            bmp
+        } catch (_: Exception) {
+            null
+        }
+    }
     var activeControllers by remember { mutableStateOf<List<MediaController>>(emptyList()) }
     var statusMessage by remember { mutableStateOf(context.getString(R.string.media_control_scanning)) }
     val isHyperOsSupported = remember { RomUtils.isHyperOsVersionAtLeast(3, 0, 300) }
@@ -662,6 +680,7 @@ fun MiuixMediaControlDialog(
                                 compactLandscape = isCompactLandscape,
                                 isDark = isDark,
                                 internalBackdrop = if (canRenderSoftGlass) internalBackdrop else null,
+                                hostLifecycleOwner = hostLifecycleOwner,
                                 onAmbientColorChanged = { extractedColor ->
                                     if (extractedColor != null) {
                                         sessionAmbientColors[controller.sessionToken] = extractedColor
@@ -769,8 +788,15 @@ fun MiuixMediaControlDialog(
                                 onClick = launchFullLyrics,
                                 backdrop = dockBackdrop,
                                 isDark = isDark,
-                                iconPainter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
-                                label = stringResource(R.string.lyrics_playback_open),
+                                icon = {
+                                    Icon(
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                                        contentDescription = null,
+                                        tint = colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                label = stringResource(R.string.lyrics_playback_open_short),
                                 modifier = Modifier.weight(1f),
                             )
                         } else {
@@ -778,7 +804,25 @@ fun MiuixMediaControlDialog(
                                 onClick = launchHomeApp,
                                 backdrop = dockBackdrop,
                                 isDark = isDark,
-                                iconPainter = painterResource(R.drawable.ic_pill),
+                                icon = {
+                                    if (selfAppIcon != null) {
+                                        Image(
+                                            bitmap = selfAppIcon.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clip(CircleShape),
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_pill),
+                                            contentDescription = null,
+                                            tint = colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                },
                                 label = stringResource(R.string.app_name),
                                 modifier = Modifier.weight(1f),
                             )
@@ -790,7 +834,14 @@ fun MiuixMediaControlDialog(
                                     onClick = launchMiPlay,
                                     backdrop = dockBackdrop,
                                     isDark = isDark,
-                                    iconPainter = painterResource(R.drawable.ic_miplay),
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_miplay),
+                                            contentDescription = null,
+                                            tint = colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
                                     label = stringResource(R.string.action_miplay),
                                     modifier = Modifier.weight(1f),
                                 )
@@ -799,8 +850,14 @@ fun MiuixMediaControlDialog(
                                     onClick = launchMiPlay,
                                     backdrop = dockBackdrop,
                                     isDark = isDark,
-                                    iconPainter = painterResource(R.drawable.ic_miplay),
-                                    contentDescription = stringResource(R.string.action_miplay),
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_miplay),
+                                            contentDescription = stringResource(R.string.action_miplay),
+                                            tint = colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -810,8 +867,14 @@ fun MiuixMediaControlDialog(
                                 onClick = restoreDesktopLyrics,
                                 backdrop = dockBackdrop,
                                 isDark = isDark,
-                                iconPainter = painterResource(R.drawable.ic_desktop_lyrics),
-                                contentDescription = stringResource(R.string.settings_floating_lyrics_show),
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_desktop_lyrics),
+                                        contentDescription = stringResource(R.string.settings_floating_lyrics_show),
+                                        tint = colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
                             )
                         }
 
@@ -820,8 +883,25 @@ fun MiuixMediaControlDialog(
                                 onClick = launchHomeApp,
                                 backdrop = dockBackdrop,
                                 isDark = isDark,
-                                iconPainter = painterResource(R.drawable.ic_pill),
-                                contentDescription = stringResource(R.string.app_name),
+                                icon = {
+                                    if (selfAppIcon != null) {
+                                        Image(
+                                            bitmap = selfAppIcon.asImageBitmap(),
+                                            contentDescription = stringResource(R.string.app_name),
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape),
+                                        )
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_pill),
+                                            contentDescription = stringResource(R.string.app_name),
+                                            tint = colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                },
                             )
                         }
 
@@ -836,8 +916,14 @@ fun MiuixMediaControlDialog(
                                 },
                                 backdrop = dockBackdrop,
                                 isDark = isDark,
-                                iconPainter = painterResource(R.drawable.ic_info),
-                                contentDescription = "Status",
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_info),
+                                        contentDescription = "Status",
+                                        tint = colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
                             )
                         }
                     }
@@ -852,7 +938,7 @@ private fun MediaDockPill(
     onClick: () -> Unit,
     backdrop: Backdrop?,
     isDark: Boolean,
-    iconPainter: Painter,
+    icon: @Composable () -> Unit,
     label: String,
     modifier: Modifier = Modifier,
 ) {
@@ -880,17 +966,12 @@ private fun MediaDockPill(
             .clip(dockShape)
             .then(surfaceModifier)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painter = iconPainter,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurface,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(6.dp))
+        icon()
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = label,
             fontSize = 13.sp,
@@ -907,8 +988,7 @@ private fun MediaDockIconButton(
     onClick: () -> Unit,
     backdrop: Backdrop?,
     isDark: Boolean,
-    iconPainter: Painter,
-    contentDescription: String,
+    icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val canGlass = backdrop != null && isRuntimeShaderSupported()
@@ -924,14 +1004,8 @@ private fun MediaDockIconButton(
             fill = Color.Transparent,
             stroke = GlassEdgeStrokes.forTheme(isDark),
             shadow = null,
-        ) {
-            Icon(
-                painter = iconPainter,
-                contentDescription = contentDescription,
-                tint = MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+            content = icon,
+        )
     } else {
         val buttonShape = remember { RoundedCornerShape(20.dp) }
         Box(
@@ -945,12 +1019,7 @@ private fun MediaDockIconButton(
                 .clickable(role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = iconPainter,
-                contentDescription = contentDescription,
-                tint = MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp),
-            )
+            icon()
         }
     }
 }
@@ -973,6 +1042,7 @@ private fun MiuixMediaSessionLayout(
     compactLandscape: Boolean = false,
     isDark: Boolean,
     internalBackdrop: Backdrop?,
+    hostLifecycleOwner: LifecycleOwner,
     onAmbientColorChanged: (Color?) -> Unit,
     onOpenOnlineLyricRematch: () -> Unit,
     onOpenApp: (() -> Unit)? = null,
@@ -991,6 +1061,8 @@ private fun MiuixMediaSessionLayout(
             }
         }
         controller.registerCallback(callback)
+        playbackState = controller.playbackState
+        metadata = controller.metadata
         onDispose { controller.unregisterCallback(callback) }
     }
 
@@ -1277,7 +1349,7 @@ private fun MiuixMediaSessionLayout(
         val primaryFontSize = if (compactLandscape) 14.sp else 15.sp
         val primaryLineHeight = if (compactLandscape) 19.sp else 21.sp
 
-        Row(
+        Box(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(capsuleShape)
@@ -1294,124 +1366,66 @@ private fun MiuixMediaSessionLayout(
                     horizontal = if (compactLandscape) 12.dp else 14.dp,
                     vertical = if (compactLandscape) 9.dp else 11.dp,
                 ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(modifier = Modifier.weight(1f)) {
-                when {
-                    effectiveLyric != null -> {
-                        val highlighted = if (primaryLyric != null) {
-                            rememberHighlightedLyricPreview(
-                                preview = primaryLyric,
-                                wordLine = primaryWordLine,
-                                color = animatedAccent,
-                                playbackState = playbackState,
-                                fallbackPositionMs = primaryProgress?.position,
-                                sidecarTimings = primarySidecarTimings,
-                            )
-                        } else {
-                            AnnotatedString(effectiveLyric)
-                        }
-                        if (primaryLyric?.secondary != null) {
-                            Column {
-                                Text(
-                                    text = highlighted.subSequence(0, primaryLyric.primary.length),
-                                    fontSize = primaryFontSize,
-                                    lineHeight = primaryLineHeight,
-                                    fontWeight = FontWeight.Medium,
-                                    color = animatedAccent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = highlighted.subSequence(primaryLyric.primary.length + 1, highlighted.length),
-                                    fontSize = if (compactLandscape) 12.sp else 13.sp,
-                                    lineHeight = if (compactLandscape) 17.sp else 18.sp,
-                                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = highlighted,
-                                fontSize = primaryFontSize,
-                                lineHeight = primaryLineHeight,
-                                fontWeight = FontWeight.Medium,
-                                color = animatedAccent,
-                                minLines = 2,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    isPrimary -> {
-                        val placeholderText = when {
-                            primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
-                            primaryHasTimeline -> stringResource(
-                                R.string.main_lyrics_sync_placeholder_fmt,
-                                formatPlaybackTime(position),
-                                formatPlaybackTime(duration),
-                            )
-                            primaryLyricResolveState == LyricRepository.LyricResolveState.NOT_FOUND ->
-                                stringResource(R.string.main_lyrics_not_found)
-                            else -> stringResource(R.string.main_waiting_for_lyrics)
-                        }
-                        Text(
-                            text = placeholderText,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            fontStyle = FontStyle.Italic,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            minLines = 2,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    else -> {
-                        Text(
-                            text = stringResource(R.string.main_lyrics_unavailable),
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            fontStyle = FontStyle.Italic,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            minLines = 2,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
-            if (showOnlineLyricRematch) {
-                val rematchShape = remember { RoundedCornerShape(12.dp) }
-                Row(
-                    modifier = Modifier
-                        .clip(rematchShape)
-                        .background(
-                            color = animatedAccent.copy(alpha = if (isDark) 0.18f else 0.12f),
-                            shape = rematchShape,
-                        )
-                        .clickable(role = Role.Button, onClick = onOpenOnlineLyricRematch)
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
-                        contentDescription = null,
-                        tint = animatedAccent,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.online_lyric_rematch_entry_short),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+            when {
+                effectiveLyric != null && primaryLyric != null -> {
+                    MiuixMediaLyricText(
+                        preview = primaryLyric,
+                        wordLine = primaryWordLine,
+                        sidecarTimings = primarySidecarTimings,
                         color = animatedAccent,
-                        maxLines = 1,
+                        playbackState = playbackState,
+                        fallbackPositionMs = primaryProgress?.position,
+                        hostLifecycleOwner = hostLifecycleOwner,
+                        compactLandscape = compactLandscape,
+                    )
+                }
+
+                effectiveLyric != null -> {
+                    MiuixMediaLyricLine(
+                        text = AnnotatedString(effectiveLyric),
+                        color = animatedAccent,
+                        fontSize = primaryFontSize,
+                        lineHeight = primaryLineHeight,
+                        fontWeight = FontWeight.Medium,
+                        lines = 2,
+                    )
+                }
+
+                isPrimary -> {
+                    val placeholderText = when {
+                        primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
+                        primaryHasTimeline -> stringResource(
+                            R.string.main_lyrics_sync_placeholder_fmt,
+                            formatPlaybackTime(position),
+                            formatPlaybackTime(duration),
+                        )
+                        primaryLyricResolveState == LyricRepository.LyricResolveState.NOT_FOUND ->
+                            stringResource(R.string.main_lyrics_not_found)
+                        else -> stringResource(R.string.main_waiting_for_lyrics)
+                    }
+                    Text(
+                        text = placeholderText,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        fontStyle = FontStyle.Italic,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                else -> {
+                    Text(
+                        text = stringResource(R.string.main_lyrics_unavailable),
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        fontStyle = FontStyle.Italic,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1557,6 +1571,14 @@ private fun MiuixMediaSessionLayout(
                     AlbumArtBox(artSize = 58.dp)
                     Spacer(modifier = Modifier.width(12.dp))
                     TrackInfoColumn(modifier = Modifier.weight(1f))
+                    if (showOnlineLyricRematch) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OnlineRematchCircleButton(
+                            onClick = onOpenOnlineLyricRematch,
+                            accentColor = animatedAccent,
+                            isDark = isDark,
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 ProgressSection()
@@ -1577,6 +1599,14 @@ private fun MiuixMediaSessionLayout(
                 AlbumArtBox(artSize = 68.dp)
                 Spacer(modifier = Modifier.width(14.dp))
                 TrackInfoColumn(modifier = Modifier.weight(1f))
+                if (showOnlineLyricRematch) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OnlineRematchCircleButton(
+                        onClick = onOpenOnlineLyricRematch,
+                        accentColor = animatedAccent,
+                        isDark = isDark,
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -1589,6 +1619,114 @@ private fun MiuixMediaSessionLayout(
             TransportRow()
         }
     }
+}
+
+@Composable
+private fun OnlineRematchCircleButton(
+    onClick: () -> Unit,
+    accentColor: Color,
+    isDark: Boolean,
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(
+                color = accentColor.copy(alpha = if (isDark) 0.16f else 0.11f),
+                shape = CircleShape,
+            )
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+            contentDescription = stringResource(R.string.online_lyric_rematch_entry),
+            tint = accentColor,
+            modifier = Modifier.size(17.dp),
+        )
+    }
+}
+
+@Composable
+private fun MiuixMediaLyricText(
+    preview: HomeLyricPreviewDisplay.Preview,
+    wordLine: LyricLine?,
+    sidecarTimings: LineSidecarTimings?,
+    color: Color,
+    playbackState: PlaybackState?,
+    fallbackPositionMs: Long?,
+    hostLifecycleOwner: LifecycleOwner,
+    compactLandscape: Boolean,
+) {
+    val primaryFontSize = if (compactLandscape) 14.sp else 15.sp
+    val primaryLineHeight = if (compactLandscape) 19.sp else 21.sp
+    val secondaryFontSize = if (compactLandscape) 12.sp else 13.sp
+    val secondaryLineHeight = if (compactLandscape) 17.sp else 18.sp
+
+    CompositionLocalProvider(LocalLifecycleOwner provides hostLifecycleOwner) {
+        val highlighted = rememberHighlightedLyricPreview(
+            preview = preview,
+            wordLine = wordLine,
+            color = color,
+            playbackState = playbackState,
+            fallbackPositionMs = fallbackPositionMs,
+            sidecarTimings = sidecarTimings,
+        )
+        if (preview.secondary == null) {
+            MiuixMediaLyricLine(
+                text = highlighted,
+                color = color,
+                fontSize = primaryFontSize,
+                lineHeight = primaryLineHeight,
+                fontWeight = FontWeight.Medium,
+                lines = 2,
+            )
+        } else {
+            Column {
+                MiuixMediaLyricLine(
+                    text = highlighted.subSequence(0, preview.primary.length),
+                    color = color,
+                    fontSize = primaryFontSize,
+                    lineHeight = primaryLineHeight,
+                    fontWeight = FontWeight.Medium,
+                    lines = 1,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                MiuixMediaLyricLine(
+                    text = highlighted.subSequence(preview.primary.length + 1, highlighted.length),
+                    color = color,
+                    fontSize = secondaryFontSize,
+                    lineHeight = secondaryLineHeight,
+                    fontWeight = FontWeight.Normal,
+                    lines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiuixMediaLyricLine(
+    text: AnnotatedString,
+    color: Color,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    fontWeight: FontWeight,
+    lines: Int,
+) {
+    val mergedStyle = MiuixTheme.textStyles.main.copy(
+        color = color,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        fontWeight = fontWeight,
+    )
+    BasicText(
+        text = text,
+        style = mergedStyle,
+        minLines = lines,
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable

@@ -30,6 +30,7 @@
     <string name="main_lyric_source_fmt">Lyric source: %1$s</string>
     <string name="main_current_lyric_title">Current lyric</string>
     <string name="lyrics_playback_open">Open full lyrics</string>
+    <string name="lyrics_playback_open_short">Lyrics</string>
     <string name="lyrics_playback_open_player">Open music app</string>
     <string name="lyrics_playback_follow">Back to current line</string>
     <string name="lyrics_playback_interlude">Instrumental break</string>
