@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
@@ -118,7 +119,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.createBitmap
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.palette.graphics.Palette
@@ -191,18 +191,6 @@ fun MiuixMediaControlDialog(
 ) {
     val context = LocalContext.current
     val hostLifecycleOwner = LocalLifecycleOwner.current
-    val selfAppIcon = remember(context) {
-        try {
-            val drawable = context.packageManager.getApplicationIcon(context.packageName)
-            val bmp = createBitmap(128, 128)
-            val canvas = android.graphics.Canvas(bmp)
-            drawable.setBounds(0, 0, 128, 128)
-            drawable.draw(canvas)
-            bmp
-        } catch (_: Exception) {
-            null
-        }
-    }
     var activeControllers by remember { mutableStateOf<List<MediaController>>(emptyList()) }
     var statusMessage by remember { mutableStateOf(context.getString(R.string.media_control_scanning)) }
     val isHyperOsSupported = remember { RomUtils.isHyperOsVersionAtLeast(3, 0, 300) }
@@ -667,6 +655,7 @@ fun MiuixMediaControlDialog(
                                 controller = controller,
                                 context = context,
                                 isPrimary = isPrimary,
+                                primaryMetadata = repoMetadata.takeIf { isPrimary },
                                 primaryAlbumArt = repoAlbumArt.takeIf { isPrimary },
                                 primaryLyric = homeLyricPreview.takeIf { isPrimary },
                                 primaryWordLine = previewWordLine.takeIf { isPrimary },
@@ -805,21 +794,15 @@ fun MiuixMediaControlDialog(
                                 backdrop = dockBackdrop,
                                 isDark = isDark,
                                 icon = {
-                                    if (selfAppIcon != null) {
-                                        Image(
-                                            bitmap = selfAppIcon.asImageBitmap(),
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clip(CircleShape),
-                                        )
-                                    } else {
+                                    Box(
+                                        modifier = Modifier.size(20.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
                                         Icon(
-                                            painter = painterResource(R.drawable.ic_pill),
+                                            painter = painterResource(R.mipmap.ic_launcher_monochrome),
                                             contentDescription = null,
                                             tint = colorScheme.onSurface,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.requiredSize(32.dp),
                                         )
                                     }
                                 },
@@ -884,23 +867,12 @@ fun MiuixMediaControlDialog(
                                 backdrop = dockBackdrop,
                                 isDark = isDark,
                                 icon = {
-                                    if (selfAppIcon != null) {
-                                        Image(
-                                            bitmap = selfAppIcon.asImageBitmap(),
-                                            contentDescription = stringResource(R.string.app_name),
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(CircleShape),
-                                        )
-                                    } else {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_pill),
-                                            contentDescription = stringResource(R.string.app_name),
-                                            tint = colorScheme.onSurface,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
+                                    Icon(
+                                        painter = painterResource(R.mipmap.ic_launcher_monochrome),
+                                        contentDescription = stringResource(R.string.app_name),
+                                        tint = colorScheme.onSurface,
+                                        modifier = Modifier.requiredSize(34.dp),
+                                    )
                                 },
                             )
                         }
@@ -1029,6 +1001,7 @@ private fun MiuixMediaSessionLayout(
     controller: MediaController,
     context: Context,
     isPrimary: Boolean,
+    primaryMetadata: LyricRepository.MediaInfo?,
     primaryAlbumArt: Bitmap?,
     primaryLyric: HomeLyricPreviewDisplay.Preview?,
     primaryWordLine: LyricLine?,
@@ -1124,14 +1097,23 @@ private fun MiuixMediaSessionLayout(
 
     val isPlaying = playbackState?.state == PlaybackState.STATE_PLAYING ||
         playbackState?.state == PlaybackState.STATE_BUFFERING
-    val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+    val displayTitle = primaryMetadata?.title?.takeIf { it.isNotBlank() } ?: title
+    val displayArtist = primaryMetadata?.artist?.takeIf { it.isNotBlank() } ?: artist
+    val duration = if (isPrimary) {
+        primaryProgress?.duration?.takeIf { it > 0L }
+            ?: primaryMetadata?.duration?.takeIf { it > 0L }
+            ?: metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)
+            ?: 0L
+    } else {
+        metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+    }
     val position = if (isPrimary) primaryProgress?.position ?: 0L else playbackState?.position ?: 0L
     val sessionStateKey = buildString {
         append(pkg)
         append('|')
-        append(title)
+        append(displayTitle)
         append('|')
-        append(artist)
+        append(displayArtist)
     }
     var pendingSeekPosition by remember(sessionStateKey) { mutableLongStateOf(-1L) }
     var pendingSeekStartedAt by remember(sessionStateKey) { mutableLongStateOf(0L) }
@@ -1288,7 +1270,7 @@ private fun MiuixMediaSessionLayout(
     fun TrackInfoColumn(modifier: Modifier = Modifier) {
         Column(modifier = modifier) {
             Text(
-                text = title,
+                text = displayTitle,
                 fontSize = if (compactLandscape) 16.sp else 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = MiuixTheme.colorScheme.onSurface,
@@ -1297,7 +1279,7 @@ private fun MiuixMediaSessionLayout(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = artist,
+                text = displayArtist,
                 fontSize = if (compactLandscape) 13.sp else 14.sp,
                 color = MiuixTheme.colorScheme.onSurfaceSecondary,
                 maxLines = 1,
