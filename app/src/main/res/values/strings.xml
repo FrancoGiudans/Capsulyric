@@ -1173,6 +1173,10 @@ Within the log interface, select the share/export icon. You can specify a timefr
     <string name="diag_lab_super_island_smart_white_desc">Controls how much original hue remains after brightening; higher values produce lighter colors.</string>
     <string name="settings_edge_highlight_texture_title">Edge Highlight Texture</string>
     <string name="settings_edge_highlight_texture_desc">Add a glass-like highlight along the edges of MIUIX blur surfaces.</string>
+    <string name="settings_visual_style_title">Visual style</string>
+    <string name="settings_visual_style_desc">Choose between Soft glass and classic Frosted glass material</string>
+    <string name="settings_visual_style_soft_glass">Soft glass</string>
+    <string name="settings_visual_style_frosted_glass">Frosted glass</string>
     <string name="diag_lab_live_update_text_limits_title">Live Update Text Limits</string>
     <string name="diag_lab_live_update_text_limits_desc">Show a control for tuning the Live Update lyric text limit in Capsule &amp; Notification.</string>
     <string name="diag_lab_lyric_visual_center_title">Lyric Visual Center</string>

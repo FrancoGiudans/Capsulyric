@@ -1183,6 +1183,10 @@
     <string name="diag_lab_super_island_smart_white_desc">控制提亮后保留原色调的程度，越高颜色越浅。</string>
     <string name="settings_edge_highlight_texture_title">边缘高光质感</string>
     <string name="settings_edge_highlight_texture_desc">为 MIUIX 模糊组件添加玻璃质感的边缘高光。</string>
+    <string name="settings_visual_style_title">视觉风格</string>
+    <string name="settings_visual_style_desc">在柔光玻璃与经典磨砂玻璃材质之间切换</string>
+    <string name="settings_visual_style_soft_glass">柔光玻璃</string>
+    <string name="settings_visual_style_frosted_glass">磨砂玻璃</string>
     <string name="diag_lab_live_update_text_limits_title">Live Update 字数上限调节</string>
     <string name="diag_lab_live_update_text_limits_desc">开启后，“胶囊与通知”页会显示 Live Update 歌词字数上限调节。</string>
     <string name="diag_lab_lyric_visual_center_title">逐字歌词视觉中心</string>

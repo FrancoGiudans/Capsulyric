@@ -550,6 +550,8 @@ object SettingsBackupManager {
         }
         all[AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE] =
             AppPreferences.miuixNavigationBarStyle(prefs).preferenceValue
+        all[AppPreferences.Keys.MIUIX_MATERIAL_STYLE] =
+            AppPreferences.miuixMaterialStyle(prefs).preferenceValue
         if (BackupCategories.FLOATING_LYRICS_LEAF_ID in selectedLeafIds) {
             // Include both values even when the user is still using their defaults.
             all[LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED] =

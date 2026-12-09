@@ -89,10 +89,14 @@ fun MiuixBlurScaffold(
     var blurEnabled by remember(prefs) {
         mutableStateOf(prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false))
     }
+    var materialStyle by remember(prefs) {
+        mutableStateOf(AppPreferences.miuixMaterialStyle(prefs))
+    }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == AppPreferences.Keys.CARD_BLUR_ENABLED) {
-                blurEnabled = prefs.getBoolean(key, false)
+            when (key) {
+                AppPreferences.Keys.CARD_BLUR_ENABLED -> blurEnabled = prefs.getBoolean(key, false)
+                AppPreferences.Keys.MIUIX_MATERIAL_STYLE -> materialStyle = AppPreferences.miuixMaterialStyle(prefs)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -120,6 +124,7 @@ fun MiuixBlurScaffold(
     CompositionLocalProvider(
         LocalMiuixBlurBackdrop provides backdrop,
         LocalMiuixBlurEnabled provides blurEnabled,
+        LocalMiuixMaterialStyle provides materialStyle,
         LocalMiuixPopupHostAvailable provides true,
     ) {
         Scaffold(

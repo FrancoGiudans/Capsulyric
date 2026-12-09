@@ -36,8 +36,10 @@
 
 package com.example.islandlyrics.ui.miuix.blur
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.example.islandlyrics.core.settings.MiuixMaterialStyle
 import top.yukonga.miuix.kmp.blur.Backdrop
 
 /**
@@ -62,6 +64,15 @@ val LocalMiuixPopupHostAvailable = staticCompositionLocalOf { false }
  * CompositionLocal to provide a global blur enabled state.
  */
 val LocalMiuixBlurEnabled = compositionLocalOf { false }
+
+/**
+ * CompositionLocal to provide the selected Miuix glass material style (Frosted glass vs Soft glass).
+ */
+val LocalMiuixMaterialStyle = compositionLocalOf { MiuixMaterialStyle.FROSTED_GLASS }
+
+@Composable
+fun isMiuixSoftGlassEnabled(): Boolean =
+    LocalMiuixBlurEnabled.current && LocalMiuixMaterialStyle.current == MiuixMaterialStyle.SOFT_GLASS
 
 /**
  * CompositionLocal to provide the global MIUIX blur edge highlight state.

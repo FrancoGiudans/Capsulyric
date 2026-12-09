@@ -1182,6 +1182,10 @@
     <string name="diag_lab_super_island_smart_white_desc">在極黑桌布或背景下強制將文字調亮為純白</string>
     <string name="settings_edge_highlight_texture_title">邊緣高光材質</string>
     <string name="settings_edge_highlight_texture_desc">在卡片邊緣套用立體光澤反光質感</string>
+    <string name="settings_visual_style_title">視覺風格</string>
+    <string name="settings_visual_style_desc">在柔光玻璃與經典磨砂玻璃材質之間切換</string>
+    <string name="settings_visual_style_soft_glass">柔光玻璃</string>
+    <string name="settings_visual_style_frosted_glass">磨砂玻璃</string>
     <string name="diag_lab_live_update_text_limits_title">解鎖即時通知字數限制</string>
     <string name="diag_lab_live_update_text_limits_desc">放寬狀態列即時通知單行歌詞長度限制</string>
     <string name="diag_lab_material_blur_title">Material 模糊渲染器</string>

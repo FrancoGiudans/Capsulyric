@@ -37,6 +37,16 @@ enum class MiuixNavigationBarStyle(val preferenceValue: String) {
     }
 }
 
+enum class MiuixMaterialStyle(val preferenceValue: String) {
+    FROSTED_GLASS("frosted_glass"),
+    SOFT_GLASS("soft_glass");
+
+    companion object {
+        fun fromPreference(value: String?): MiuixMaterialStyle =
+            entries.firstOrNull { it.preferenceValue == value } ?: FROSTED_GLASS
+    }
+}
+
 object AppPreferences {
     const val NAME = "IslandLyricsPrefs"
     private const val LOCAL_LISTENING_NAME = "LocalListeningPrefs"
@@ -76,6 +86,7 @@ object AppPreferences {
         const val LANGUAGE_CODE = "language_code"
         const val UI_USE_MIUIX = "ui_use_miuix"
         const val MIUIX_NAVIGATION_BAR_STYLE = "miuix_navigation_bar_style"
+        const val MIUIX_MATERIAL_STYLE = "miuix_material_style"
         const val MIUIX_FLOATING_BOTTOM_BAR_ENABLED = "miuix_floating_bottom_bar_enabled"
         const val IS_SETUP_COMPLETE = "is_setup_complete"
         const val RECOMMEND_MEDIA_APP = "recommend_media_app"
@@ -204,6 +215,18 @@ object AppPreferences {
         prefs.edit {
             putString(Keys.MIUIX_NAVIGATION_BAR_STYLE, style.preferenceValue)
             remove(Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED)
+        }
+    }
+
+    fun miuixMaterialStyle(prefs: SharedPreferences): MiuixMaterialStyle =
+        MiuixMaterialStyle.fromPreference(prefs.getString(Keys.MIUIX_MATERIAL_STYLE, null))
+
+    fun setMiuixMaterialStyle(
+        prefs: SharedPreferences,
+        style: MiuixMaterialStyle
+    ) {
+        prefs.edit {
+            putString(Keys.MIUIX_MATERIAL_STYLE, style.preferenceValue)
         }
     }
 
