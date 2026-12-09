@@ -551,7 +551,7 @@ class MainActivity : BaseActivity() {
                                                             )
                                                         },
                                                         onOpenOnlineLyricRematch = { selectSettingsDetail(AppPage.OnlineLyricDebug) },
-                                                        onOpenLastFm = { selectSettingsDetail(AppPage.LastFm) },
+                                                        onOpenLastFm = { selectSettingsDetail(AppPage.LastFm()) },
                                                         onOpenCacheManagement = { selectSettingsDetail(AppPage.CacheManagement) },
                                                         onOpenLab = { selectSettingsDetail(AppPage.Lab()) },
                                                         onNavigateAction = { action -> action.toAppPage()?.let(selectSettingsDetail) },
@@ -617,7 +617,7 @@ class MainActivity : BaseActivity() {
                                                     pushPage(AppPage.LocalLyricDirectory(uri.toString(), name))
                                                 },
                                                 onOpenOnlineLyricRematch = { pushPage(AppPage.OnlineLyricDebug) },
-                                                onOpenLastFm = { pushPage(AppPage.LastFm) },
+                                                onOpenLastFm = { pushPage(AppPage.LastFm()) },
                                                 onOpenCacheManagement = { pushPage(AppPage.CacheManagement) },
                                                 onOpenLab = { pushPage(AppPage.Lab()) },
                                                 onNavigateAction = { action -> action.toAppPage()?.let(::pushPage) },
@@ -900,7 +900,7 @@ class MainActivity : BaseActivity() {
                                                                             )
                                                                         },
                                                                         onOpenOnlineLyricRematch = { selectSettingsDetail(AppPage.OnlineLyricDebug) },
-                                                                        onOpenLastFm = { selectSettingsDetail(AppPage.LastFm) },
+                                                                        onOpenLastFm = { selectSettingsDetail(AppPage.LastFm()) },
                                                                         onOpenCacheManagement = { selectSettingsDetail(AppPage.CacheManagement) },
                                                                         onOpenLab = { selectSettingsDetail(AppPage.Lab()) },
                                                                         onNavigateAction = { action -> action.toAppPage()?.let(selectSettingsDetail) },
@@ -968,7 +968,7 @@ class MainActivity : BaseActivity() {
                                                                 pushPage(AppPage.LocalLyricDirectory(uri.toString(), name))
                                                             },
                                                             onOpenOnlineLyricRematch = { pushPage(AppPage.OnlineLyricDebug) },
-                                                            onOpenLastFm = { pushPage(AppPage.LastFm) },
+                                                            onOpenLastFm = { pushPage(AppPage.LastFm()) },
                                                             onOpenCacheManagement = { pushPage(AppPage.CacheManagement) },
                                                             onOpenLab = { pushPage(AppPage.Lab()) },
                                                             onNavigateAction = ::handleNavigate,
@@ -1241,7 +1241,7 @@ class MainActivity : BaseActivity() {
                 showBackButton = showBackButton,
             )
             AppPage.OnlineLyricDebug -> OnlineLyricDebugScreen(onBack = onBack, showBackButton = showBackButton)
-            AppPage.LastFm -> LastFmSettingsScreen(onBack = onBack, showBackButton = showBackButton)
+            is AppPage.LastFm -> LastFmSettingsScreen(onBack = onBack, showBackButton = showBackButton, targetItemKey = page.targetItemKey)
             AppPage.AppleMusic -> AppleMusicSettingsScreen(onBack = onBack, showBackButton = showBackButton)
             AppPage.ParserRules -> ParserRuleScreen(onBack = onBack, showBackButton = showBackButton)
             AppPage.CacheManagement -> CacheManagementScreen(onBack = onBack, showBackButton = showBackButton)
@@ -1371,7 +1371,7 @@ class MainActivity : BaseActivity() {
                 showBackButton = showBackButton,
             )
             AppPage.OnlineLyricDebug -> MiuixOnlineLyricDebugScreen(onBack = onBack, showBackButton = showBackButton)
-            AppPage.LastFm -> MiuixLastFmSettingsScreen(onBack = onBack, showBackButton = showBackButton)
+            is AppPage.LastFm -> MiuixLastFmSettingsScreen(onBack = onBack, showBackButton = showBackButton, targetItemKey = page.targetItemKey)
             AppPage.AppleMusic -> MiuixAppleMusicSettingsScreen(onBack = onBack, showBackButton = showBackButton)
             AppPage.ParserRules -> MiuixParserRuleScreen(
                 onBack = onBack,
@@ -1467,7 +1467,7 @@ private fun AppPage.toSettingsDetailTarget(): SettingsNavigationTarget? = when (
     AppPage.About -> SettingsNavigationTarget.ABOUT
     AppPage.Diagnostics, AppPage.LogViewer -> SettingsNavigationTarget.DIAGNOSTICS
     AppPage.OnlineLyricDebug -> SettingsNavigationTarget.ONLINE_LYRIC_REMATCH
-    AppPage.LastFm -> SettingsNavigationTarget.LAST_FM
+    is AppPage.LastFm -> SettingsNavigationTarget.LAST_FM
     AppPage.AppleMusic -> SettingsNavigationTarget.APPLE_MUSIC
     AppPage.ParserRules, is AppPage.ParserRuleEditor -> SettingsNavigationTarget.PARSER_RULES
     AppPage.CacheManagement -> SettingsNavigationTarget.CACHE_MANAGEMENT
@@ -1486,7 +1486,7 @@ internal sealed class AppPage {
     data object About : AppPage()
     data object Diagnostics : AppPage()
     data object OnlineLyricDebug : AppPage()
-    data object LastFm : AppPage()
+    data class LastFm(val targetItemKey: String? = null) : AppPage()
     data object AppleMusic : AppPage()
     data object ParserRules : AppPage()
     data object CacheManagement : AppPage()
@@ -1511,7 +1511,7 @@ private fun SettingsSearchAction.Navigate.toAppPage(): AppPage? = when (target) 
     SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> AppPage.LocalLyricDirectories
     SettingsNavigationTarget.CACHE_MANAGEMENT -> AppPage.CacheManagement
     SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> AppPage.OnlineLyricDebug
-    SettingsNavigationTarget.LAST_FM -> AppPage.LastFm
+    SettingsNavigationTarget.LAST_FM -> AppPage.LastFm(targetItemKey)
     SettingsNavigationTarget.APPLE_MUSIC -> AppPage.AppleMusic
     SettingsNavigationTarget.FAQ -> AppPage.Faq
     SettingsNavigationTarget.COMMUNITY -> AppPage.Community

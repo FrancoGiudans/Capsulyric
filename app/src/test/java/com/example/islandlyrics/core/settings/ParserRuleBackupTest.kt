@@ -23,8 +23,10 @@
 package com.example.islandlyrics.core.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ParserRuleBackupTest {
@@ -67,5 +69,55 @@ class ParserRuleBackupTest {
             "com.example.player",
             BackupCategories.packageNameFromParserSubGroupId("parser_com_example_player")
         )
+    }
+
+    @Test
+    fun parserTemplateHasItsOwnBackupSelection() {
+        val player = BackupCategories.parserSubGroupId("com.example.player")
+        val template = BackupCategories.PARSER_TEMPLATE_LEAF_ID
+        val rules = """[{"pkg":"com.example.player"},{"pkg":"com.example.other"}]"""
+        assertEquals(listOf(AppPreferences.Keys.PARSER_RULES_JSON), BackupCategories.patternsForLeafIds(setOf(player)))
+        assertEquals(listOf(AppPreferences.Keys.PARSER_RULE_TEMPLATE_JSON), BackupCategories.patternsForLeafIds(setOf(template)))
+        assertEquals("""[{"pkg":"com.example.player"}]""", BackupCategories.filterParserRulesJson(rules, setOf(player, template)))
+        assertEquals("[]", BackupCategories.filterParserRulesJson(rules, setOf(template)))
+    }
+
+    @Test
+    fun oldLastFmAndNewListenBrainzRuleFieldsRoundTripIndependently() {
+        val oldRule = """[{"pkg":"com.example.old","useLastFmScrobble":true}]"""
+        val newRule = """[{"pkg":"com.example.new","useListenBrainzScrobble":true}]"""
+        for ((original, lastFm, listenBrainz) in listOf(Triple(oldRule, true, false), Triple(newRule, false, true))) {
+            val archive = SettingsBackupManager.parserRulesJsonToBackupArray(original)
+            val restored = org.json.JSONArray(SettingsBackupManager.backupParserArrayToParserRulesJson(archive))
+                .getJSONObject(0)
+            assertEquals(lastFm, restored.getBoolean("useLastFmScrobble"))
+            assertEquals(listenBrainz, restored.getBoolean("useListenBrainzScrobble"))
+        }
+        val template = SettingsBackupManager.backupTemplateFromInternalJson(
+            """{"pkg":"__parser_rule_template__","useListenBrainzScrobble":true}"""
+        )
+        val restoredTemplate = org.json.JSONObject(SettingsBackupManager.backupTemplateToInternalJson(checkNotNull(template)))
+        assertEquals(true, restoredTemplate.getBoolean("useListenBrainzScrobble"))
+    }
+
+    @Test
+    fun restoringOldPlayerRulesPreservesLocalOptInButAnExplicitFalseRevokesIt() {
+        fun restore(raw: String): org.json.JSONObject = org.json.JSONArray(
+            SettingsBackupManager.backupParserArrayToParserRulesJson(SettingsBackupManager.parserRulesJsonToBackupArray(raw))
+        ).getJSONObject(0)
+
+        val prior = org.json.JSONObject("""{"useLocalListening":true}""")
+        val old = restore("""[{"pkg":"com.example.player"}]""")
+        assertFalse(old.has("useLocalListening"))
+        preserveLocalListeningPermission(old, prior)
+        assertTrue(old.getBoolean("useLocalListening"))
+
+        val explicit = restore("""[{"pkg":"com.example.player","useLocalListening":false}]""")
+        preserveLocalListeningPermission(explicit, prior)
+        assertFalse(explicit.getBoolean("useLocalListening"))
+
+        val template = SettingsBackupManager.backupTemplateFromInternalJson("""{"useLocalListening":true}""")
+        val roundTrip = org.json.JSONObject(SettingsBackupManager.backupTemplateToInternalJson(checkNotNull(template)))
+        assertTrue(roundTrip.getBoolean("useLocalListening"))
     }
 }

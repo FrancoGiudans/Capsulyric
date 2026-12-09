@@ -28,26 +28,49 @@ import androidx.core.content.edit
 import com.example.islandlyrics.integration.applemusic.AppleMusicSecureStore
 import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
+import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
+import com.example.islandlyrics.integration.scrobble.LISTENING_MANIFEST_ENTRY
+import com.example.islandlyrics.integration.scrobble.LISTENING_MANIFEST_LIMIT
+import com.example.islandlyrics.integration.scrobble.ListeningBackupUpgradeRequired
+import com.example.islandlyrics.integration.scrobble.ListeningCoverStore
+import com.example.islandlyrics.integration.scrobble.ListeningDatabaseKind
+import com.example.islandlyrics.integration.scrobble.ListeningFootprintStore
+import com.example.islandlyrics.integration.scrobble.ListeningSyncReadRepository
+import com.example.islandlyrics.integration.scrobble.footprintCalendar
+import com.example.islandlyrics.integration.scrobble.listeningDatabaseEntry
+import com.example.islandlyrics.integration.scrobble.listeningManifest
+import com.example.islandlyrics.integration.scrobble.prepareListeningDatabase
+import com.example.islandlyrics.integration.scrobble.readListeningManifest
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlin.io.path.createTempDirectory
 
 object SettingsBackupManager {
 
     /** How imported parser rules interact with rules already stored on the device. */
-    enum class ParserImportMode { Merge, Replace }
+    enum class ParserImportMode { Merge, Replace, Initialize }
+    enum class ListeningImportMode { Merge, Replace }
+    enum class ListeningImportError { INVALID_DATABASE, REQUIRES_UPGRADE, HISTORY_RESTORE, COVER_RESTORE }
+
+    data class ListeningBackupItem(val count: Long, val requiresUpgrade: Boolean)
 
     private const val PREF_PARSER_RULES = AppPreferences.Keys.PARSER_RULES_JSON
     private const val PREF_PARSER_RULE_TEMPLATE = AppPreferences.Keys.PARSER_RULE_TEMPLATE_JSON
@@ -56,12 +79,17 @@ object SettingsBackupManager {
     const val SENSITIVE_CATEGORY_ID = "sensitive_data"
     const val SENSITIVE_LASTFM_ID = "sensitive_lastfm"
     const val SENSITIVE_APPLE_MUSIC_ID = "sensitive_apple_music"
+    const val SENSITIVE_LISTENBRAINZ_ID = "sensitive_listenbrainz"
     private val FILE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HH_mm_ss", Locale.US)
-    private val supportedSensitiveItemIds = setOf(SENSITIVE_LASTFM_ID, SENSITIVE_APPLE_MUSIC_ID)
+    private val supportedSensitiveItemIds = setOf(
+        SENSITIVE_LASTFM_ID, SENSITIVE_APPLE_MUSIC_ID, SENSITIVE_LISTENBRAINZ_ID
+    )
 
     private suspend fun <T> runCatchingSuspend(block: suspend () -> T): Result<T> {
         return try {
             Result.success(block())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (throwable: Throwable) {
             Result.failure(throwable)
         }
@@ -72,7 +100,9 @@ object SettingsBackupManager {
         val exportedCount: Int,
         val lyricCacheCount: Int = 0,
         val sensitiveItemCount: Int = 0,
-        val error: String? = null
+        val error: String? = null,
+        val listeningHistoryCount: Long? = null,
+        val listeningCoverCount: Long? = null,
     )
 
     data class ImportResult(
@@ -82,17 +112,25 @@ object SettingsBackupManager {
         val sensitiveItemCount: Int = 0,
         val error: String? = null,
         /** Parser rule conflicts detected (empty = no conflicts or resolved). */
-        val parserConflicts: List<ParserConflict> = emptyList()
+        val parserConflicts: List<ParserConflict> = emptyList(),
+        val pendingParserRules: String? = null,
+        val listeningErrors: Set<ListeningImportError> = emptySet(),
+        val listeningHistoryCount: Long? = null,
+        val listeningCoverCount: Long? = null,
     )
 
     enum class ImportStage {
         READING_BACKUP,
         VERIFYING_SENSITIVE_DATA,
         EXTRACTING_ARCHIVE,
+        VERIFYING_LISTENING_DATABASES,
+        MIGRATING_LISTENING_DATABASES,
         IMPORTING_SETTINGS,
         IMPORTING_PARSER_RULES,
         IMPORTING_LYRIC_CACHE,
         RESTORING_SENSITIVE_DATA,
+        RESTORING_LISTENING_HISTORY,
+        RESTORING_LISTENING_COVERS,
     }
 
     data class ImportProgress(
@@ -115,7 +153,12 @@ object SettingsBackupManager {
         val isZip: Boolean = false,
         /** Sensitive item IDs declared by an encrypted ZIP entry. */
         val sensitiveItemIds: Set<String> = emptySet(),
-        val error: String? = null
+        val error: String? = null,
+        val hasParserTemplate: Boolean = false,
+        val parserRulesJson: String? = null,
+        val listeningHistory: ListeningBackupItem? = null,
+        val listeningCovers: ListeningBackupItem? = null,
+        val listeningError: ListeningImportError? = null,
     )
 
     fun buildExportFileName(now: LocalDateTime = LocalDateTime.now()): String {
@@ -126,6 +169,7 @@ object SettingsBackupManager {
         val itemIds = buildSet {
             if (LastFmSecureStore(context).hasBackupData()) add(SENSITIVE_LASTFM_ID)
             if (AppleMusicSecureStore(context).hasMediaUserToken()) add(SENSITIVE_APPLE_MUSIC_ID)
+            if (ListenBrainzSecureStore(context).hasAccount()) add(SENSITIVE_LISTENBRAINZ_ID)
         }
         return sensitiveCategory(itemIds)
     }
@@ -136,6 +180,23 @@ object SettingsBackupManager {
 
     fun selectedSensitiveItemIds(leafIds: Set<String>): Set<String> {
         return leafIds.intersect(supportedSensitiveItemIds)
+    }
+
+    fun listeningImportCategory(preview: PreviewResult): BackupCategories.Category? {
+        val items = mapOf(
+            BackupCategories.LISTENING_HISTORY_LEAF_ID to preview.listeningHistory,
+            BackupCategories.LISTENING_COVERS_LEAF_ID to preview.listeningCovers,
+        )
+        val group = BackupCategories.LOCAL_LISTENING
+        val leaves = group.subGroups.mapNotNull { leaf ->
+            items[leaf.id]?.let { leaf.copy(itemCount = it.count, requiresUpgrade = it.requiresUpgrade) }
+        }
+        return group.copy(subGroups = leaves).takeIf { leaves.isNotEmpty() }
+    }
+
+    private fun selectedListeningKinds(leafIds: Set<String>) = buildSet {
+        if (BackupCategories.LISTENING_HISTORY_LEAF_ID in leafIds) add(ListeningDatabaseKind.HISTORY)
+        if (BackupCategories.LISTENING_COVERS_LEAF_ID in leafIds) add(ListeningDatabaseKind.COVERS)
     }
 
     private fun sensitiveCategory(itemIds: Set<String>): BackupCategories.Category? {
@@ -192,8 +253,7 @@ object SettingsBackupManager {
                     )
                 }
 
-                val tempDir = File(context.cacheDir, "backup_export_${System.currentTimeMillis()}")
-                tempDir.mkdirs()
+                val tempDir = createTempDirectory(context.cacheDir.toPath(), "backup-export-").toFile()
                 try {
                     val settingsJson = buildSettingsJson(context, selectedLeafIds)
                     val settingsFile = File(tempDir, "settings.json")
@@ -205,10 +265,25 @@ object SettingsBackupManager {
                         val cacheStore = OnlineLyricCacheStore(context)
                         cacheCount = cacheStore.exportCacheToDir(tempDir)
                     }
+                    val listeningFiles = selectedListeningKinds(selectedLeafIds).associateWith { kind ->
+                        val destination = File(tempDir, kind.entry.substringAfterLast('/'))
+                        val count = when (kind) {
+                            ListeningDatabaseKind.HISTORY -> ListeningFootprintStore.of(context).snapshotDevice(destination)
+                            ListeningDatabaseKind.COVERS -> ListeningCoverStore.of(context).snapshot(destination)
+                        }
+                        destination to listeningDatabaseEntry(kind, destination, count)
+                    }
 
                     context.contentResolver.openOutputStream(uri)?.use { output ->
                         ZipOutputStream(output).use { zip ->
                             addFileToZip(zip, settingsFile)
+                            if (listeningFiles.isNotEmpty()) {
+                                zip.putNextEntry(ZipEntry(LISTENING_MANIFEST_ENTRY))
+                                zip.write(listeningManifest(listeningFiles.values.map { it.second },
+                                    System.currentTimeMillis()).toByteArray(Charsets.UTF_8))
+                                zip.closeEntry()
+                                for ((kind, item) in listeningFiles) addFileToZip(zip, item.first, kind.entry)
+                            }
                             encryptedSensitiveData?.let {
                                 addTextToZip(zip, it)
                             }
@@ -227,7 +302,9 @@ object SettingsBackupManager {
                         success = true,
                         exportedCount = settingsCount,
                         lyricCacheCount = cacheCount,
-                        sensitiveItemCount = sensitiveItemIds.size
+                        sensitiveItemCount = sensitiveItemIds.size,
+                        listeningHistoryCount = listeningFiles[ListeningDatabaseKind.HISTORY]?.second?.count,
+                        listeningCoverCount = listeningFiles[ListeningDatabaseKind.COVERS]?.second?.count,
                     )
                 } finally {
                     tempDir.deleteRecursively()
@@ -250,106 +327,134 @@ object SettingsBackupManager {
         selectedSensitiveItemIds: Set<String> = emptySet(),
         sensitivePassword: CharArray? = null,
         onProgress: suspend (ImportProgress) -> Unit = {},
-        parserImportMode: ParserImportMode = ParserImportMode.Merge
+        parserImportMode: ParserImportMode = ParserImportMode.Merge,
+        listeningImportMode: ListeningImportMode = ListeningImportMode.Merge,
     ): ImportResult = withContext(Dispatchers.IO) {
         try {
             runCatchingSuspend {
                 onProgress(ImportProgress(ImportStage.READING_BACKUP))
-                val sensitiveItemIds = validateSensitiveSelection(selectedSensitiveItemIds)
-                val sensitiveImport = if (sensitiveItemIds.isEmpty()) {
-                    null
-                } else {
-                    val password = requireNotNull(sensitivePassword) {
-                        "A sensitive backup password is required"
+                withBackupArchive(context, uri) { zip, entries ->
+                    val settings = zip.readText(requireNotNull(entries["settings.json"]), SETTINGS_JSON_LIMIT)
+                    val sensitiveItemIds = validateSensitiveSelection(selectedSensitiveItemIds)
+                    val sensitiveImport = if (sensitiveItemIds.isEmpty()) null else {
+                        val password = requireNotNull(sensitivePassword)
+                        require(password.isNotEmpty())
+                        onProgress(ImportProgress(ImportStage.VERIFYING_SENSITIVE_DATA))
+                        prepareSensitiveImport(zip, entries, sensitiveItemIds, password)
                     }
-                    require(password.isNotEmpty()) { "A sensitive backup password is required" }
-                    onProgress(ImportProgress(ImportStage.VERIFYING_SENSITIVE_DATA))
-                    prepareSensitiveImport(context, uri, sensitiveItemIds, password)
-                }
-
-                val tempDir = File(context.cacheDir, "backup_import_${System.currentTimeMillis()}")
-                tempDir.mkdirs()
-                try {
-                    onProgress(ImportProgress(ImportStage.EXTRACTING_ARCHIVE))
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        ZipInputStream(input).use { zip ->
-                            var entry = zip.nextEntry
-                            while (entry != null) {
-                                if (entry.name == SensitiveBackupVault.ZIP_ENTRY_NAME) {
-                                    zip.closeEntry()
-                                    entry = zip.nextEntry
-                                    continue
-                                }
-
-                                val targetFile = File(tempDir, entry.name)
-                                if (!isSafeZipTarget(tempDir, targetFile)) {
-                                    zip.closeEntry()
-                                    entry = zip.nextEntry
-                                    continue
-                                }
-                                if (entry.isDirectory) {
-                                    targetFile.mkdirs()
-                                } else {
-                                    targetFile.parentFile?.mkdirs()
-                                    targetFile.outputStream().use { fileOut ->
-                                        zip.copyTo(fileOut)
-                                    }
-                                }
-                                zip.closeEntry()
-                                entry = zip.nextEntry
-                            }
+                    val temporary = createTempDirectory(context.cacheDir.toPath(), "backup-import-").toFile()
+                    try {
+                        onProgress(ImportProgress(ImportStage.EXTRACTING_ARCHIVE))
+                        val listening = try {
+                            prepareListeningImport(zip, entries, temporary, selectedListeningKinds(selectedLeafIds), onProgress)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            val issue = if (failure is ListeningBackupUpgradeRequired) ListeningImportError.REQUIRES_UPGRADE
+                                else ListeningImportError.INVALID_DATABASE
+                            return@withBackupArchive ImportResult(false, 0, listeningErrors = setOf(issue))
                         }
-                    } ?: throw IllegalStateException("openInputStream returned null")
-
-                    val settingsFile = File(tempDir, "settings.json")
-                    if (!settingsFile.exists()) {
-                        ImportResult(
-                            success = false,
-                            importedCount = 0,
-                            error = "settings.json not found in ZIP"
-                        )
-                    } else {
+                        if ("lyric_cache" in selectedLeafIds) {
+                            extractLyricCache(zip, entries, temporary, listening.values.sumOf(File::length))
+                        }
                         onProgress(ImportProgress(ImportStage.IMPORTING_SETTINGS))
-                        val settingsResult = importSettingsFromJson(
-                            context,
-                            settingsFile.readText(Charsets.UTF_8),
-                            selectedLeafIds,
-                            onProgress,
-                            parserImportMode
-                        )
-                        if (!settingsResult.success) {
-                            settingsResult
-                        } else {
-                            val cacheDir = File(tempDir, "lyric_cache")
-                            var cacheCount = 0
-                            if (cacheDir.exists() && selectedLeafIds.contains("lyric_cache")) {
-                                onProgress(ImportProgress(ImportStage.IMPORTING_LYRIC_CACHE))
-                                val cacheStore = OnlineLyricCacheStore(context)
-                                cacheCount = cacheStore.importCacheFromDir(tempDir)
-                            }
-                            sensitiveImport?.let {
-                                onProgress(ImportProgress(ImportStage.RESTORING_SENSITIVE_DATA))
-                                restoreSensitiveImport(context, it)
-                            }
+                        val settingsResult = importSettingsFromJson(context, settings, selectedLeafIds, onProgress, parserImportMode)
+                        if (!settingsResult.success) return@withBackupArchive settingsResult
 
-                            ImportResult(
-                                success = true,
-                                importedCount = settingsResult.importedCount,
-                                lyricCacheCount = cacheCount,
-                                sensitiveItemCount = sensitiveItemIds.size,
-                                parserConflicts = settingsResult.parserConflicts
-                            )
+                        val cacheDir = File(temporary, "lyric_cache")
+                        val cacheCount = if (cacheDir.isDirectory) {
+                            onProgress(ImportProgress(ImportStage.IMPORTING_LYRIC_CACHE))
+                            OnlineLyricCacheStore(context).importCacheFromDir(temporary)
+                        } else 0
+                        sensitiveImport?.let {
+                            onProgress(ImportProgress(ImportStage.RESTORING_SENSITIVE_DATA))
+                            restoreSensitiveImport(context, it)
                         }
+                        applyListeningImport(context, listening, listeningImportMode,
+                            settingsResult.copy(lyricCacheCount = cacheCount, sensitiveItemCount = sensitiveItemIds.size),
+                            onProgress)
+                    } finally {
+                        temporary.deleteRecursively()
                     }
-                } finally {
-                    tempDir.deleteRecursively()
                 }
-            }.getOrElse {
-                ImportResult(success = false, importedCount = 0, error = it.message)
-            }
+            }.getOrElse { ImportResult(success = false, importedCount = 0, error = it.message) }
         } finally {
             sensitivePassword?.fill('\u0000')
         }
+    }
+
+    private suspend fun prepareListeningImport(
+        zip: ZipFile,
+        entries: Map<String, ZipEntry>,
+        directory: File,
+        selected: Set<ListeningDatabaseKind>,
+        onProgress: suspend (ImportProgress) -> Unit,
+    ): Map<ListeningDatabaseKind, File> {
+        if (selected.isEmpty()) return emptyMap()
+        onProgress(ImportProgress(ImportStage.VERIFYING_LISTENING_DATABASES))
+        val manifest = readListeningManifest(zip.readText(requireNotNull(entries[LISTENING_MANIFEST_ENTRY]),
+            LISTENING_MANIFEST_LIMIT.toLong()))
+        val scope = currentCoroutineContext()
+        return selected.associateWith { kind ->
+            val description = requireNotNull(manifest[kind])
+            if (description.requiresUpgrade) throw ListeningBackupUpgradeRequired()
+            val entry = requireNotNull(entries[kind.entry])
+            require(entry.size == description.bytes)
+            val file = File(directory, kind.entry.substringAfterLast('/'))
+            zip.getInputStream(entry).use { input ->
+                file.outputStream().use { copyBounded(input, it, description.bytes, scope::ensureActive) }
+            }
+            prepareListeningDatabase(file, description, scope::ensureActive) {
+                onProgress(ImportProgress(ImportStage.MIGRATING_LISTENING_DATABASES))
+            }
+            file
+        }
+    }
+
+    private suspend fun applyListeningImport(
+        context: Context,
+        incoming: Map<ListeningDatabaseKind, File>,
+        mode: ListeningImportMode,
+        result: ImportResult,
+        onProgress: suspend (ImportProgress) -> Unit,
+    ): ImportResult {
+        val scope = currentCoroutineContext()
+        val calendar = footprintCalendar()
+        val errors = mutableSetOf<ListeningImportError>()
+        val restored = mutableMapOf<ListeningDatabaseKind, Long>()
+        for ((kind, file) in incoming) {
+            val history = kind == ListeningDatabaseKind.HISTORY
+            val stage = if (history) ImportStage.RESTORING_LISTENING_HISTORY else ImportStage.RESTORING_LISTENING_COVERS
+            onProgress(ImportProgress(stage))
+            try {
+                restored[kind] = when (kind) {
+                    ListeningDatabaseKind.HISTORY -> {
+                        val store = ListeningFootprintStore.of(context)
+                        when (mode) {
+                            ListeningImportMode.Merge -> store.mergeDevice(file, calendar, scope::ensureActive)
+                            ListeningImportMode.Replace -> store.replaceDevice(file, calendar, scope::ensureActive)
+                        }
+                    }
+                    ListeningDatabaseKind.COVERS -> {
+                        val store = ListeningCoverStore.of(context)
+                        when (mode) {
+                            ListeningImportMode.Merge -> store.merge(file, scope::ensureActive)
+                            ListeningImportMode.Replace -> store.replace(file, scope::ensureActive)
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                errors.add(if (history) ListeningImportError.HISTORY_RESTORE else ListeningImportError.COVER_RESTORE)
+            }
+        }
+        return result.copy(
+            success = result.success && errors.isEmpty(),
+            listeningErrors = errors,
+            listeningHistoryCount = restored[ListeningDatabaseKind.HISTORY],
+            listeningCoverCount = restored[ListeningDatabaseKind.COVERS],
+        )
     }
 
     /** Export only the selected leaf items (legacy, kept for internal use). */
@@ -421,8 +526,10 @@ object SettingsBackupManager {
             if (sensitiveItemIds.isEmpty() || sensitivePassword.isEmpty()) {
                 return@withContext false
             }
-            prepareSensitiveImport(context, uri, sensitiveItemIds, sensitivePassword)
-            true
+            withBackupArchive(context, uri) { zip, entries ->
+                prepareSensitiveImport(zip, entries, sensitiveItemIds, sensitivePassword)
+                true
+            }
         } catch (_: Exception) {
             false
         } finally {
@@ -436,6 +543,11 @@ object SettingsBackupManager {
     private fun buildSettingsJson(context: Context, selectedLeafIds: Set<String>): JSONObject {
         val prefs = AppPreferences.of(context)
         val all = prefs.all.toMutableMap()
+        if ("general_lastfm" in selectedLeafIds) {
+            all[AppPreferences.Keys.LASTFM_ENABLED] = AppPreferences.isLastFmEnabled(prefs)
+            all[AppPreferences.Keys.LISTENING_SYNC_ENABLED] = AppPreferences.isListeningSyncEnabled(prefs)
+            all[AppPreferences.Keys.LISTENBRAINZ_ENABLED] = AppPreferences.isListenBrainzEnabled(prefs)
+        }
         all[AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE] =
             AppPreferences.miuixNavigationBarStyle(prefs).preferenceValue
         if (BackupCategories.FLOATING_LYRICS_LEAF_ID in selectedLeafIds) {
@@ -452,10 +564,6 @@ object SettingsBackupManager {
             BackupCategories.categoryForKey(key)?.id ?: "other"
         }
 
-        val parserSelected = selectedLeafIds.any {
-            it.startsWith("parser_") && it != "parser_all"
-        }
-
         for ((catId, keys) in grouped) {
             val entries = JSONObject()
             val catBlock = JSONObject()
@@ -464,11 +572,7 @@ object SettingsBackupManager {
                 if (key in BackupCategories.EXCLUDED_KEYS) continue
 
                 if (key == PREF_PARSER_RULES && value is String) {
-                    val parserJson = if (parserSelected) {
-                        BackupCategories.filterParserRulesJson(value, selectedLeafIds)
-                    } else {
-                        value
-                    }
+                    val parserJson = BackupCategories.filterParserRulesJson(value, selectedLeafIds)
                     val parsers = parserRulesJsonToBackupArray(parserJson)
                     if (parsers.length() > 0) {
                         catBlock.put("parsers", parsers)
@@ -556,6 +660,12 @@ object SettingsBackupManager {
                     .put("media_user_token", mediaUserToken)
             )
         }
+        if (SENSITIVE_LISTENBRAINZ_ID in itemIds) {
+            val account = requireNotNull(ListenBrainzSecureStore(context).getAccount()) {
+                "No ListenBrainz account is available to export"
+            }
+            records.put(SENSITIVE_LISTENBRAINZ_ID, JSONObject().put("version", 1).put("token", account.token))
+        }
 
         return JSONObject()
             .put("schema_version", SENSITIVE_SCHEMA_VERSION)
@@ -563,15 +673,13 @@ object SettingsBackupManager {
     }
 
     private fun prepareSensitiveImport(
-        context: Context,
-        uri: Uri,
+        zip: ZipFile,
+        entries: Map<String, ZipEntry>,
         selectedSensitiveItemIds: Set<String>,
         sensitivePassword: CharArray
     ): SensitiveImportData {
-        val serializedVault = readZipEntryText(
-            context,
-            uri
-        ) ?: throw IllegalArgumentException("Sensitive backup data not found in ZIP")
+        val entry = requireNotNull(entries[SensitiveBackupVault.ZIP_ENTRY_NAME])
+        val serializedVault = zip.readText(entry, SensitiveBackupVault.MAX_ENVELOPE_BYTES.toLong())
         val decryptedVault = SensitiveBackupVault.decrypt(serializedVault, sensitivePassword)
         require(decryptedVault.itemIds.containsAll(selectedSensitiveItemIds)) {
             "Selected sensitive backup data is not available"
@@ -595,7 +703,14 @@ object SettingsBackupManager {
         } else {
             null
         }
-        return SensitiveImportData(lastFmCredentials, appleMusicMediaUserToken)
+        val listenBrainzToken = if (SENSITIVE_LISTENBRAINZ_ID in selectedSensitiveItemIds) {
+            val record = requireNotNull(records.optJSONObject(SENSITIVE_LISTENBRAINZ_ID)) {
+                "ListenBrainz backup data is missing"
+            }
+            require(record.optInt("version", -1) == 1) { "Unsupported ListenBrainz backup data" }
+            requiredString(record, "token", 4 * 1024)
+        } else null
+        return SensitiveImportData(lastFmCredentials, appleMusicMediaUserToken, listenBrainzToken)
     }
 
     private fun parseLastFmCredentials(records: JSONObject): LastFmCredentials {
@@ -631,7 +746,7 @@ object SettingsBackupManager {
         return value
     }
 
-    private fun restoreSensitiveImport(context: Context, data: SensitiveImportData) {
+    private suspend fun restoreSensitiveImport(context: Context, data: SensitiveImportData) {
         data.lastFmCredentials?.let { credentials ->
             LastFmSecureStore(context).restoreFromBackup(credentials)
         }
@@ -639,11 +754,13 @@ object SettingsBackupManager {
             AppleMusicSecureStore(context).restoreFromBackup(token)
             com.example.islandlyrics.lyrics.online.provider.AppleMusicStateCache.setMediaUserToken(token)
         }
+        data.listenBrainzToken?.let { ListeningSyncReadRepository.of(context).restoreCredentials(it) }
     }
 
     private data class SensitiveImportData(
         val lastFmCredentials: LastFmCredentials?,
-        val appleMusicMediaUserToken: String? = null
+        val appleMusicMediaUserToken: String?,
+        val listenBrainzToken: String?,
     )
 
     /**
@@ -657,41 +774,71 @@ object SettingsBackupManager {
         onProgress: suspend (ImportProgress) -> Unit,
         parserImportMode: ParserImportMode = ParserImportMode.Merge
     ): ImportResult {
+        if (selectedLeafIds.isEmpty()) return ImportResult(success = true, importedCount = 0)
         val root = JSONObject(text)
         val prefs = AppPreferences.of(context)
         val editor = prefs.edit()
         val schemaVersion = root.optInt("schema_version", 1)
+        val allowedPatterns = BackupCategories.patternsForLeafIds(selectedLeafIds)
+        val parserRulesSelected = BackupCategories.hasParserRuleSelection(selectedLeafIds)
+        val templateSelected = BackupCategories.PARSER_TEMPLATE_LEAF_ID in selectedLeafIds
 
         var count = 0
+        var ordinaryPreferenceWritten = false
+        var restoredLastFmEnabled: Boolean? = null
+        var hasListeningSyncEnabled = false
+        var availableParserJson: String? = null
         var importedParserJson: String? = null
+        var parserRulesStoredAsPreference = false
+        fun stageParserRules(rawValue: Any?, storedAsPreference: Boolean = false) {
+            val rules = parserRulesJsonFromBackupValue(rawValue) ?: return
+            availableParserJson = rules
+            importedParserJson = BackupCategories.filterParserRulesJson(rules, selectedLeafIds)
+            parserRulesStoredAsPreference = storedAsPreference
+        }
+
+        fun applyPreference(key: String, value: Any?) {
+            if (key == PREF_PARSER_RULES) {
+                if (parserRulesSelected) stageParserRules(value, storedAsPreference = true)
+            } else if (key == PREF_PARSER_RULE_TEMPLATE) {
+                val template = unwrapStringValue(value)?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+                if (template != null) {
+                    editor.putString(key, templatePreservingAuthorization(prefs.getString(key, null), template))
+                    count++
+                }
+            } else if (applyValue(editor, key, value)) {
+                count += 1
+                if (key != PREF_PARSER_RULE_TEMPLATE) ordinaryPreferenceWritten = true
+                if (key == AppPreferences.Keys.LISTENING_SYNC_ENABLED) {
+                    hasListeningSyncEnabled = true
+                } else if (key == AppPreferences.Keys.LASTFM_ENABLED) {
+                    val raw = (value as? JSONObject)?.takeIf { it.optString("type") == "boolean" }?.opt("value") ?: value
+                    restoredLastFmEnabled = when (raw) {
+                        is Boolean -> raw
+                        is String -> raw.lowercase().toBooleanStrictOrNull()
+                        else -> null
+                    }
+                }
+            }
+        }
 
         if (schemaVersion >= 2 && root.has("categories")) {
-            val allowedPatterns = BackupCategories.patternsForLeafIds(selectedLeafIds)
             val categoriesObj = root.optJSONObject("categories")
             if (categoriesObj != null) {
                 val catIter = categoriesObj.keys()
                 while (catIter.hasNext()) {
                     val catId = catIter.next()
                     val catBlock = categoriesObj.optJSONObject(catId) ?: continue
-                    val hasStructuredParsers = catBlock.optJSONArray("parsers") != null
-                    val parserRulesSelected = catId == "parser_rules" &&
-                        selectedLeafIds.any { it.startsWith("parser_") }
-                    if (parserRulesSelected) {
-                        val template = catBlock.optJSONObject("template")
-                        if (template != null) {
-                            editor.putString(PREF_PARSER_RULE_TEMPLATE, backupTemplateToInternalJson(template))
-                            count += 1
-                        }
+                    val parsers = catBlock.optJSONArray("parsers").takeIf { catId == "parser_rules" }
+                    val template = catBlock.optJSONObject("template").takeIf { catId == "parser_rules" }
+                    if (templateSelected && template != null) {
+                        editor.putString(PREF_PARSER_RULE_TEMPLATE, templatePreservingAuthorization(
+                            prefs.getString(PREF_PARSER_RULE_TEMPLATE, null), JSONObject(backupTemplateToInternalJson(template)),
+                        ))
+                        count += 1
                     }
-                    if (parserRulesSelected) {
-                        val parsers = catBlock.optJSONArray("parsers")
-                        if (parsers != null) {
-                            importedParserJson = BackupCategories.filterParserRulesJson(
-                                parserRulesJsonFromBackupValue(parsers) ?: "[]",
-                                selectedLeafIds
-                            )
-                            count += countParserRules(importedParserJson)
-                        }
+                    if (parserRulesSelected && parsers != null) {
+                        stageParserRules(parsers)
                     }
                     val prefsJson = catBlock.optJSONObject("preferences") ?: continue
                     migrateNavigationBarStyle(prefsJson)
@@ -711,78 +858,65 @@ object SettingsBackupManager {
                             allowedPatterns.any { BackupCategories.matchesPattern(key, it) }
                         }
                         if (!selected) continue
-                        if (key == PREF_PARSER_RULES && hasStructuredParsers) continue
-                        if (key == PREF_PARSER_RULE_TEMPLATE &&
-                            parserRulesSelected &&
-                            catBlock.optJSONObject("template") != null
-                        ) continue
-                        if (key == PREF_PARSER_RULES &&
-                            parserRulesSelected
-                        ) {
-                            importedParserJson = BackupCategories.filterParserRulesJson(
-                                parserRulesJsonFromBackupValue(prefsJson.opt(key)) ?: "[]",
-                                selectedLeafIds
-                            )
-                            count += 1
-                            continue
-                        }
-                        val value = prefsJson.opt(key)
-                        if (applyValue(editor, key, value)) count += 1
+                        if (key == PREF_PARSER_RULES && parsers != null) continue
+                        if (key == PREF_PARSER_RULE_TEMPLATE && template != null) continue
+                        applyPreference(key, prefsJson.opt(key))
                     }
                 }
             }
         } else {
-            val allowedPatterns = BackupCategories.patternsForLeafIds(selectedLeafIds)
             val prefsJson = root.optJSONObject("preferences") ?: root
             migrateNavigationBarStyle(prefsJson)
             val iterator = prefsJson.keys()
             while (iterator.hasNext()) {
                 val key = iterator.next()
                 if (key in BackupCategories.EXCLUDED_KEYS) continue
-                if ((allowedPatterns.isNotEmpty() || key == AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE) &&
-                    !allowedPatterns.any { BackupCategories.matchesPattern(key, it) }) continue
-                if (key == PREF_PARSER_RULES && selectedLeafIds.any { it.startsWith("parser_") }) {
-                    importedParserJson = BackupCategories.filterParserRulesJson(
-                        parserRulesJsonFromBackupValue(prefsJson.opt(key)) ?: "[]",
-                        selectedLeafIds
-                    )
-                    count += 1
-                    continue
-                }
-                val value = prefsJson.opt(key)
-                if (applyValue(editor, key, value)) count += 1
+                if (!allowedPatterns.any { BackupCategories.matchesPattern(key, it) }) continue
+                applyPreference(key, prefsJson.opt(key))
             }
         }
 
+        if (restoredLastFmEnabled == true && !hasListeningSyncEnabled) {
+            editor.putBoolean(AppPreferences.Keys.LISTENING_SYNC_ENABLED, true)
+        }
         editor.apply()
 
-        SuperIslandPreferenceMigration.restoreLegacyScrollingPreference(prefs)
+        if (ordinaryPreferenceWritten) SuperIslandPreferenceMigration.restoreLegacyScrollingPreference(prefs)
 
         val validatedParserJson = validatedParserRulesJson(importedParserJson)
-        if (validatedParserJson != null) {
-            onProgress(ImportProgress(ImportStage.IMPORTING_PARSER_RULES))
+            ?: return ImportResult(success = true, importedCount = count)
+        onProgress(ImportProgress(ImportStage.IMPORTING_PARSER_RULES))
+        val parserCount = countParserRules(validatedParserJson)
+        count += if (parserRulesStoredAsPreference) 1 else parserCount
+        val conflicts = synchronized(ParserRuleHelper) {
+            when (parserImportMode) {
+                ParserImportMode.Merge -> checkParserConflicts(context, validatedParserJson).also {
+                    if (it.isEmpty()) BackupCategories.mergeParserRulesJson(context, validatedParserJson)
+                }
+                ParserImportMode.Replace -> {
+                    BackupCategories.mergeParserRulesJson(context, validatedParserJson)
+                    emptyList()
+                }
+                ParserImportMode.Initialize -> {
+                    if (parserCount == countParserRules(validatedParserRulesJson(availableParserJson)) &&
+                        ParserRuleHelper.hasOnlyBuiltInRules(prefs)
+                    ) {
+                        prefs.edit { putString(PREF_PARSER_RULES, validatedParserJson) }
+                        ParserRuleHelper.invalidateCache()
+                    } else {
+                        BackupCategories.mergeParserRulesJson(context, validatedParserJson)
+                    }
+                    emptyList()
+                }
+            }
         }
 
-        val conflicts = if (validatedParserJson == null) {
-            // Guard: nothing selected / invalid or empty backup data — leave existing rules untouched.
-            emptyList()
-        } else if (parserImportMode == ParserImportMode.Replace) {
-            // Replace: imported rules overwrite the stored rules entirely
-            // (OOBE restore). Guard above ensures only valid, non-empty arrays are written.
-            AppPreferences.of(context).edit {
-                putString(PREF_PARSER_RULES, validatedParserJson)
-            }
-            ParserRuleHelper.invalidateCache()
-            emptyList()
-        } else {
-            val existingConflicts = checkParserConflicts(context, validatedParserJson)
-            if (existingConflicts.isEmpty()) {
-                BackupCategories.mergeParserRulesJson(context, validatedParserJson)
-            }
-            existingConflicts
-        }
-
-        return ImportResult(success = true, importedCount = count, parserConflicts = conflicts)
+        return ImportResult(
+            success = true,
+            importedCount = count,
+            parserConflicts = conflicts,
+            pendingParserRules = validatedParserJson.takeIf { conflicts.isNotEmpty() },
+        )
     }
 
     // ── Format detection ─────────────────────────────────────────
@@ -804,61 +938,34 @@ object SettingsBackupManager {
 
     // ── ZIP preview ──────────────────────────────────────────────
 
-    /** Preview a ZIP backup: extract settings.json to get category counts. */
-    private fun previewZipFile(context: Context, uri: Uri): PreviewResult {
-        val tempDir = File(context.cacheDir, "backup_preview_${System.currentTimeMillis()}")
-        tempDir.mkdirs()
-        try {
-            var hasLyricCache = false
-            val sensitiveItemIds = runCatching {
-                readZipEntryText(
-                    context,
-                    uri
-                )?.let { SensitiveBackupVault.readItemIds(it) } ?: emptySet()
-            }.getOrDefault(emptySet())
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                ZipInputStream(input).use { zip ->
-                    var entry = zip.nextEntry
-                    while (entry != null) {
-                        if (entry.name == SensitiveBackupVault.ZIP_ENTRY_NAME) {
-                            zip.closeEntry()
-                            entry = zip.nextEntry
-                            continue
-                        }
-                        val targetFile = File(tempDir, entry.name)
-                        if (!isSafeZipTarget(tempDir, targetFile)) {
-                            zip.closeEntry()
-                            entry = zip.nextEntry
-                            continue
-                        }
-                        if (entry.name == "settings.json" && !entry.isDirectory) {
-                            targetFile.parentFile?.mkdirs()
-                            targetFile.outputStream().use { fileOut -> zip.copyTo(fileOut) }
-                        }
-                        if (entry.name.startsWith("lyric_cache/") && !hasLyricCache) {
-                            hasLyricCache = true
-                        }
-                        zip.closeEntry()
-                        entry = zip.nextEntry
+    private suspend fun previewZipFile(context: Context, uri: Uri): PreviewResult =
+        withBackupArchive(context, uri) { zip, entries ->
+            val settings = zip.readText(requireNotNull(entries["settings.json"]), SETTINGS_JSON_LIMIT)
+            val preview = previewJsonFromText(settings)
+            val sensitiveItemIds = entries[SensitiveBackupVault.ZIP_ENTRY_NAME]?.let { entry ->
+                runCatching { SensitiveBackupVault.readItemIds(zip.readText(entry,
+                    SensitiveBackupVault.MAX_ENVELOPE_BYTES.toLong())) }.getOrDefault(emptySet())
+            }.orEmpty()
+            val manifestEntry = entries[LISTENING_MANIFEST_ENTRY]
+            val available = if (manifestEntry == null) emptyMap() else {
+                try {
+                    readListeningManifest(zip.readText(manifestEntry, LISTENING_MANIFEST_LIMIT.toLong())).also { manifest ->
+                        require(manifest.all { (kind, item) -> entries[kind.entry]?.size == item.bytes })
                     }
+                } catch (failure: Exception) {
+                    val issue = if (failure is ListeningBackupUpgradeRequired) ListeningImportError.REQUIRES_UPGRADE
+                        else ListeningImportError.INVALID_DATABASE
+                    return@withBackupArchive preview.copy(success = false, isZip = true, listeningError = issue)
                 }
-            } ?: throw IllegalStateException("openInputStream returned null")
-
-            val settingsFile = File(tempDir, "settings.json")
-            if (!settingsFile.exists()) {
-                return PreviewResult(success = false, error = "settings.json not found in ZIP")
             }
-
-            val jsonPreview = previewJsonFromText(settingsFile.readText(Charsets.UTF_8))
-            return jsonPreview.copy(
-                lyricCacheEntryCount = if (hasLyricCache) -1 else 0,
+            preview.copy(
+                lyricCacheEntryCount = if (entries.keys.any { it.startsWith("lyric_cache/") }) -1 else 0,
                 isZip = true,
-                sensitiveItemIds = sensitiveItemIds
+                sensitiveItemIds = sensitiveItemIds,
+                listeningHistory = available[ListeningDatabaseKind.HISTORY]?.let { ListeningBackupItem(it.count, it.requiresUpgrade) },
+                listeningCovers = available[ListeningDatabaseKind.COVERS]?.let { ListeningBackupItem(it.count, it.requiresUpgrade) },
             )
-        } finally {
-            tempDir.deleteRecursively()
         }
-    }
 
     /** Preview a legacy JSON backup. */
     private fun previewJsonFile(context: Context, uri: Uri): PreviewResult {
@@ -878,6 +985,7 @@ object SettingsBackupManager {
             if (categoriesObj != null) {
                 val counts = mutableMapOf<String, Int>()
                 var total = 0
+                var hasParserTemplate = false
                 val catIter = categoriesObj.keys()
                 while (catIter.hasNext()) {
                     val catId = catIter.next()
@@ -888,11 +996,19 @@ object SettingsBackupManager {
                     if (catId == "parser_rules") {
                         n += catBlock.optJSONArray("parsers")?.length() ?: 0
                         if (catBlock.optJSONObject("template") != null) n += 1
+                        hasParserTemplate = catBlock.optJSONObject("template") != null ||
+                            prefsJson?.has(PREF_PARSER_RULE_TEMPLATE) == true
                     }
                     counts[catId] = n
                     total += n
                 }
-                return PreviewResult(success = true, categoryCounts = counts, totalKeys = total)
+                val parser = categoriesObj.optJSONObject("parser_rules")
+                val parserJson = parserRulesJsonFromBackupValue(parser?.optJSONArray("parsers")
+                    ?: parser?.optJSONObject("preferences")?.opt(PREF_PARSER_RULES))
+                return PreviewResult(
+                    success = true, categoryCounts = counts, totalKeys = total, hasParserTemplate = hasParserTemplate,
+                    parserRulesJson = parserJson,
+                )
             }
             return PreviewResult(success = false, error = "Missing categories in v2 file")
         }
@@ -902,14 +1018,18 @@ object SettingsBackupManager {
         val counts = BackupCategories.detectCategoriesFromJson(prefsJson)
         var total = 0
         counts.values.forEach { total += it }
-        return PreviewResult(success = true, categoryCounts = counts, totalKeys = total)
+        return PreviewResult(
+            success = true, categoryCounts = counts, totalKeys = total,
+            hasParserTemplate = prefsJson.has(PREF_PARSER_RULE_TEMPLATE),
+            parserRulesJson = parserRulesJsonFromBackupValue(prefsJson.opt(PREF_PARSER_RULES)),
+        )
     }
 
     // ── ZIP I/O helpers ──────────────────────────────────────────
 
     /** Add a single file to a ZIP output stream. */
-    private fun addFileToZip(zip: ZipOutputStream, file: File) {
-        zip.putNextEntry(ZipEntry("settings.json"))
+    private fun addFileToZip(zip: ZipOutputStream, file: File, name: String = "settings.json") {
+        zip.putNextEntry(ZipEntry(name))
         file.inputStream().use { it.copyTo(zip) }
         zip.closeEntry()
     }
@@ -936,47 +1056,89 @@ object SettingsBackupManager {
         }
     }
 
-    private fun readZipEntryText(
+    private suspend fun <T> withBackupArchive(
         context: Context,
-        uri: Uri
-    ): String? {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            ZipInputStream(input).use { zip ->
-                var entry = zip.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory && entry.name == SensitiveBackupVault.ZIP_ENTRY_NAME) {
-                        val bytes = readBoundedZipEntry(zip, SensitiveBackupVault.MAX_ENVELOPE_BYTES)
-                        zip.closeEntry()
-                        return String(bytes, Charsets.UTF_8)
-                    }
-                    zip.closeEntry()
-                    entry = zip.nextEntry
-                }
+        uri: Uri,
+        block: suspend (ZipFile, Map<String, ZipEntry>) -> T,
+    ): T {
+        val scope = currentCoroutineContext()
+        val staged = File.createTempFile("settings-backup-", ".zip", context.cacheDir)
+        try {
+            val stream = requireNotNull(context.contentResolver.openInputStream(uri))
+            stream.use { input ->
+                staged.outputStream().use { copyBounded(input, it, ZIP_COMPRESSED_LIMIT, scope::ensureActive) }
             }
-        } ?: throw IllegalStateException("openInputStream returned null")
-        return null
+            return ZipFile(staged).use { zip ->
+                require(zip.size() <= MAX_ZIP_ENTRIES)
+                val names = mutableSetOf<String>()
+                val entries = buildMap {
+                    for (entry in zip.entries()) {
+                        scope.ensureActive()
+                        val name = entry.name.removeSuffix("/")
+                        require(isBackupPath(name) && names.add(name))
+                        if (name.startsWith("listening/") && !entry.isDirectory) {
+                            require(name == LISTENING_MANIFEST_ENTRY || ListeningDatabaseKind.entries.any { it.entry == name })
+                        }
+                        if (!entry.isDirectory) put(name, entry)
+                    }
+                }
+                block(zip, entries)
+            }
+        } finally {
+            staged.delete()
+        }
     }
 
-    private fun readBoundedZipEntry(zip: ZipInputStream, maxBytes: Int): ByteArray {
-        require(maxBytes > 0)
-        val output = ByteArrayOutputStream(minOf(maxBytes, DEFAULT_BUFFER_SIZE))
+    private fun isBackupPath(path: String): Boolean =
+        path.length in 1..512 && path.none { it == '\\' || it == ':' || it == '\u0000' } &&
+            path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+
+    private suspend fun extractLyricCache(zip: ZipFile, entries: Map<String, ZipEntry>, directory: File, listeningBytes: Long) {
+        val scope = currentCoroutineContext()
+        var budget = LYRIC_ZIP_LIMIT - listeningBytes
+        for ((name, entry) in entries) {
+            if (!name.startsWith("lyric_cache/")) continue
+            val target = File(directory, name)
+            val limit = minOf(budget, if (name == "lyric_cache/index.json") SETTINGS_JSON_LIMIT else LYRIC_ENTRY_LIMIT)
+            require(entry.size in 0..limit)
+            check(target.parentFile?.let { it.isDirectory || it.mkdirs() } == true)
+            budget -= zip.getInputStream(entry).use { input ->
+                target.outputStream().use { copyBounded(input, it, limit, scope::ensureActive) }
+            }
+        }
+        val index = File(directory, "lyric_cache/index.json").takeIf(File::isFile) ?: return
+        val keys = JSONObject(index.readText(Charsets.UTF_8)).optJSONObject("entries")?.keys() ?: return
+        while (keys.hasNext()) {
+            val key = keys.next()
+            require(isBackupPath(key) && '/' !in key)
+        }
+    }
+
+    private fun ZipFile.readText(entry: ZipEntry, limit: Long): String {
+        require(entry.size in 0..limit)
+        val output = ByteArrayOutputStream(minOf(entry.size, DEFAULT_BUFFER_SIZE.toLong()).toInt())
+        getInputStream(entry).use { copyBounded(it, output, limit) }
+        return output.toString(Charsets.UTF_8.name())
+    }
+
+    private fun copyBounded(input: InputStream, output: OutputStream, limit: Long, checkActive: () -> Unit = {}): Long {
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        var totalBytes = 0
+        var total = 0L
         while (true) {
-            val count = zip.read(buffer)
-            if (count <= 0) break
-            totalBytes += count
-            require(totalBytes <= maxBytes) { "ZIP entry is too large" }
+            checkActive()
+            val count = input.read(buffer)
+            if (count < 0) return total
+            total += count
+            require(total <= limit) { "Backup entry is too large" }
             output.write(buffer, 0, count)
         }
-        return output.toByteArray()
     }
 
-    private fun isSafeZipTarget(tempDir: File, targetFile: File): Boolean {
-        val rootPath = tempDir.canonicalFile.path
-        val targetPath = targetFile.canonicalFile.path
-        return targetPath == rootPath || targetPath.startsWith(rootPath + File.separator)
-    }
+    private const val SETTINGS_JSON_LIMIT = 16L * 1024L * 1024L
+    private const val LYRIC_ENTRY_LIMIT = 8L * 1024L * 1024L
+    private const val LYRIC_ZIP_LIMIT = 512L * 1024L * 1024L
+    private const val ZIP_COMPRESSED_LIMIT = 512L * 1024L * 1024L
+    private const val MAX_ZIP_ENTRIES = 100_000
 
     private fun wrapValue(value: Any?): JSONObject? {
         return when (value) {
@@ -1014,7 +1176,11 @@ object SettingsBackupManager {
         key: String,
         rawValue: Any?
     ): Boolean {
-        if (key in BackupCategories.FLOATING_LYRICS_LAB_KEYS) {
+        if (key in BackupCategories.FLOATING_LYRICS_LAB_KEYS ||
+            key == AppPreferences.Keys.LISTENING_SYNC_ENABLED ||
+            key == AppPreferences.Keys.LASTFM_ENABLED ||
+            key == AppPreferences.Keys.LISTENBRAINZ_ENABLED
+        ) {
             val value = if (rawValue is JSONObject && rawValue.optString("type") == "boolean") {
                 rawValue.opt("value")
             } else {
@@ -1152,7 +1318,9 @@ object SettingsBackupManager {
                     .put("online_lyrics", rule.optBoolean("useOnlineLyrics", false))
                     .put("smart_selection", rule.optBoolean("useSmartOnlineLyricSelection", true))
                     .put("use_raw_metadata", rule.optBoolean("useRawMetadataForOnlineMatching", false))
-                    .put("lastfm_scrobble", rule.optBoolean("useLastFmScrobble", false)))
+                    .put("lastfm_scrobble", rule.optBoolean("useLastFmScrobble", false))
+                    .put("listenbrainz_scrobble", rule.optBoolean("useListenBrainzScrobble", false))
+                    .apply { (rule.opt("useLocalListening") as? Boolean)?.let { put("local_listening", it) } })
                 .put("online_providers", rule.optJSONArray("onlineLyricProviderOrder") ?: JSONArray())
                 .put("online_disabled_providers", rule.optJSONArray("onlineLyricDisabledProviders") ?: JSONArray())
                 .put("apis", JSONObject()
@@ -1182,7 +1350,9 @@ object SettingsBackupManager {
                 .put("online_lyrics", rule.optBoolean("useOnlineLyrics", false))
                 .put("smart_selection", rule.optBoolean("useSmartOnlineLyricSelection", true))
                 .put("use_raw_metadata", rule.optBoolean("useRawMetadataForOnlineMatching", false))
-                .put("lastfm_scrobble", rule.optBoolean("useLastFmScrobble", false)))
+                .put("lastfm_scrobble", rule.optBoolean("useLastFmScrobble", false))
+                .put("listenbrainz_scrobble", rule.optBoolean("useListenBrainzScrobble", false))
+                .apply { (rule.opt("useLocalListening") as? Boolean)?.let { put("local_listening", it) } })
             .put("online_providers", rule.optJSONArray("onlineLyricProviderOrder") ?: JSONArray())
             .put("online_disabled_providers", rule.optJSONArray("onlineLyricDisabledProviders") ?: JSONArray())
             .put("apis", JSONObject()
@@ -1220,6 +1390,11 @@ object SettingsBackupManager {
             .put("useSmartOnlineLyricSelection", sources.optBoolean("smart_selection", template.optBoolean("useSmartOnlineLyricSelection", true)))
             .put("useRawMetadataForOnlineMatching", sources.optBoolean("use_raw_metadata", template.optBoolean("useRawMetadataForOnlineMatching", false)))
             .put("useLastFmScrobble", sources.optBoolean("lastfm_scrobble", template.optBoolean("useLastFmScrobble", false)))
+            .put("useListenBrainzScrobble", sources.optBoolean("listenbrainz_scrobble", template.optBoolean("useListenBrainzScrobble", false)))
+            .apply {
+                ((sources.opt("local_listening") ?: template.opt("useLocalListening")) as? Boolean)
+                    ?.let { put("useLocalListening", it) }
+            }
             .put("receiveOnlineTranslation", translations.optBoolean("online_translation", template.optBoolean("receiveOnlineTranslation", false)))
             .put("receiveOnlineRomanization", translations.optBoolean("online_romanization", template.optBoolean("receiveOnlineRomanization", false)))
             .put("onlineLyricProviderOrder", providers)
@@ -1278,6 +1453,11 @@ object SettingsBackupManager {
                 .put("useSmartOnlineLyricSelection", sources.optBoolean("smart_selection", obj.optBoolean("useSmartOnlineLyricSelection", true)))
                 .put("useRawMetadataForOnlineMatching", sources.optBoolean("use_raw_metadata", obj.optBoolean("useRawMetadataForOnlineMatching", false)))
                 .put("useLastFmScrobble", sources.optBoolean("lastfm_scrobble", obj.optBoolean("useLastFmScrobble", false)))
+                .put("useListenBrainzScrobble", sources.optBoolean("listenbrainz_scrobble", obj.optBoolean("useListenBrainzScrobble", false)))
+                .apply {
+                    ((sources.opt("local_listening") ?: obj.opt("useLocalListening")) as? Boolean)
+                        ?.let { put("useLocalListening", it) }
+                }
                 .put("receiveOnlineTranslation", translations.optBoolean("online_translation", obj.optBoolean("receiveOnlineTranslation", false)))
                 .put("receiveOnlineRomanization", translations.optBoolean("online_romanization", obj.optBoolean("receiveOnlineRomanization", false)))
                 .put("onlineLyricProviderOrder", providers)
@@ -1297,6 +1477,11 @@ object SettingsBackupManager {
     private fun countParserRules(json: String?): Int {
         if (json.isNullOrEmpty()) return 0
         return runCatching { JSONArray(json).length() }.getOrDefault(0)
+    }
+
+    private fun templatePreservingAuthorization(previous: String?, incoming: JSONObject): String {
+        preserveLocalListeningPermission(incoming, previous?.let { runCatching { JSONObject(it) }.getOrNull() })
+        return incoming.toString()
     }
 
     private fun optDisplayName(obj: JSONObject, fallback: String): String {
@@ -1329,9 +1514,9 @@ object SettingsBackupManager {
      */
     private fun checkParserConflicts(context: Context, importedJson: String): List<ParserConflict> {
         val prefs = AppPreferences.of(context)
-        val existingJson = prefs.getString(PREF_PARSER_RULES, null) ?: return emptyList()
         return try {
-            val existing = JSONArray(existingJson)
+            val existing = prefs.getString(PREF_PARSER_RULES, null)?.let(::JSONArray)
+                ?: ParserRuleHelper.builtInRulesJson()
             val imported = JSONArray(importedJson)
             val existingPkgs = (0 until existing.length()).mapNotNull {
                 existing.getJSONObject(it).optString("pkg", "").takeIf { pkg -> pkg.isNotEmpty() }
@@ -1360,27 +1545,6 @@ object SettingsBackupManager {
         importedJson: String,
         keepExistingPkgs: Set<String>
     ) {
-        val prefs = AppPreferences.of(context)
-        val existingJson = prefs.getString(PREF_PARSER_RULES, "[]") ?: "[]"
-        try {
-            val existing = JSONArray(existingJson)
-            val imported = JSONArray(importedJson)
-            val byPkg = mutableMapOf<String, Int>()
-            for (i in 0 until existing.length()) {
-                byPkg[existing.getJSONObject(i).getString("pkg")] = i
-            }
-            for (i in 0 until imported.length()) {
-                val obj = imported.getJSONObject(i)
-                val pkg = obj.getString("pkg")
-                if (pkg in keepExistingPkgs) continue
-                val idx = byPkg[pkg]
-                if (idx != null) {
-                    existing.put(idx, obj)
-                } else {
-                    existing.put(obj)
-                }
-            }
-            prefs.edit { putString(PREF_PARSER_RULES, existing.toString()) }
-        } catch (_: Exception) { }
+        BackupCategories.mergeParserRulesJson(context, importedJson, keepExistingPkgs)
     }
 }

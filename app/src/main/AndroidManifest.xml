@@ -4,6 +4,7 @@
 
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
@@ -71,7 +72,6 @@
             android:name="com.example.islandlyrics.feature.settings.SettingsActivity"
             android:label="@string/title_app_settings"
             android:theme="@style/Theme.IslandLyrics.Translucent"
-            android:windowSoftInputMode="adjustResize"
             android:parentActivityName="com.example.islandlyrics.feature.main.MainActivity" />
         <activity
             android:name="com.example.islandlyrics.feature.lastfm.LastFmSettingsActivity"
@@ -145,6 +145,11 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <service
+            android:name=".integration.listenbrainz.ListenBrainzUploadJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
 
         <!-- Quick Settings tile: alternative entry point when launcher icon is hidden -->
         <service

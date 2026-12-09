@@ -23,6 +23,7 @@
 package com.example.islandlyrics.rules
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
@@ -46,6 +47,7 @@ object ParserRuleHelper {
     private val ruleCache = HashMap<String, ParserRule?>()
     private var cacheValid = false
 
+    @Synchronized
     fun invalidateCache() {
         cacheValid = false
         ruleCache.clear()
@@ -67,10 +69,23 @@ object ParserRuleHelper {
         ParserRule("com.apple.android.music", customName="Apple Music", enabled=true, usesCarProtocol=false, separatorPattern=" - ", fieldOrder=FieldOrder.TITLE_ARTIST, onlineLyricProviderOrder = OnlineLyricProvider.defaultIdsForPackage("com.apple.android.music"), useSuperLyricApi=false, useLyricGetterApi=false, useLyriconApi=false, useLastFmScrobble=false)
     )
 
+    internal fun builtInRulesJson(): JSONArray = JSONArray(DEFAULTS.map(::ruleToJson))
+
+    internal fun hasOnlyBuiltInRules(prefs: SharedPreferences): Boolean {
+        val stored = prefs.getString(PREF_PARSER_RULES, null) ?: return true
+        return runCatching {
+            val array = JSONArray(stored)
+            if (array.length() != DEFAULTS.size) return false
+            val rules = (0 until array.length()).map { ruleFromJson(array.getJSONObject(it)) }
+            rules.toSet() == DEFAULTS.map { ruleFromJson(ruleToJson(it)) }.toSet()
+        }.getOrDefault(false)
+    }
+
     /**
      * Load all parser rules from SharedPreferences.
      * Returns defaults on first run.
      */
+    @Synchronized
     fun loadRules(context: Context): MutableList<ParserRule> {
         val prefs = AppPreferences.of(context)
         val rules = ArrayList<ParserRule>()
@@ -131,7 +146,9 @@ object ParserRuleHelper {
                             receiveLyriconTranslation = obj.optBoolean("receiveLyriconTranslation", false),
                             receiveLyriconRomanization = obj.optBoolean("receiveLyriconRomanization", false),
                             useLocalLyrics = obj.optBoolean("useLocalLyrics", false),
-                            useLastFmScrobble = obj.optBoolean("useLastFmScrobble", false)
+                            useLastFmScrobble = obj.optBoolean("useLastFmScrobble", false),
+                            useListenBrainzScrobble = obj.optBoolean("useListenBrainzScrobble", false),
+                            useLocalListening = obj.optBoolean("useLocalListening", false),
                         )
                     )
                 }
@@ -161,6 +178,7 @@ object ParserRuleHelper {
     /**
      * Save parser rules to SharedPreferences as JSON.
      */
+    @Synchronized
     fun saveRules(context: Context, rules: List<ParserRule>) {
         val prefs = AppPreferences.of(context)
         val array = JSONArray()
@@ -178,6 +196,7 @@ object ParserRuleHelper {
         invalidateCache()
     }
 
+    @Synchronized
     fun updateRule(context: Context, packageName: String, transform: (ParserRule) -> ParserRule): ParserRule? {
         if (packageName.isBlank()) return null
         val rules = loadRules(context).toMutableList()
@@ -198,6 +217,7 @@ object ParserRuleHelper {
      * Get parser rule for a specific package.
      * Returns null if no rule exists or rule is disabled.
      */
+    @Synchronized
     fun getRuleForPackage(context: Context, packageName: String): ParserRule? {
         // Fast path: use in-memory cache if valid
         if (cacheValid) {
@@ -314,6 +334,8 @@ object ParserRuleHelper {
             put("receiveLyriconRomanization", rule.receiveLyriconRomanization)
             put("useLocalLyrics", rule.useLocalLyrics)
             put("useLastFmScrobble", rule.useLastFmScrobble)
+            put("useListenBrainzScrobble", rule.useListenBrainzScrobble)
+            put("useLocalListening", rule.useLocalListening)
         }
     }
 
@@ -368,7 +390,9 @@ object ParserRuleHelper {
             receiveLyriconTranslation = obj.optBoolean("receiveLyriconTranslation", false),
             receiveLyriconRomanization = obj.optBoolean("receiveLyriconRomanization", false),
             useLocalLyrics = obj.optBoolean("useLocalLyrics", false),
-            useLastFmScrobble = obj.optBoolean("useLastFmScrobble", false)
+            useLastFmScrobble = obj.optBoolean("useLastFmScrobble", false),
+            useListenBrainzScrobble = obj.optBoolean("useListenBrainzScrobble", false),
+            useLocalListening = obj.optBoolean("useLocalListening", false),
         )
     }
 
@@ -418,7 +442,9 @@ object ParserRuleHelper {
             useLyriconApi = template.useLyriconApi,
             receiveLyriconTranslation = template.receiveLyriconTranslation,
             receiveLyriconRomanization = template.receiveLyriconRomanization,
-            useLastFmScrobble = template.useLastFmScrobble
+            useLastFmScrobble = template.useLastFmScrobble,
+            useListenBrainzScrobble = template.useListenBrainzScrobble,
+            useLocalListening = template.useLocalListening,
         )
     }
     /**

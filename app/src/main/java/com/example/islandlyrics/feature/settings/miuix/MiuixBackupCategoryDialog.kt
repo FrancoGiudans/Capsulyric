@@ -31,13 +31,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.BackupCategories
+import com.example.islandlyrics.core.settings.SettingsBackupManager.ListeningImportMode
+import com.example.islandlyrics.feature.settings.BackupCategorySelection
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -51,178 +57,89 @@ fun MiuixBackupCategoryDialog(
     categoryKeyCounts: Map<String, Int>? = null,
     initialSelected: Set<String> = categories.flatMap { c ->
         if (c.subGroups.isNotEmpty()) c.subGroups.map { it.id } else listOf(c.id)
-    }.toSet(),
+    }.toSet() - BackupCategories.LISTENING_LEAVES,
+    listeningMode: ListeningImportMode? = null,
+    onListeningModeChange: (ListeningImportMode) -> Unit = {},
     onConfirm: (Set<String>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     if (!show) return
-
-    val checked = remember { mutableStateMapOf<String, Boolean>() }
-    val expanded = remember { mutableStateMapOf<String, Boolean>() }
-
-    val leafItems = categories.flatMap { cat ->
-        if (cat.subGroups.isNotEmpty()) cat.subGroups.map { it.id }
-        else listOf(cat.id)
-    }
-    val totalLeafCount = leafItems.size
-
-    LaunchedEffect(initialSelected) {
-        checked.clear()
-        for (cat in categories) {
-            if (cat.subGroups.isNotEmpty()) {
-                for (sub in cat.subGroups) {
-                    checked[sub.id] = sub.id in initialSelected
-                }
-                checked[cat.id] = cat.subGroups.all { checked[it.id] == true }
-            } else {
-                checked[cat.id] = cat.id in initialSelected
-            }
-        }
-    }
-
-    fun onLeafToggle(leafId: String, value: Boolean) {
-        checked[leafId] = value
-        for (cat in categories) {
-            if (cat.subGroups.isNotEmpty()) {
-                val subIds = cat.subGroups.map { it.id }
-                if (leafId in subIds) {
-                    checked[cat.id] = subIds.all { checked[it] == true }
-                    break
-                }
-            }
-        }
-    }
-
-    fun onParentToggle(cat: BackupCategories.Category, value: Boolean) {
-        if (cat.subGroups.isNotEmpty()) {
-            checked[cat.id] = value
-            for (sub in cat.subGroups) checked[sub.id] = value
-        } else {
-            checked[cat.id] = value
-        }
-    }
-
-    fun leafCheckedCount(): Int = leafItems.count { checked[it] == true }
-    val allChecked = leafCheckedCount() == totalLeafCount
-
-    MiuixBlurDialog(
-        show = true,
-        title = stringResource(titleRes),
-        onDismissRequest = onDismiss
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Select all
+    val selection = remember(categories, initialSelected) { BackupCategorySelection(categories, initialSelected) }
+    val expanded = remember { mutableStateMapOf(BackupCategories.LISTENING_CATEGORY_ID to true) }
+    MiuixBlurDialog(show = true, title = stringResource(titleRes), onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth()) {
             CheckboxPreference(
-                title = stringResource(
-                    if (allChecked) R.string.backup_dialog_deselect_all
-                    else R.string.backup_dialog_select_all
-                ),
-                checked = allChecked,
-                onCheckedChange = { newValue ->
-                    for (cat in categories) onParentToggle(cat, newValue)
-                }
+                title = stringResource(if (selection.allBulkSelected) R.string.backup_dialog_deselect_all
+                    else R.string.backup_dialog_select_all),
+                checked = selection.allBulkSelected,
+                onCheckedChange = { selection.toggleAll() },
             )
-
-            Spacer(modifier = Modifier.height(4.dp))
-            HorizontalDivider(modifier = Modifier.fillMaxWidth())
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Category list
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-            ) {
-                items(categories, key = { it.id }) { cat ->
-                    val hasSubs = cat.subGroups.isNotEmpty()
-                    val isExpanded = expanded[cat.id] ?: false
-
+            HorizontalDivider(Modifier.fillMaxWidth())
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                items(categories, key = { it.id }) { category ->
+                    val hasChildren = category.subGroups.isNotEmpty()
+                    val isExpanded = expanded[category.id] == true
                     Column {
-                        // Parent row
                         CheckboxPreference(
-                            title = miuixCategoryLabel(cat.id),
-                            checked = if (hasSubs) cat.subGroups.all { checked[it.id] == true } else (checked[cat.id] ?: false),
-                            onCheckedChange = { value -> onParentToggle(cat, value) },
-                            endActions = if (hasSubs) {
-                                {
-                                    Text(
-                                        text = if (isExpanded) "▲" else "▼",
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                        fontSize = MiuixTheme.textStyles.body1.fontSize,
-                                        modifier = Modifier
-                                            .padding(end = 6.dp)
-                                            .clickable { expanded[cat.id] = !isExpanded }
+                            title = miuixCategoryLabel(category.id),
+                            checked = selection.all(category),
+                            enabled = !hasChildren || category.subGroups.any { !it.requiresUpgrade },
+                            onCheckedChange = { selection.setCategory(category, it) },
+                            endActions = if (hasChildren) {{
+                                IconButton(onClick = { expanded[category.id] = !isExpanded }) {
+                                    Icon(MiuixIcons.ExpandMore, stringResource(
+                                        if (isExpanded) R.string.backup_dialog_collapse_category
+                                        else R.string.backup_dialog_expand_category
+                                    ), modifier = Modifier.rotate(if (isExpanded) 180f else 0f))
+                                }
+                            }} else null,
+                        )
+                        AnimatedVisibility(isExpanded && hasChildren, enter = expandVertically(), exit = shrinkVertically()) {
+                            Column(Modifier.padding(start = 24.dp)) {
+                                if (category.id == BackupCategories.LISTENING_CATEGORY_ID) {
+                                    Text(stringResource(R.string.backup_listening_privacy), Modifier.padding(horizontal = 10.dp),
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                }
+                                for (leaf in category.subGroups) {
+                                    val label = leaf.labelOverride ?: miuixSubGroupLabel(leaf.id)
+                                    CheckboxPreference(
+                                        title = leaf.itemCount?.let { stringResource(R.string.backup_listening_item_count, label, it) }
+                                            ?: label,
+                                        summary = if (leaf.requiresUpgrade) stringResource(R.string.backup_listening_upgrade) else null,
+                                        checked = leaf.id in selection.selected,
+                                        enabled = !leaf.requiresUpgrade,
+                                        onCheckedChange = { selection.setLeaf(leaf.id, it) },
                                     )
                                 }
-                            } else null
-                        )
-
-                        // Sub-groups with independent checkboxes
-                        AnimatedVisibility(
-                            visible = isExpanded && hasSubs,
-                            enter = expandVertically(),
-                            exit = shrinkVertically()
-                        ) {
-                            Column(modifier = Modifier.padding(start = 24.dp)) {
-                                for (sub in cat.subGroups) {
-                                    CheckboxPreference(
-                                        title = (sub.labelOverride ?: miuixSubGroupLabel(sub.id)),
-                                        checked = checked[sub.id] ?: false,
-                                        onCheckedChange = { onLeafToggle(sub.id, it) }
-                                    )
+                                if (category.id == BackupCategories.LISTENING_CATEGORY_ID &&
+                                    selection.hasListening && listeningMode != null
+                                ) {
+                                    Text(stringResource(R.string.backup_listening_restore_mode), Modifier.padding(horizontal = 10.dp),
+                                        style = MiuixTheme.textStyles.title4)
+                                    ListeningImportMode.entries.forEach { mode ->
+                                        RadioButtonPreference(
+                                            title = stringResource(if (mode == ListeningImportMode.Merge) R.string.backup_listening_merge
+                                                else R.string.backup_listening_replace),
+                                            selected = listeningMode == mode,
+                                            onClick = { onListeningModeChange(mode) },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
-            HorizontalDivider(modifier = Modifier.fillMaxWidth())
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = stringResource(
-                    R.string.backup_dialog_selected_count,
-                    leafCheckedCount(),
-                    totalLeafCount
-                ),
-                color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                fontSize = MiuixTheme.textStyles.body2.fontSize,
-                modifier = Modifier.padding(bottom = 16.dp)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TextButton(
-                    text = stringResource(R.string.backup_dialog_cancel),
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(
-                        textColor = MiuixTheme.colorScheme.onSurfaceVariantActions
-                    )
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                TextButton(
-                    text = stringResource(R.string.backup_dialog_confirm),
-                    onClick = {
-                        val result = mutableSetOf<String>()
-                        for (cat in categories) {
-                            if (cat.subGroups.isNotEmpty()) {
-                                for (sub in cat.subGroups) {
-                                    if (checked[sub.id] == true) result.add(sub.id)
-                                }
-                            } else {
-                                if (checked[cat.id] == true) result.add(cat.id)
-                            }
-                        }
-                        onConfirm(result)
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
-                )
+            HorizontalDivider(Modifier.fillMaxWidth())
+            Text(stringResource(R.string.backup_dialog_selected_count, selection.selected.size, selection.totalCount),
+                color = MiuixTheme.colorScheme.onSurfaceSecondary, style = MiuixTheme.textStyles.body2,
+                modifier = Modifier.padding(vertical = 12.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(text = stringResource(R.string.backup_dialog_cancel), onClick = onDismiss, modifier = Modifier.weight(1f))
+                TextButton(text = stringResource(R.string.backup_dialog_confirm), onClick = { onConfirm(selection.selected) },
+                    enabled = selection.selected.isNotEmpty(), modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary())
             }
         }
     }
@@ -238,6 +155,7 @@ fun miuixCategoryLabel(catId: String): String {
         "parser_rules" -> stringResource(R.string.backup_cat_parser_rules)
         "lyric_cache" -> stringResource(R.string.backup_cat_lyric_cache)
         "advanced" -> stringResource(R.string.backup_cat_advanced)
+        BackupCategories.LISTENING_CATEGORY_ID -> stringResource(R.string.backup_listening_category)
         "sensitive_data" -> stringResource(R.string.backup_cat_sensitive_data)
         else -> catId
     }
@@ -269,7 +187,11 @@ fun miuixSubGroupLabel(subId: String): String {
         "advanced_updates" -> stringResource(R.string.backup_sub_advanced_updates)
         "advanced_xmsf" -> stringResource(R.string.backup_sub_advanced_xmsf)
         "parser_all" -> stringResource(R.string.backup_sub_parser_all)
+        BackupCategories.PARSER_TEMPLATE_LEAF_ID -> stringResource(R.string.backup_sub_parser_template)
+        BackupCategories.LISTENING_HISTORY_LEAF_ID -> stringResource(R.string.backup_listening_history)
+        BackupCategories.LISTENING_COVERS_LEAF_ID -> stringResource(R.string.listening_covers_title)
         "sensitive_lastfm" -> stringResource(R.string.backup_sub_sensitive_lastfm)
+        "sensitive_listenbrainz" -> stringResource(R.string.backup_sub_sensitive_listenbrainz)
         "sensitive_apple_music" -> stringResource(R.string.backup_sub_sensitive_apple_music)
         else -> subId
     }

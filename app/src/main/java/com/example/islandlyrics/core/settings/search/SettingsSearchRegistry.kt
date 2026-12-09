@@ -230,10 +230,25 @@ object SettingsSearchRegistry {
             id = "page_lastfm",
             titleRes = R.string.lastfm_title,
             summaryRes = R.string.lastfm_settings_summary,
-            breadcrumbResList = listOf(R.string.settings_players_services_header),
-            keywords = listOf("Last.fm", "记录播放", "Scrobble", "音乐打卡"),
-            isVisible = { !OfflineModeManager.isEnabled(it) },
+            breadcrumbResList = listOf(R.string.title_app_settings),
+            keywords = listOf(
+                "听歌档案", "聽歌檔案", "Listening Profile", "リスニングプロフィール",
+                "Last.fm", "ListenBrainz", "听歌同步", "听歌记录同步", "记录播放", "Scrobble", "音乐打卡",
+                "收听足迹", "同步规则", "聆聽足跡", "同步規則", "Footprint", "Sync rules", "足あと", "同期ルール",
+            ),
             action = SettingsSearchAction.Navigate(SettingsNavigationTarget.LAST_FM)
+        ),
+        SettingsSearchItem(
+            id = "page_local_listening",
+            titleRes = R.string.local_listening_title,
+            summaryRes = R.string.local_listening_search_summary,
+            breadcrumbResList = listOf(R.string.title_app_settings, R.string.listening_sync_page_title),
+            keywords = listOf("本机听歌记录", "本地听歌历史", "离线听歌记录", "本機聽歌記錄", "本機聆聽紀錄",
+                "離線收聽紀錄", "local listening history", "offline listening history", "ローカル再生履歴", "オフライン再生履歴"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.LAST_FM,
+                targetItemKey = com.example.islandlyrics.feature.lastfm.LOCAL_LISTENING_SEARCH_TARGET,
+            )
         ),
         SettingsSearchItem(
             id = "page_apple_music",
