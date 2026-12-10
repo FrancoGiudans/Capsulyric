@@ -22,8 +22,11 @@
 
 package com.example.islandlyrics.runtime.metadata
 
+import com.example.islandlyrics.lyrics.online.selection.MatchNormalizer
+import com.example.islandlyrics.rules.FieldOrder
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
+import java.lang.Character.UnicodeScript
 
 internal data class RawMediaMetadata(
     val packageName: String,
@@ -144,6 +147,14 @@ internal class MediaMetadataLyricParser {
             (signalSafeSeparator || signalAlbumMatch)
 
         val titleResolution = ParserRuleHelper.resolveTitleMetadata(rawTitle.orEmpty(), rawArtist, rule)
+        val qqFreeMusicTrack = if (pkg == "com.tencent.freemusic" && rawArtist != null &&
+            rule.separatorPattern == "-" && rule.fieldOrder == FieldOrder.TITLE_ARTIST
+        ) {
+            val knownTitle = (state.realTitle ?: prevTrackSplit?.title).takeIf { rawArtist == prevArtist }
+            resolveQqFreeMusicTrack(rawArtist, artistParse, titleResolution.title, knownTitle, rule)
+        } else {
+            null
+        }
         val hasConfirmedTitleSplit = titleResolution.parsed &&
             (!ParserRuleHelper.isPlaceholderArtist(rawArtist) ||
                 titleResolution.artist.equals(prevTrackSplit?.artist, ignoreCase = true))
@@ -216,7 +227,8 @@ internal class MediaMetadataLyricParser {
                 titleResolution.title.equals(state.realTitle, ignoreCase = true))
 
         // --- Core Dynamic Mode Detection ---
-        if (!trackSwitched &&
+        if (qqFreeMusicTrack == null &&
+            !trackSwitched &&
             !isLyricTransition &&
             !hasConfirmedTitleSplit &&
             rawTitle != prevTitle &&
@@ -264,7 +276,16 @@ internal class MediaMetadataLyricParser {
         var finalArtist = rawArtist
         var finalLyric: String? = null
 
-        if (isLyricTransition) {
+        if (qqFreeMusicTrack != null) {
+            finalTitle = qqFreeMusicTrack.title
+            finalArtist = qqFreeMusicTrack.artist
+            val isTrackHeader = MatchNormalizer.normalizeCompact(titleResolution.title) ==
+                MatchNormalizer.normalizeCompact(qqFreeMusicTrack.title)
+            finalLyric = rawTitle?.takeIf { it.isNotBlank() && !isTrackHeader && !isFalsePositiveLyric }
+            isDynamicLyricMode = finalLyric != null
+            state.realTitle = finalTitle.takeIf { isDynamicLyricMode }
+            state.realArtist = finalArtist.takeIf { isDynamicLyricMode }
+        } else if (isLyricTransition) {
             state.realTitle = prevTrackTitle
             state.realArtist = prevTrackArtist
             isDynamicLyricMode = true
@@ -325,7 +346,8 @@ internal class MediaMetadataLyricParser {
         // --- Save State ---
         state.lastTitle = rawTitle
         state.lastArtist = rawArtist
-        state.lastTrackSplit = titleResolution.takeIf { it.parsed && finalLyric == null && !isDynamicLyricMode }
+        state.lastTrackSplit = (qqFreeMusicTrack ?: titleResolution)
+            .takeIf { it.parsed && finalLyric == null && !isDynamicLyricMode }
         state.isDynamicLyricMode = isDynamicLyricMode
         if (trackSwitched) {
             state.lastDuration = duration
@@ -361,6 +383,31 @@ internal class MediaMetadataLyricParser {
             lyric = finalLyric,
             isDynamicLyricMode = isDynamicLyricMode
         )
+    }
+
+    private fun resolveQqFreeMusicTrack(
+        rawArtist: String,
+        artistParse: Triple<String, String, Boolean>,
+        currentTitle: String,
+        knownTitle: String?,
+        rule: ParserRule,
+    ): ParserRuleHelper.TitleArtistResolution? {
+        val (title, artist, parsed) = artistParse
+        // QQ Free Music puts the track identity in ARTIST while TITLE rolls through the lyrics.
+        // For an unanchored split, require the observed single hyphen before a Han artist name.
+        if (parsed && title.isNotBlank() && artist.isNotEmpty() && rawArtist.count { it == '-' } == 1 &&
+            " - " !in rawArtist && UnicodeScript.of(artist.codePointAt(0)) == UnicodeScript.HAN
+        ) {
+            return ParserRuleHelper.TitleArtistResolution(title, artist, parsed = true)
+        }
+
+        for (candidate in listOfNotNull(knownTitle, currentTitle)) {
+            val anchoredArtist = ParserRuleHelper.extractArtistForTitle(rawArtist, candidate, rule)
+            if (anchoredArtist != null) {
+                return ParserRuleHelper.TitleArtistResolution(candidate.trim(), anchoredArtist, parsed = true)
+            }
+        }
+        return null
     }
 
     private fun containsTitleReference(text: String?, candidateTitle: String?): Boolean {
