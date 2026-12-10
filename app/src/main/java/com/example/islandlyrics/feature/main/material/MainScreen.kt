@@ -91,6 +91,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -799,11 +800,21 @@ private fun MediaSessionCard(
                 .heightIn(min = minCardHeight)
                 .background(cardBackgroundColor)
         ) {
+        val cardPadding = if (compactLandscape) 16.dp else 20.dp
+        val verticalPaddingPx = with(LocalDensity.current) { (cardPadding * 2).roundToPx() }
+        var topHeightPx by remember(controller, compactLandscape) { mutableIntStateOf(0) }
+        var bottomHeightPx by remember(controller, compactLandscape) { mutableIntStateOf(0) }
+        val reportNaturalHeight = {
+            if (topHeightPx > 0 && bottomHeightPx > 0) {
+                onHeightMeasured(topHeightPx + bottomHeightPx + verticalPaddingPx)
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .onSizeChanged { onHeightMeasured(it.height) }
-                .padding(if (compactLandscape) 16.dp else 20.dp)
+                .heightIn(min = minCardHeight)
+                .padding(cardPadding),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
             val context = LocalContext.current
             val appName = remember(controller.packageName) {
@@ -874,7 +885,12 @@ private fun MediaSessionCard(
             val trackHeaderContent: @Composable () -> Unit = {
                 val artSize = if (compactLandscape) 60.dp else 80.dp
                 val badgeSize = if (compactLandscape) 20.dp else 24.dp
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = if (compactLandscape) 64.dp else 84.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
                             .size(artSize)
@@ -1060,32 +1076,46 @@ private fun MediaSessionCard(
                 }
             }
 
-            if (compactLandscape) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(modifier = Modifier.weight(0.46f)) {
-                        trackHeaderContent()
-                        rematchButtonContent(Modifier.padding(top = 8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged {
+                        topHeightPx = it.height
+                        reportNaturalHeight()
                     }
-                    Box(modifier = Modifier.weight(0.54f)) {
-                        lyricPanelContent()
+            ) {
+                if (compactLandscape) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(0.46f)) {
+                            trackHeaderContent()
+                            rematchButtonContent(Modifier.padding(top = 8.dp))
+                        }
+                        Box(modifier = Modifier.weight(0.54f)) {
+                            lyricPanelContent()
+                        }
                     }
+                } else {
+                    trackHeaderContent()
+                    Spacer(modifier = Modifier.height(18.dp))
+                    lyricPanelContent()
+                    rematchButtonContent(Modifier.padding(top = 12.dp))
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged {
+                        bottomHeightPx = it.height
+                        reportNaturalHeight()
+                    }
+                    .padding(top = if (compactLandscape) 10.dp else 18.dp)
+            ) {
                 sliderContent()
-                Spacer(modifier = Modifier.height(8.dp))
-                transportRowContent()
-            } else {
-                trackHeaderContent()
-                Spacer(modifier = Modifier.height(18.dp))
-                lyricPanelContent()
-                rematchButtonContent(Modifier.padding(top = 12.dp))
-                Spacer(modifier = Modifier.height(18.dp))
-                sliderContent()
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(if (compactLandscape) 8.dp else 14.dp))
                 transportRowContent()
             }
         }
