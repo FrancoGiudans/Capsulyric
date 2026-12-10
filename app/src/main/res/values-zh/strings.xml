@@ -1260,6 +1260,7 @@
     <string name="online_lyric_debug_back">返回</string>
     <string name="online_lyric_debug_title">在线歌词重匹配</string>
     <string name="online_lyric_rematch_title">在线歌词重匹配</string>
+    <string name="online_lyric_rematch_more">更多操作</string>
     <string name="online_lyric_rematch_settings_desc">修改当前歌曲的歌名或歌手并重新获取在线歌词</string>
     <string name="online_lyric_rematch_current_playback">当前播放</string>
     <string name="online_lyric_rematch_current_full_lyrics">当前完整歌词</string>

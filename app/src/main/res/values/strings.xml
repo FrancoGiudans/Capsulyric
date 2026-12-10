@@ -1250,6 +1250,7 @@ Within the log interface, select the share/export icon. You can specify a timefr
     <string name="online_lyric_debug_back">Back</string>
     <string name="online_lyric_debug_title">Online Lyrics Rematch</string>
     <string name="online_lyric_rematch_title">Online Lyrics Rematch</string>
+    <string name="online_lyric_rematch_more">More options</string>
     <string name="online_lyric_rematch_settings_desc">Change the current song title or artist and fetch online lyrics again</string>
     <string name="online_lyric_rematch_current_playback">Current Playback</string>
     <string name="online_lyric_rematch_current_full_lyrics">Current Full Lyrics</string>

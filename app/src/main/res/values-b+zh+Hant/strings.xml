@@ -1257,6 +1257,7 @@
     <string name="online_lyric_debug_back">返回</string>
     <string name="online_lyric_debug_title">線上歌詞偵錯工具</string>
     <string name="online_lyric_rematch_title">重新比對線上歌詞</string>
+    <string name="online_lyric_rematch_more">更多操作</string>
     <string name="online_lyric_rematch_settings_desc">手動搜尋並比對最佳的線上歌詞來源</string>
     <string name="online_lyric_rematch_current_playback">目前播放資訊</string>
     <string name="online_lyric_rematch_current_full_lyrics">目前使用的歌詞</string>

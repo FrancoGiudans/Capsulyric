@@ -1257,6 +1257,7 @@
     <string name="online_lyric_debug_back">戻る</string>
     <string name="online_lyric_debug_title">オンライン歌詞デバッグツール</string>
     <string name="online_lyric_rematch_title">オンライン歌詞の再検索</string>
+    <string name="online_lyric_rematch_more">その他の操作</string>
     <string name="online_lyric_rematch_settings_desc">最適なオンライン歌詞ソースを手動で検索・照合</string>
     <string name="online_lyric_rematch_current_playback">現在の再生情報</string>
     <string name="online_lyric_rematch_current_full_lyrics">現在適用中の歌詞</string>
