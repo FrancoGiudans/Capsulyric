@@ -91,8 +91,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -476,14 +476,20 @@ private fun MaterialSessionPagerSection(
     showOnlineRematch: Boolean,
     onOpenOnlineLyricRematch: () -> Unit,
 ) {
-    var maxCardHeightPx by remember(sessions.size, compactLandscape) { mutableIntStateOf(0) }
+    val sessionTokens = remember(sessions) { sessions.map { it.sessionToken } }
+    val pageHeights = remember(compactLandscape) { mutableStateMapOf<Any, Int>() }
+    LaunchedEffect(sessionTokens) {
+        pageHeights.keys.retainAll(sessionTokens.toSet())
+    }
     val minCardHeight = with(LocalDensity.current) {
-        if (maxCardHeightPx > 0) maxCardHeightPx.toDp() else 0.dp
+        (pageHeights.values.maxOrNull() ?: 0).toDp()
     }
     Column {
         HorizontalPager(
             state = pagerState,
             pageSpacing = 14.dp,
+            beyondViewportPageCount = if (sessions.size > 1) 1 else 0,
+            verticalAlignment = Alignment.Top,
             key = { sessions[it].sessionToken },
         ) { page ->
             val controller = sessions[page]
@@ -504,8 +510,8 @@ private fun MaterialSessionPagerSection(
                 onOpenOnlineLyricRematch = onOpenOnlineLyricRematch,
                 minCardHeight = minCardHeight,
                 onHeightMeasured = { measuredHeight ->
-                    if (measuredHeight > maxCardHeightPx) {
-                        maxCardHeightPx = measuredHeight
+                    if (pageHeights[controller.sessionToken] != measuredHeight) {
+                        pageHeights[controller.sessionToken] = measuredHeight
                     }
                 },
                 compactLandscape = compactLandscape,
@@ -786,14 +792,19 @@ private fun MediaSessionCard(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = minCardHeight)
-            .onSizeChanged { onHeightMeasured(it.height) }
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = minCardHeight)
                 .background(cardBackgroundColor)
         ) {
-        Column(modifier = Modifier.padding(if (compactLandscape) 16.dp else 20.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { onHeightMeasured(it.height) }
+                .padding(if (compactLandscape) 16.dp else 20.dp)
+        ) {
             val context = LocalContext.current
             val appName = remember(controller.packageName) {
                 ParserRuleHelper.getAppNameForPackage(context, controller.packageName)

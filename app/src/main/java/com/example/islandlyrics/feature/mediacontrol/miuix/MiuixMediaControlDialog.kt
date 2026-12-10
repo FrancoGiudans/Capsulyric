@@ -81,6 +81,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -105,6 +106,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -702,34 +704,61 @@ fun MiuixMediaControlDialog(
                         }
 
                         if (whitelistedControllers.isNotEmpty()) {
+                            val sessionTokens = remember(whitelistedControllers) {
+                                whitelistedControllers.map { it.sessionToken }
+                            }
+                            val pageHeights = remember(isCompactLandscape) {
+                                mutableStateMapOf<Any, Int>()
+                            }
+                            LaunchedEffect(sessionTokens) {
+                                pageHeights.keys.retainAll(sessionTokens.toSet())
+                            }
+                            val minPageHeight = with(density) {
+                                (pageHeights.values.maxOrNull() ?: 0).toDp()
+                            }
+
                             HorizontalPager(
                                 state = pagerState,
                                 contentPadding = PaddingValues(horizontal = 0.dp),
                                 pageSpacing = 16.dp,
+                                beyondViewportPageCount = if (whitelistedControllers.size > 1) 1 else 0,
+                                verticalAlignment = Alignment.Top,
                                 key = { page -> whitelistedControllers[page].sessionToken },
                             ) { page ->
                                 val controller = whitelistedControllers[page]
                                 val isPrimary = controller.sessionToken == mediaCards.primaryToken
 
-                                MiuixMediaSessionLayout(
-                                    controller = controller,
-                                    context = context,
-                                    isPrimary = isPrimary,
-                                    primaryMetadata = repoMetadata.takeIf { isPrimary },
-                                    primaryAlbumArt = repoAlbumArt.takeIf { isPrimary },
-                                    primaryLyric = homeLyricPreview.takeIf { isPrimary },
-                                    primaryWordLine = previewWordLine.takeIf { isPrimary },
-                                    primarySidecarTimings = previewSidecarTimings.takeIf { isPrimary },
-                                    primaryHasTimeline = isPrimary && repoParsedLyrics?.lines?.isNotEmpty() == true,
-                                    primaryLyricResolveState = repoLyricResolveState,
-                                    primaryProgress = if (isPrimary) repoProgress else null,
-                                    primaryLyricSource = if (isPrimary) primaryLyricSource else null,
-                                    primaryIsInstrumental = isPrimary && isCurrentTrackInstrumental,
-                                    compactLandscape = isCompactLandscape,
-                                    isDark = isDark,
-                                    hostLifecycleOwner = hostLifecycleOwner,
-                                    onOpenApp = triggerDismiss,
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = minPageHeight),
+                                    contentAlignment = Alignment.TopStart,
+                                ) {
+                                    MiuixMediaSessionLayout(
+                                        controller = controller,
+                                        context = context,
+                                        isPrimary = isPrimary,
+                                        primaryMetadata = repoMetadata.takeIf { isPrimary },
+                                        primaryAlbumArt = repoAlbumArt.takeIf { isPrimary },
+                                        primaryLyric = homeLyricPreview.takeIf { isPrimary },
+                                        primaryWordLine = previewWordLine.takeIf { isPrimary },
+                                        primarySidecarTimings = previewSidecarTimings.takeIf { isPrimary },
+                                        primaryHasTimeline = isPrimary && repoParsedLyrics?.lines?.isNotEmpty() == true,
+                                        primaryLyricResolveState = repoLyricResolveState,
+                                        primaryProgress = if (isPrimary) repoProgress else null,
+                                        primaryLyricSource = if (isPrimary) primaryLyricSource else null,
+                                        primaryIsInstrumental = isPrimary && isCurrentTrackInstrumental,
+                                        compactLandscape = isCompactLandscape,
+                                        isDark = isDark,
+                                        hostLifecycleOwner = hostLifecycleOwner,
+                                        modifier = Modifier.onSizeChanged { size ->
+                                            if (pageHeights[controller.sessionToken] != size.height) {
+                                                pageHeights[controller.sessionToken] = size.height
+                                            }
+                                        },
+                                        onOpenApp = triggerDismiss,
+                                    )
+                                }
                             }
 
                             if (whitelistedControllers.size > 1) {
@@ -846,6 +875,7 @@ private fun MiuixMediaSessionLayout(
     compactLandscape: Boolean = false,
     isDark: Boolean,
     hostLifecycleOwner: LifecycleOwner,
+    modifier: Modifier = Modifier,
     onOpenApp: (() -> Unit)? = null,
 ) {
     var playbackState by remember(controller) { mutableStateOf(controller.playbackState) }
@@ -1276,16 +1306,14 @@ private fun MiuixMediaSessionLayout(
                 }
             }
 
-            if (primaryStatus != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "$appName · $primaryStatus",
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (primaryStatus != null) "$appName · $primaryStatus" else appName,
+                fontSize = 11.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 
@@ -1337,7 +1365,7 @@ private fun MiuixMediaSessionLayout(
 
     if (compactLandscape) {
         Row(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -1354,7 +1382,7 @@ private fun MiuixMediaSessionLayout(
         }
     } else {
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp),
         ) {

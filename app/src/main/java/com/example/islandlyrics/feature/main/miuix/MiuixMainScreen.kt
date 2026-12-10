@@ -87,6 +87,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
@@ -100,6 +101,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import androidx.palette.graphics.Palette
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -633,12 +635,22 @@ private fun MiuixSessionPagerSection(
     playbackStart: LyricsPlaybackStart?,
     onOpenLyricsPlayback: ((LayoutCoordinates?, LyricsPlaybackStart) -> Unit)?,
 ) {
+    val sessionTokens = remember(sessions) { sessions.map { it.sessionToken } }
+    val pageHeights = remember(compactLandscape) { mutableStateMapOf<Any, Int>() }
+    LaunchedEffect(sessionTokens) {
+        pageHeights.keys.retainAll(sessionTokens.toSet())
+    }
+    val minCardHeight = with(LocalDensity.current) {
+        (pageHeights.values.maxOrNull() ?: 0).toDp()
+    }
     Column {
         HorizontalPager(
             state = pagerState,
             key = { sessions[it].sessionToken },
             pageSpacing = 16.dp,
-            contentPadding = PaddingValues(horizontal = horizontalPagePadding)
+            contentPadding = PaddingValues(horizontal = horizontalPagePadding),
+            beyondViewportPageCount = if (sessions.size > 1) 1 else 0,
+            verticalAlignment = Alignment.Top,
         ) { page ->
             val controller = sessions[page]
             val isPrimary = controller.sessionToken == primaryToken
@@ -662,6 +674,12 @@ private fun MiuixSessionPagerSection(
                     { anchor -> onOpenLyricsPlayback(anchor, playbackStart) }
                 } else {
                     null
+                },
+                minCardHeight = minCardHeight,
+                onContentHeightMeasured = { measured ->
+                    if (pageHeights[controller.sessionToken] != measured) {
+                        pageHeights[controller.sessionToken] = measured
+                    }
                 },
                 compactLandscape = compactLandscape,
             )
@@ -1059,6 +1077,8 @@ private fun MiuixMediaSessionCard(
     showOnlineLyricRematch: Boolean,
     onOpenOnlineLyricRematch: () -> Unit,
     onOpenLyricsPlayback: ((LayoutCoordinates?) -> Unit)?,
+    minCardHeight: Dp = 0.dp,
+    onContentHeightMeasured: (Int) -> Unit = {},
     compactLandscape: Boolean = false,
 ) {
     var localMetadata by remember(controller) { mutableStateOf(controller.metadata) }
@@ -1422,8 +1442,17 @@ private fun MiuixMediaSessionCard(
     }
 
     // ── Clean card — no background image, just palette accent on controls ──
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth().padding(if (compactLandscape) 16.dp else 20.dp)) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = minCardHeight)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { onContentHeightMeasured(it.height) }
+                .padding(if (compactLandscape) 16.dp else 20.dp)
+        ) {
             if (compactLandscape) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
