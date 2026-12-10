@@ -823,9 +823,10 @@ private fun BlurBottomSheetPanel(
             bottomStart = 0.dp,
         )
     }
-    val sheetSurfaceModifier = if (useSoftGlass && backdrop != null) {
+    val overlayBackdrop = rememberMiuixOverlayBackdrop(backdrop)
+    val sheetSurfaceModifier = if (useSoftGlass && overlayBackdrop != null) {
         Modifier.glassPanel(
-            backdrop = backdrop,
+            backdrop = overlayBackdrop,
             shape = glassSheetShape,
             style = GlassDefaults.style(panelColor.luminance() < 0.5f),
             material = GlassBottomSheetDefaults.material(),
@@ -844,7 +845,7 @@ private fun BlurBottomSheetPanel(
             .clip(sheetShape)
             .miuixSurfaceBlur(
                 enabled = shouldUseBlur,
-                backdrop = backdrop,
+                backdrop = overlayBackdrop,
                 shape = sheetShape,
                 fallbackColor = panelColor,
                 blurRadius = MiuixBlurStyleDefaults.BottomSheetBlurRadius,

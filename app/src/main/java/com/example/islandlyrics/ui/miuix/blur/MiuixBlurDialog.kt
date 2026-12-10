@@ -149,6 +149,7 @@ fun MiuixBlurDialog(
     val shouldUseBlur = blurEnabled && backdrop != null
     val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
     val colorScheme = MiuixTheme.colorScheme
+    val overlayBackdrop = rememberMiuixOverlayBackdrop(backdrop)
     val textStyles = MiuixTheme.textStyles
     val callerContentColor = LocalContentColor.current
     val windowDimmingColor = if (useSoftGlass) GlassDialogDefaults.ScrimColor else colorScheme.windowDimming
@@ -202,11 +203,11 @@ fun MiuixBlurDialog(
     }.copy(alpha = MiuixBlurStyleDefaults.DialogBorderAlpha)
 
     if (popupHostAvailable) {
-        if (useSoftGlass && backdrop != null) {
+        if (useSoftGlass && overlayBackdrop != null) {
             GlassDialog(
                 onDismissRequest = { currentOnDismissRequest?.invoke() },
                 show = show,
-                backdrop = backdrop,
+                backdrop = overlayBackdrop,
                 modifier = modifier,
                 enableWindowDim = enableWindowDim,
                 defaultWindowInsetsPadding = defaultWindowInsetsPadding,
@@ -398,6 +399,7 @@ private fun BlurDialogHostContent(
     val gestureProgress = progressInProgress?.latestEvent?.progress ?: 0f
     val isGestureActive = progressInProgress != null
     val translationYPx = with(LocalDensity.current) { 200.dp.toPx() } * gestureProgress
+    val overlayBackdrop = rememberMiuixOverlayBackdrop(backdrop)
 
     CompositionLocalProvider(
         LocalMiuixBlurBackdrop provides backdrop,
@@ -438,9 +440,9 @@ private fun BlurDialogHostContent(
                         .padding(horizontal = outsideMargin.width)
                         .padding(top = topInset, bottom = outsideMargin.height)
                 ) {
-                    val panelShapeModifier = if (useSoftGlass && backdrop != null) {
+                    val panelShapeModifier = if (useSoftGlass && overlayBackdrop != null) {
                         Modifier.glassPanel(
-                            backdrop = backdrop,
+                            backdrop = overlayBackdrop,
                             shape = remember { GlassShape(28.dp) },
                             style = GlassDefaults.style(panelColor.luminance() < 0.5f),
                             material = GlassDialogDefaults.material(),
@@ -454,7 +456,7 @@ private fun BlurDialogHostContent(
                             .clip(BlurDialogShape)
                             .miuixSurfaceBlur(
                                 enabled = shouldUseBlur,
-                                backdrop = backdrop,
+                                backdrop = overlayBackdrop,
                                 shape = BlurDialogShape,
                                 fallbackColor = panelColor,
                                 blurRadius = MiuixBlurStyleDefaults.DialogBlurRadius,

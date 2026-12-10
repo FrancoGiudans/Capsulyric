@@ -35,6 +35,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.islandlyrics.R
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
+import com.example.islandlyrics.ui.miuix.blur.rememberMiuixOverlayBackdrop
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
@@ -56,7 +57,7 @@ internal fun LyricsPlaybackSettingsSheet(
     onDismiss: () -> Unit,
     onOpenOnlineLyricRematch: (() -> Unit)?,
 ) {
-    val backdrop = LocalMiuixBlurBackdrop.current
+    val backdrop = rememberMiuixOverlayBackdrop(LocalMiuixBlurBackdrop.current)
     val useGlassSurface = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
     OverlayBottomSheet(
         show = show,
@@ -113,7 +114,7 @@ internal fun LyricsPlaybackVolumeSheet(show: Boolean, onDismiss: () -> Unit) {
         }
     }
     val title = stringResource(R.string.lyrics_playback_volume)
-    val backdrop = LocalMiuixBlurBackdrop.current
+    val backdrop = rememberMiuixOverlayBackdrop(LocalMiuixBlurBackdrop.current)
     val useGlassSurface = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
     OverlayBottomSheet(
         show = show,

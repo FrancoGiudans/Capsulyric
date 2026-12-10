@@ -38,10 +38,54 @@ package com.example.islandlyrics.ui.miuix.blur
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import com.example.islandlyrics.core.settings.MiuixMaterialStyle
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.BackdropEffectScope
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+internal fun rememberMiuixOverlayBackdrop(backdrop: Backdrop?): Backdrop? {
+    val backgroundColor = MiuixTheme.colorScheme.background
+    return remember(backdrop, backgroundColor) {
+        backdrop?.let { OverlayBackdrop(it, backgroundColor) }
+    }
+}
+
+private class OverlayBackdrop(
+    private val backdrop: Backdrop,
+    private val backgroundColor: Color,
+) : Backdrop by backdrop {
+    // Keep the full blur padding so downsampling covers the overlay's trailing edges.
+    // The theme background fills the recording wherever the page has no pixels.
+    override val backdropCoordinates: LayoutCoordinates? get() = null
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+        downscaleFactor: Float,
+    ) {
+        val padding = (density as? BackdropEffectScope)?.padding ?: 0f
+        val recordingInset = padding / downscaleFactor
+        drawRect(
+            color = backgroundColor,
+            topLeft = Offset(-recordingInset, -recordingInset),
+            size = size,
+        )
+        with(backdrop) {
+            drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
+        }
+    }
+}
 
 /**
  * CompositionLocal to provide a [Backdrop] to child components for blur effects.
