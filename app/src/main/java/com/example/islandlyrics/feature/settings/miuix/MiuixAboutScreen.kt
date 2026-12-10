@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -87,7 +88,6 @@ import com.example.islandlyrics.core.feed.CommunityFeed
 import com.example.islandlyrics.core.feed.CommunityFeedRepository
 import com.example.islandlyrics.core.feed.CommunityFeedStatus
 import com.example.islandlyrics.core.network.OfflineModeManager
-import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.core.update.UpdateChecker
 import com.example.islandlyrics.feature.settings.CommunityDialogState
@@ -99,6 +99,9 @@ import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixPopupHostAvailable
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
+import com.example.islandlyrics.ui.miuix.blur.MiuixBlurSmallTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
+import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.effects.MiuixAuroraBackground
 import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
@@ -108,7 +111,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -127,7 +129,12 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import com.example.islandlyrics.ui.miuix.preference.BlurOverlayDropdownPreference as SuperDropdown
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -170,20 +177,18 @@ fun MiuixAboutScreen(
         }
     }
 
-    val prefs = remember(context) { AppPreferences.of(context) }
-    var cardBlurEnabled by remember(prefs) {
-        mutableStateOf(prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false))
-    }
-    androidx.compose.runtime.DisposableEffect(prefs) {
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == AppPreferences.Keys.CARD_BLUR_ENABLED) {
-                cardBlurEnabled = prefs.getBoolean(key, false)
+    val blurEnabled = LocalMiuixBlurEnabled.current && isRenderEffectSupported()
+    val useSoftGlass = isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()
+    val navigationIcon: @Composable () -> Unit = {
+        if (showBackButton) {
+            MiuixTopBarIconButton(
+                onClick = { onBack?.invoke() ?: (context as? android.app.Activity)?.finish() },
+                legacyModifier = Modifier.padding(start = 12.dp),
+            ) {
+                MiuixBackIcon(contentDescription = "Back")
             }
         }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    val blurEnabled = cardBlurEnabled && isRenderEffectSupported()
 
     CompositionLocalProvider(
         LocalMiuixBlurBackdrop provides pageBackdrop,
@@ -192,23 +197,25 @@ fun MiuixAboutScreen(
     ) {
         Scaffold(
             topBar = {
-                SmallTopAppBar(
-                    title = stringResource(R.string.about_title),
-                    scrollBehavior = scrollBehavior,
-                    color = MiuixTheme.colorScheme.surface.copy(alpha = if (scrollProgress >= 1f) 1f else 0f),
-                    titleColor = MiuixTheme.colorScheme.onSurface.copy(alpha = scrollProgress),
-                    defaultWindowInsetsPadding = true,
-                    navigationIcon = {
-                        if (showBackButton) {
-                            IconButton(
-                                onClick = { onBack?.invoke() ?: (context as? android.app.Activity)?.finish() },
-                                modifier = Modifier.padding(start = 12.dp)
-                            ) {
-                                MiuixBackIcon(contentDescription = "Back")
-                            }
-                        }
-                    }
-                )
+                val title = stringResource(R.string.about_title)
+                val titleColor = MiuixTheme.colorScheme.onSurface.copy(alpha = scrollProgress)
+                if (useSoftGlass) {
+                    MiuixBlurSmallTopAppBar(
+                        title = title,
+                        scrollBehavior = scrollBehavior,
+                        color = surfaceColor,
+                        titleColor = titleColor,
+                        navigationIcon = navigationIcon,
+                    )
+                } else {
+                    SmallTopAppBar(
+                        title = title,
+                        scrollBehavior = scrollBehavior,
+                        color = surfaceColor.copy(alpha = if (scrollProgress >= 1f) 1f else 0f),
+                        titleColor = titleColor,
+                        navigationIcon = navigationIcon,
+                    )
+                }
             },
             popupHost = { MiuixPopupHost() },
             containerColor = MiuixTheme.colorScheme.surface
@@ -375,7 +382,7 @@ private fun MiuixAboutContent(
 
             item(key = "about") {
                 SmallTitle(text = stringResource(R.string.about_title))
-                FrostedAboutCard(
+                AboutCard(
                     backdrop = auroraBackdrop,
                     blurEnabled = blurEnabled,
                     blurColors = cardBlurColors
@@ -390,7 +397,7 @@ private fun MiuixAboutContent(
             if (!offlineModeEnabled) {
                 item(key = "update") {
                     SmallTitle(text = stringResource(R.string.update_check_title))
-                    FrostedAboutCard(
+                    AboutCard(
                         backdrop = auroraBackdrop,
                         blurEnabled = blurEnabled,
                         blurColors = cardBlurColors
@@ -422,7 +429,7 @@ private fun MiuixAboutContent(
 
             item(key = "licenses") {
                 SmallTitle(text = stringResource(R.string.open_source_licenses_header))
-                FrostedAboutCard(
+                AboutCard(
                     backdrop = auroraBackdrop,
                     blurEnabled = blurEnabled,
                     blurColors = cardBlurColors
@@ -894,31 +901,39 @@ private fun UpdateSection(
 }
 
 @Composable
-private fun FrostedAboutCard(
+private fun AboutCard(
     backdrop: LayerBackdrop,
     blurEnabled: Boolean,
     blurColors: BlurColors,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val cornerRadius = 16.dp
+    val surface = when {
+        isMiuixSoftGlassEnabled() && isRuntimeShaderSupported() -> Modifier.glassPanel(
+            backdrop = backdrop,
+            shape = remember { GlassShape(cornerRadius) },
+            style = GlassDefaults.style(MiuixTheme.colorScheme.surface.luminance() < 0.5f),
+            material = GlassPopupDefaults.material(),
+            stroke = GlassPopupDefaults.stroke(),
+            shadow = null,
+            shading = false,
+        )
+        blurEnabled -> Modifier.textureBlur(
+            backdrop = backdrop,
+            shape = RoundedCornerShape(cornerRadius),
+            blurRadius = 60f,
+            noiseCoefficient = BlurDefaults.NoiseCoefficient,
+            colors = blurColors,
+        )
+        else -> Modifier
+    }
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 12.dp)
-            .then(
-                if (blurEnabled) {
-                    Modifier.textureBlur(
-                        backdrop = backdrop,
-                        shape = shape,
-                        blurRadius = 60f,
-                        noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                        colors = blurColors
-                    )
-                } else {
-                    Modifier
-                }
-            ),
+            .then(surface),
+        cornerRadius = cornerRadius,
         colors = CardDefaults.defaultColors(
             color = if (blurEnabled) Color.Transparent else MiuixTheme.colorScheme.surfaceContainer,
             contentColor = MiuixTheme.colorScheme.onSurface

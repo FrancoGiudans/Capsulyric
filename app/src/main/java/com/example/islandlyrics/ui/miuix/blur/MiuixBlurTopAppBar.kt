@@ -275,7 +275,7 @@ fun MiuixBlurSmallTopAppBar(
             bandBrush = remember(topBarColor) { GlassTopAppBarDefaults.bandBrush(topBarColor) },
             style = glassStyle,
             defaultWindowInsetsPadding = effectiveDefaultInsets,
-            titleAlpha = railTitleAlpha,
+            titleAlpha = { railTitleAlpha() * titleColor.alpha },
             centerObstructionStart = railCenterObstructionStart,
             navigationIcon = navigationIcon,
             actions = actions,

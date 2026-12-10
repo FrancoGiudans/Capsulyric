@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -141,6 +143,10 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -361,6 +367,23 @@ private fun MiuixPlatformMenu(sync: ListeningSyncSettingsState) {
 @Composable
 internal fun MiuixSegments(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
+    if (isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()) {
+        // Use a separate layer because this control is inside the scaffold's recorded content.
+        val backdrop = rememberLayerBackdrop { drawRect(colors.surface) }
+        Box(modifier.fillMaxWidth()) {
+            Spacer(Modifier.matchParentSize().layerBackdrop(backdrop))
+            GlassSegmentedTabRow(
+                tabs = labels,
+                selectedIndex = selected,
+                onSelect = onSelect,
+                backdrop = backdrop,
+                modifier = Modifier.fillMaxWidth(),
+                height = 42.dp,
+                style = GlassDefaults.style(colors.surface.luminance() < 0.5f),
+            )
+        }
+        return
+    }
     TabRowWithContour(
         tabs = labels,
         selectedTabIndex = selected,

@@ -33,12 +33,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.islandlyrics.R
-import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.blur.rememberMiuixOverlayBackdrop
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.glassBottomSheetSurface
@@ -54,15 +54,18 @@ import kotlin.math.roundToInt
 internal fun LyricsPlaybackSettingsSheet(
     show: Boolean,
     prefs: SharedPreferences,
+    playbackBackdrop: Backdrop,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
     onOpenOnlineLyricRematch: (() -> Unit)?,
 ) {
-    val backdrop = rememberMiuixOverlayBackdrop(LocalMiuixBlurBackdrop.current)
-    val useGlassSurface = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
+    val backdrop = rememberMiuixOverlayBackdrop(playbackBackdrop)
+    val useGlassSurface = isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()
     OverlayBottomSheet(
         show = show,
         title = stringResource(R.string.settings_fullscreen_playback),
         onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
         renderInRootScaffold = false,
         dimColor = if (useGlassSurface) GlassBottomSheetDefaults.ScrimColor else MiuixTheme.colorScheme.windowDimming,
         motion = if (useGlassSurface) SheetMotion.Glass else SheetMotion.Default,
@@ -103,7 +106,12 @@ internal fun LyricsPlaybackSettingsSheet(
 }
 
 @Composable
-internal fun LyricsPlaybackVolumeSheet(show: Boolean, onDismiss: () -> Unit) {
+internal fun LyricsPlaybackVolumeSheet(
+    show: Boolean,
+    playbackBackdrop: Backdrop,
+    onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
+) {
     val activity = LocalActivity.current
     val stream = AudioManager.STREAM_MUSIC
     if (show && activity != null) {
@@ -114,13 +122,14 @@ internal fun LyricsPlaybackVolumeSheet(show: Boolean, onDismiss: () -> Unit) {
         }
     }
     val title = stringResource(R.string.lyrics_playback_volume)
-    val backdrop = rememberMiuixOverlayBackdrop(LocalMiuixBlurBackdrop.current)
-    val useGlassSurface = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
+    val backdrop = rememberMiuixOverlayBackdrop(playbackBackdrop)
+    val useGlassSurface = isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()
     OverlayBottomSheet(
         show = show,
         title = title,
         insideMargin = DpSize(BottomSheetDefaults.insideMargin.width, 24.dp),
         onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
         renderInRootScaffold = false,
         dimColor = if (useGlassSurface) GlassBottomSheetDefaults.ScrimColor else MiuixTheme.colorScheme.windowDimming,
         motion = if (useGlassSurface) SheetMotion.Glass else SheetMotion.Default,
