@@ -269,6 +269,93 @@ class MediaMetadataLyricParserTest {
     }
 
     @Test
+    fun qqFreeMusic_recoversSongIdentityWhenFirstFrameIsAlreadyALyric() {
+        val parser = MediaMetadataLyricParser()
+        val rule = universalRule("com.tencent.freemusic")
+        val track = RawMediaMetadata(
+            packageName = rule.packageName,
+            title = "阿信：",
+            artist = "说好不哭 (with 五月天阿信)-周杰伦",
+            duration = 220_693L,
+            playbackPositionMs = 112_579L,
+        )
+
+        val first = parser.resolve(track, rule)
+        val next = parser.resolve(
+            track.copy(title = "电话开始躲 从不对我说", playbackPositionMs = 115_622L),
+            rule,
+        )
+
+        assertEquals("说好不哭 (with 五月天阿信)", first.title)
+        assertEquals("周杰伦", first.artist)
+        assertEquals("阿信：", first.lyric)
+        assertTrue(first.isDynamicLyricMode)
+        assertEquals(first.title, next.title)
+        assertEquals(first.artist, next.artist)
+        assertEquals("电话开始躲 从不对我说", next.lyric)
+        assertTrue(next.isDynamicLyricMode)
+    }
+
+    @Test
+    fun qqFreeMusic_replacesRestoredLyricTitleAndRecognizesSongHeaders() {
+        val parser = MediaMetadataLyricParser()
+        val rule = universalRule("com.tencent.freemusic")
+        val track = RawMediaMetadata(
+            packageName = rule.packageName,
+            title = "拼命解释着 不是我的错 是你要走",
+            artist = "说好不哭 (with 五月天阿信)-周杰伦",
+            duration = 220_693L,
+            playbackPositionMs = 136_680L,
+        )
+        parser.restoreState(rule.packageName, "阿信：", track.artist, true, track.duration)
+
+        val restored = parser.resolve(track, rule)
+        assertEquals("说好不哭 (with 五月天阿信)", restored.title)
+        assertEquals("周杰伦", restored.artist)
+        assertEquals(track.title, restored.lyric)
+
+        val header = parser.resolve(
+            track.copy(title = "说好不哭（with 五月天阿信） - 周杰伦 (Jay Chou)", playbackPositionMs = 80L),
+            rule,
+        )
+        assertEquals(restored.title, header.title)
+        assertEquals(restored.artist, header.artist)
+        assertNull(header.lyric)
+        assertFalse(header.isDynamicLyricMode)
+
+        val nextTrack = parser.resolve(
+            track.copy(title = "Mojito - 周杰伦", artist = "Mojito-周杰伦", duration = 185_453L),
+            rule,
+        )
+        assertEquals("Mojito", nextTrack.title)
+        assertEquals("周杰伦", nextTrack.artist)
+        assertNull(nextTrack.lyric)
+    }
+
+    @Test
+    fun qqFreeMusic_keepsArtistHyphensInStandardAndAnchoredMetadata() {
+        val parser = MediaMetadataLyricParser()
+        val rule = universalRule("com.tencent.freemusic")
+        val track = RawMediaMetadata(rule.packageName, "有一种悲伤", "A-Lin", duration = 238_000L)
+
+        val standard = parser.resolve(track, rule)
+        assertEquals("有一种悲伤", standard.title)
+        assertEquals("A-Lin", standard.artist)
+        assertNull(standard.lyric)
+
+        val embedded = track.copy(artist = "有一种悲伤-A-Lin")
+        val header = parser.resolve(embedded, rule)
+        assertEquals(standard.title, header.title)
+        assertEquals(standard.artist, header.artist)
+        assertNull(header.lyric)
+
+        val line = parser.resolve(embedded.copy(title = "你只不过是经过"), rule)
+        assertEquals(standard.title, line.title)
+        assertEquals(standard.artist, line.artist)
+        assertEquals("你只不过是经过", line.lyric)
+    }
+
+    @Test
     fun standardPlayer_sameArtistTrackSwitchWithZeroDuration_neverEntersDynamicMode() {
         val rule = universalRule("com.tencent.freemusic")
 
