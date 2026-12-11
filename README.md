@@ -198,12 +198,30 @@ Capsulyric 是一款 Android 歌词应用，通过**实况通知（Android 16+�
 
 ## Privacy (隐私说明)
 
-- Reads only media playback notifications: album art, artist, song title, album name, and the playing app's package name. / 仅读取媒体播放通知：专辑图、歌手、歌名、专辑名与播放应用包名。
-- Used for playback display, lyric extraction and matching, optional on-device history, enabled listening services, and diagnostics. / 用于播放信息显示、歌词提取与匹配、可选的本机记录、已开启的听歌服务以及应用自身日志。
-- Never reads chat messages, verification codes, emails, or other non-media notifications. / 不读取聊天消息、验证码、邮件等非媒体通知。
-- On-device history works fully offline. On-device history and shared album thumbnails stay on the device and are excluded from Android automatic backup and device transfer. / 本机听歌记录完全离线可用。本机记录和共享专辑缩略图保存在本机，排除在 Android 自动备份和设备迁移之外。
-- Last.fm credentials: encrypted with Android Keystore-backed AES-GCM and excluded from Android backup/device-transfer rules. Normal exports omit them; an optional, password-encrypted manual backup entry can include them. / Last.fm 凭据：Android Keystore AES-GCM 加密，并排除在 Android 备份/设备迁移之外。常规导出不会包含这些数据；只有主动选择并设置备份口令时，才会写入加密的手动备份项。
-- Apple Music lyrics require an optional login token (media-user-token); it is encrypted on-device with Android Keystore AES-GCM, excluded from normal exports, and may be included only in a password-encrypted sensitive backup. / Apple Music 歌词需要可选的登录凭据（media-user-token）；该凭据以 Android Keystore AES-GCM 加密存储于本机，不随常规设置导出，仅在密码加密的敏感备份中可选包含。
+
+**我们如何处理你的数据**
+
+IslandLyrics 坚持**本地优先**原则，开发者不设任何用于收集用户个人数据的后台服务器。
+
+* **实时播放与歌词展示**：授予“通知访问权限”后，应用仅在本地读取当前播放器的曲目信息、进度及部分协议（如车载歌词、SuperLyric、Lyric Getter、Lyricon）推送的歌词，用于通知、胶囊、超级岛、悬浮窗及锁屏展示。
+* **播放器识别与适配**：读取系统已安装的可启动应用与媒体服务列表，仅用于让你选择目标播放器并保存对应的解析规则。
+* **本机记录与缓存**：播放恢复状态、歌词缓存、设置搜索词及开启后的“本机收听记录”均保存在你的设备本地。
+* **按需联网与第三方服务**：仅在你主动使用在线歌词匹配、登录 Apple Music 获取受限歌词、同步 Last.fm / ListenBrainz（**注意：同步至 ListenBrainz 的记录为公开数据**）或检查版本更新时，才会向对应服务发送必要信息。你也可以随时开启**完全离线模式**。
+* **自主导出与清除**：你导出的日志或备份文件完全由你掌控；你随时可以在应用设置中清除本机记录、缓存或删除已保存的账号凭据。
+
+使用即表示你已知悉上述说明。
+
+**How we handle your data**
+
+IslandLyrics takes a **local-first** approach. The developer does not run any backend servers that collect personal data from users.
+
+* **Live playback and lyrics.** After you grant notification access, the app reads track details, playback position, and lyrics from supported sources such as car lyrics, SuperLyric, Lyric Getter, and Lyricon on your device. It uses this information for notifications, the capsule, Super Island, the floating window, and the lock screen.
+* **Player detection and setup.** The app reads the list of installed launchable apps and media services so you can choose a player and save its parsing rules.
+* **On-device history and caches.** Playback recovery state, cached lyrics, settings search terms, and on-device listening history (when enabled) are stored on your device.
+* **Network access and third-party services.** The app sends the necessary information to the relevant services when you match lyrics online, sign in to Apple Music for restricted lyrics, or sync with Last.fm or ListenBrainz. **Listens synced to ListenBrainz are public.** The app also connects when it checks for updates automatically or when you check manually. You can turn on **Full Offline Mode** at any time.
+* **Exporting and clearing your data.** You control any logs or backup files you export. In the app settings, you can clear your on-device history and caches or remove saved account credentials at any time.
+
+By continuing to use the app, you acknowledge this notice.
 
 Full privacy policy / 完整隐私说明: [PRIVACY.md](docs/PRIVACY.md)
 

@@ -63,11 +63,13 @@ import top.yukonga.miuix.kmp.basic.FabPosition
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * A wrapper for [Scaffold] that provides a [top.yukonga.miuix.kmp.blur.Backdrop]
  * for blur effects in [TopAppBar] and popups.
+ * @param captureBackdropForTopBar Record the backdrop for a progressive top bar even when card blur is disabled.
  */
 @Composable
 fun MiuixBlurScaffold(
@@ -80,6 +82,7 @@ fun MiuixBlurScaffold(
     popupHost: @Composable () -> Unit = { MiuixBlurPopupHost() },
     containerColor: Color = MiuixTheme.colorScheme.surface,
     contentWindowInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+    captureBackdropForTopBar: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val context = LocalContext.current
@@ -108,6 +111,7 @@ fun MiuixBlurScaffold(
         MiuixTheme.colorScheme.surface
     }
     val backdrop = rememberLayerBackdrop(backgroundColor = backdropBackground)
+    val captureBackdrop = blurEnabled || (captureBackdropForTopBar && isRuntimeShaderSupported())
     val hasStartRail = LocalAdaptiveHasStartRail.current
     val effectiveWindowInsets = if (hasStartRail) {
         contentWindowInsets.exclude(
@@ -138,7 +142,7 @@ fun MiuixBlurScaffold(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (blurEnabled) Modifier.layerBackdrop(backdrop) else Modifier)
+                    .then(if (captureBackdrop) Modifier.layerBackdrop(backdrop) else Modifier)
             ) {
                 content(paddingValues)
             }

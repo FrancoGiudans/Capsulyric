@@ -106,6 +106,7 @@ fun MiuixTopBarIconButton(
 
 /**
  * A [TopAppBar] with blur effect.
+ * @param preferProgressiveBlur Use the progressive header independently of the selected card material.
  */
 @Composable
 fun MiuixBlurTopAppBar(
@@ -124,6 +125,7 @@ fun MiuixBlurTopAppBar(
     titlePadding: Dp = TopAppBarDefaults.TitlePadding,
     navigationIconPadding: Dp = TopAppBarDefaults.NavigationIconPadding,
     actionIconPadding: Dp = TopAppBarDefaults.ActionIconPadding,
+    preferProgressiveBlur: Boolean = false,
     bottomContent: @Composable () -> Unit = {},
 ) {
     val backdrop = LocalMiuixBlurBackdrop.current
@@ -143,20 +145,21 @@ fun MiuixBlurTopAppBar(
     }
     val innerBarColor = if (shouldUseBlur || handleEndInsetsOnly) Color.Transparent else topBarColor
     val effectiveDefaultInsets = defaultWindowInsetsPadding && !hasStartRail
-    val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
+    val shaderSupported = isRuntimeShaderSupported()
+    val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && shaderSupported
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val glassStyle = remember(isDark) { GlassDefaults.style(isDark) }
     val railTitleAlpha = LocalMiuixGlassRailTitleAlpha.current
     val railCenterObstructionStart = LocalMiuixGlassRailCenterObstructionStart.current()
 
-    if (useSoftGlass) {
+    if (useSoftGlass || preferProgressiveBlur) {
         GlassTopAppBar(
             title = title,
             modifier = modifier,
             contentModifier = innerInsetsModifier,
             expandable = !layoutInfo.useCompactTopBar,
             progressiveBlur = true,
-            backdrop = backdrop,
+            backdrop = backdrop.takeIf { shaderSupported },
             largeTitle = largeTitle,
             subtitle = subtitle,
             scrollBehavior = scrollBehavior,

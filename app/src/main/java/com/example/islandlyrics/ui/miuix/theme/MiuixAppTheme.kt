@@ -87,6 +87,7 @@ private const val MIUIX_THEME_COLOR_SOURCE_PREF_KEY = AppPreferences.Keys.MIUIX_
  */
 @Composable
 fun MiuixAppTheme(
+    darkModeOverride: Boolean? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -148,11 +149,11 @@ fun MiuixAppTheme(
         }
     }
 
-    val isDark = if (followSystem) isSystemInDarkTheme() else forceDark
+    val isDark = darkModeOverride ?: if (followSystem) isSystemInDarkTheme() else forceDark
     val controller = rememberIslandLyricsMiuixThemeController(
         dynamicColor = isDynamicColor,
-        followSystem = followSystem,
-        forceDark = forceDark,
+        followSystem = darkModeOverride == null && followSystem,
+        forceDark = darkModeOverride ?: forceDark,
         customThemeColorArgb = customThemeColorArgb,
         customThemeColorSource = customThemeColorSource,
         customThemeGlobalTintEnabled = customThemeGlobalTintEnabled
@@ -160,9 +161,11 @@ fun MiuixAppTheme(
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        LaunchedEffect(isDark) {
+        LaunchedEffect(isDark, darkModeOverride) {
             val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDark
+            val insetsController = WindowCompat.getInsetsController(window, view)
+            insetsController.isAppearanceLightStatusBars = !isDark
+            if (darkModeOverride != null) insetsController.isAppearanceLightNavigationBars = !isDark
         }
     }
 

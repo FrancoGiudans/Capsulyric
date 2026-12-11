@@ -41,6 +41,7 @@ import com.example.islandlyrics.R
 import com.example.islandlyrics.BuildConfig
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.feature.logviewer.LogViewerActivity
+import com.example.islandlyrics.feature.oobe.OobeActivity
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
@@ -130,6 +131,18 @@ fun MiuixDiagnosticsScreen(
                         summary = stringResource(R.string.summary_view_logs),
                         onClick = {
                             onOpenLogViewer?.invoke() ?: LogViewerActivity.start(context)
+                        }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
+                    SuperArrow(
+                        title = stringResource(R.string.diag_reopen_oobe_title),
+                        summary = stringResource(R.string.diag_reopen_oobe_desc),
+                        onClick = {
+                            context.startActivity(
+                                android.content.Intent(context, OobeActivity::class.java).apply {
+                                    putExtra(OobeActivity.EXTRA_FROM_DIAGNOSTICS, true)
+                                }
+                            )
                         }
                     )
                 }

@@ -1064,12 +1064,27 @@ Within the log interface, select the share/export icon. You can specify a timefr
     <string name="oobe_warning_untested_system">⚠️ Untested System\nAndroid 16 detected. Live Update should work in theory, but there are no reports for this ROM yet.</string>
     <string name="oobe_warning_super_island_limited">⚠️ Limited Support\nNative Live Update is unavailable on this version. Xiaomi Super Island notifications will be enabled by default.</string>
     <string name="oobe_error_unsupported_device">❌ System Unsupported\nThis system is not yet supported. Dynamic lyrics require Android 16+ or HyperOS 3.0+.</string>
-    <string name="oobe_privacy_notice">🔒 Privacy First\nThis app works locally by default. Internet access is only used for features you explicitly enable, such as Online Lyrics or Last.fm. We do not read or upload non-media notifications.</string>
+    <string name="oobe_privacy_notice">Privacy notice</string>
+    <string name="oobe_privacy_view_to_continue">View the privacy notice to continue</string>
+    <string name="oobe_privacy_title">How we handle your data</string>
+    <string name="oobe_privacy_summary"><![CDATA[
+        <p>IslandLyrics takes a <b>local-first</b> approach. The developer does not run any backend servers that collect personal data from users.</p>
+        <ul>
+            <li><b>Live playback and lyrics.</b> After you grant notification access, the app reads track details, playback position, and lyrics from supported sources such as car lyrics, SuperLyric, Lyric Getter, and Lyricon on your device. It uses this information for notifications, the capsule, Super Island, the floating window, and the lock screen.</li>
+            <li><b>Player detection and setup.</b> The app reads the list of installed launchable apps and media services so you can choose a player and save its parsing rules.</li>
+            <li><b>On-device history and caches.</b> Playback recovery state, cached lyrics, settings search terms, and on-device listening history (when enabled) are stored on your device.</li>
+            <li><b>Network access and third-party services.</b> The app sends the necessary information to the relevant services when you match lyrics online, sign in to Apple Music for restricted lyrics, or sync with Last.fm or ListenBrainz. <b>Listens synced to ListenBrainz are public.</b> The app also connects when it checks for updates automatically or when you check manually. You can turn on <b>Full Offline Mode</b> at any time.</li>
+            <li><b>Exporting and clearing your data.</b> You control any logs or backup files you export. In the app settings, you can clear your on-device history and caches or remove saved account credentials at any time.</li>
+        </ul>
+        <p>By continuing to use the app, you acknowledge this notice.</p>
+    ]]></string>
+    <string name="oobe_privacy_full_policy">View the full privacy policy</string>
+    <string name="oobe_privacy_close">Close</string>
     
     <string name="oobe_step_permissions">Permissions</string>
     <string name="oobe_perm_listener_title">Notification Listener</string>
     <string name="oobe_perm_listener_desc">Required to read lyrics and playback info from media notifications</string>
-    <string name="oobe_perm_listener_scope">This app only reads media playback notification content, including: album art, artist, song title, album name, and the package name of the app currently playing media.\n\nThe above information is used solely for:\n• Reading and displaying playback information\n• Extracting lyrics from media notifications\n• Matching online lyrics when Online Lyrics is enabled\n• Sending now playing and scrobble records to Last.fm when you enable Last.fm\n• App self-logging for diagnostics\n\nWe do NOT read chat messages, verification codes, emails, or any non-media notifications. Network requests are only made for features you explicitly enable.</string>
+    <string name="oobe_perm_listener_scope">This permission lets the app read track details, album art, playback position, and lyrics from media notifications and supported integrations on your device. The app uses this information for live display and only processes notifications related to media playback.\n\nOnline lyrics and listening sync send necessary information to the relevant services according to your settings. Listens synced to ListenBrainz are public.</string>
     <string name="oobe_perm_post_title">Post Notifications</string>
     <string name="oobe_perm_post_desc">Required to display the real-time lyrics capsule in the status bar</string>
     <string name="oobe_perm_battery_title">Battery Optimization (optional)</string>
@@ -1116,6 +1131,161 @@ Within the log interface, select the share/export icon. You can specify a timefr
     <!-- OOBE Autostart -->
     <string name="oobe_perm_autostart_title">Background Autostart (Optional)</string>
     <string name="oobe_perm_autostart_desc">Required on this device to keep service running.</string>
+
+    <!-- OOBE Renovation Wizard -->
+    <string name="oobe_skip">Skip</string>
+    <string name="oobe_done">Done</string>
+    <string name="oobe_enter_home">Enter Home</string>
+    <string name="oobe_restore_backup_action">Restore Backup</string>
+    <string name="oobe_restore_need_permissions_toast">Backup restored. Grant required permissions to finish setup.</string>
+    <string name="oobe_restore_banner_badge">Backup Restored</string>
+    <string name="oobe_restore_banner_desc">Your settings and parser rules have been restored. Grant the required permissions below to continue.</string>
+
+    <string name="oobe_welcome_live_demo_tag">Live Capsule</string>
+    <string name="oobe_welcome_pill_playing">Music playing now</string>
+    <string name="oobe_welcome_slogan">Lyrics that flow with your music.</string>
+    <string name="oobe_welcome_desc_multiline">Bringing real-time status bar lyrics\nto your favorite music players</string>
+    <string name="oobe_welcome_start_setup">Start Setup</string>
+    <string name="oobe_welcome_restore_existing">Restore Existing Config</string>
+    <string name="oobe_welcome_demo_lyric_1">Starlight drifts across the quiet harbor</string>
+    <string name="oobe_welcome_demo_lyric_2">Every chorus lights up in your status bar</string>
+    <string name="oobe_welcome_demo_lyric_3">Music flows gently through the night</string>
+    <string name="oobe_preview_sample_song">Midnight City</string>
+    <string name="oobe_preview_sample_artist">Capsulyric</string>
+    <string name="oobe_preview_sample_lyric">Every chorus lights up in your status bar</string>
+
+    <string name="oobe_step_02_title">Meet Capsulyric</string>
+    <string name="oobe_step_02_subtitle">Explore the core experiences before configuring permissions and players.</string>
+    <string name="oobe_compat_badge_community">Community Verified</string>
+    <string name="oobe_compat_badge_untested">Untested Android 16 ROM</string>
+    <string name="oobe_compat_badge_super_island">Super Island Mode</string>
+    <string name="oobe_compat_badge_unsupported">Limited Device Support</string>
+    <string name="oobe_compat_desc_community">Live Update works on this ROM according to user reports, though stability may vary.</string>
+    <string name="oobe_compat_desc_untested">Android 16 detected. Live Update should work, though this ROM has not been officially tested yet.</string>
+    <string name="oobe_compat_desc_super_island">Native Live Update is unavailable on this system; Xiaomi Super Island will be used.</string>
+    <string name="oobe_compat_desc_unsupported">Status bar capsule features require Android 16+ or HyperOS 3.0+. Fullscreen lyrics remain available.</string>
+
+    <string name="oobe_bento_island_title">Super Island &amp; Capsule Lyrics</string>
+    <string name="oobe_bento_island_desc">Show live lyrics, album art, and playback progress in Super Island on the status bar.</string>
+    <string name="oobe_bento_media_title">Media Controls</string>
+    <string name="oobe_bento_media_desc">Quickly skip tracks, pause playback, or switch audio output devices.</string>
+    <string name="oobe_bento_fullscreen_title">Fullscreen Lyrics</string>
+    <string name="oobe_bento_fullscreen_desc">Animated album art backdrop with scrolling lyrics highlighted word by word.</string>
+    <string name="oobe_bento_archive_title">Listening Archive</string>
+    <string name="oobe_bento_archive_desc">Record playback history and statistics on your device, with support for Last.fm and ListenBrainz sync.</string>
+    <string name="oobe_bento_archive_sample_stat">38 tracks this week</string>
+    <string name="oobe_bento_demo_track">Salley Gardens</string>
+    <string name="oobe_bento_demo_pill">Down by the salley gardens...</string>
+    <string name="oobe_bento_demo_lyric_1">Down by the salley gardens</string>
+    <string name="oobe_bento_demo_lyric_2">My love and I did meet</string>
+    <string name="oobe_bento_demo_lyric_3">She passed the salley gardens</string>
+
+    <string name="oobe_step_03_title">Permissions &amp; Privacy</string>
+    <string name="oobe_step_03_subtitle">Notification access lets the app read playback details and lyrics on your device. Permission to send notifications lets it display live lyrics.</string>
+    <string name="oobe_privacy_card_desc">Playback information and on-device listening history are processed on your device by default. The developer operates no backend that collects personal data. Online lyrics, listening sync, and update checks connect to the relevant services. You can turn on Full Offline Mode at any time.</string>
+    <string name="oobe_perm_group_required">Required Permissions</string>
+    <string name="oobe_perm_group_background">Background Stability (Optional)</string>
+    <string name="oobe_perm_pending">Pending</string>
+    <string name="oobe_perm_optional">Optional</string>
+    <string name="oobe_perm_recommended">Recommended</string>
+    <string name="oobe_perm_battery_ignored">Unrestricted</string>
+    <string name="oobe_perm_open_system_notification_desc">Enable notification permission in system app settings</string>
+    <string name="oobe_perm_promoted_title">Promoted Live Notifications</string>
+    <string name="oobe_perm_promoted_desc">Allow Android 16 Live Update notifications to stay prominent in the status bar.</string>
+    <string name="oobe_perm_continue_to_ready">Continue to Ready Check</string>
+
+    <string name="oobe_step_04_title">Configure Players</string>
+    <string name="oobe_step_04_subtitle">Select your music apps and choose how lyrics are fetched — parser rules will be created automatically.</string>
+    <string name="oobe_player_section_apps">Installed Music Players</string>
+    <string name="oobe_player_section_source">Lyric Source</string>
+    <string name="oobe_player_unnamed_app">Unnamed app</string>
+    <string name="oobe_player_kugou">KuGou Music</string>
+    <string name="oobe_player_soda">Soda Music</string>
+    <string name="oobe_player_kuwo">KuWo Music</string>
+    <string name="oobe_player_salt">Salt Player</string>
+    <string name="oobe_player_scanning">Scanning installed apps...</string>
+    <string name="oobe_player_scanning_desc">Looking for music players on your device</string>
+    <string name="oobe_player_none_detected_title">No common music apps detected</string>
+    <string name="oobe_player_none_detected_desc">Add your player from installed apps below or expand common players.</string>
+    <string name="oobe_player_more_known_fmt">More Common Players (%1$d not installed)</string>
+    <string name="oobe_player_more_known_desc">Set up players you plan to install later</string>
+    <string name="oobe_player_add_other">Add Other Installed App</string>
+    <string name="oobe_player_add_other_desc">Search and pick any music player on this device</string>
+    <string name="oobe_player_picker_title">Select Music Player</string>
+    <string name="oobe_player_search_hint">Search by app name</string>
+    <string name="oobe_player_no_match">No matching apps</string>
+    <string name="oobe_player_no_match_desc">Try another app name</string>
+    <string name="oobe_player_show_all_apps">Show all %1$d apps</string>
+    <string name="oobe_player_save_and_next">Save Rules &amp; Continue</string>
+
+    <string name="oobe_source_online_title">Online Lyrics (No Bluetooth)</string>
+    <string name="oobe_source_online_desc">Matches timestamped lyrics online using song metadata. Automatically disables car lyric protocol to prevent conflicts.</string>
+    <string name="oobe_source_online_offline_desc">Unavailable while Full Offline Mode is active. Switch to Bluetooth or plugin lyrics below.</string>
+    <string name="oobe_source_offline_badge">Offline Mode</string>
+    <string name="oobe_source_car_title">Car / Bluetooth Notification Lyrics</string>
+    <string name="oobe_source_car_desc">Reads real-time lyrics sent directly by the player notification (requires enabling in player settings).</string>
+    <string name="oobe_source_plugin_title">Hook / Lyric API (SuperLyric · Lyricon)</string>
+    <string name="oobe_source_plugin_desc">Receives lyrics via Xposed/LSPosed lyric modules without internet or Bluetooth.</string>
+    <string name="oobe_source_online_translation">Prefer Lyric Translations</string>
+    <string name="oobe_source_online_translation_desc">Display translated lines alongside foreign-language lyrics when available</string>
+    <string name="oobe_source_online_romanization">Include Romanization / Pronunciation</string>
+    <string name="oobe_source_online_romanization_desc">Show romaji or phonetic readings when available</string>
+    <string name="oobe_car_guide_card_title">In-Player Bluetooth Lyric Setup</string>
+    <string name="oobe_car_guide_generic_desc">Please enable Bluetooth / status-bar lyrics inside your selected player, or keep standard metadata parsing enabled.</string>
+    <string name="oobe_player_advanced_title">Advanced Lyric Options</string>
+    <string name="oobe_player_advanced_desc">Local LRC priority and per-player source overrides</string>
+    <string name="oobe_source_local_lyrics">Prioritize Local .lrc Files</string>
+    <string name="oobe_source_local_lyrics_desc">Match local .lrc files first if lyric directories are configured</string>
+    <string name="oobe_player_per_app_tap_cycle">Tap to switch lyric source for this player individually</string>
+    <string name="oobe_source_badge_online">Online</string>
+    <string name="oobe_source_badge_car">Bluetooth</string>
+    <string name="oobe_source_badge_plugin">Plugin API</string>
+
+    <string name="oobe_step_05_title">Personalize</string>
+    <string name="oobe_step_05_subtitle">Tailor visual materials and status-bar capsule layout with instant preview.</string>
+    <string name="oobe_personalize_section_appearance">Appearance &amp; Material</string>
+    <string name="oobe_personalize_theme_mode">Color Mode</string>
+    <string name="oobe_theme_follow_system">System</string>
+    <string name="oobe_theme_light">Light</string>
+    <string name="oobe_theme_dark">Dark</string>
+    <string name="oobe_personalize_section_capsule">Capsule Display</string>
+    <string name="oobe_personalize_preview_label">Live Style Preview</string>
+    <string name="capsule_mode_super_island_desc">HyperOS Super Island capsule on top of the status bar</string>
+    <string name="capsule_mode_live_update_desc">Native Android Live Update status-bar chip</string>
+    <string name="oobe_personalize_show_left_cover">Show Left Album Art</string>
+    <string name="oobe_personalize_show_left_cover_desc">Display cover thumbnail on the left side of Super Island</string>
+    <string name="oobe_personalize_right_progress_ring">Collapsed Right Progress Ring</string>
+    <string name="oobe_personalize_right_progress_ring_desc">Show a circular playback progress indicator on the right island</string>
+
+    <string name="oobe_step_06_title">Ready to Listen</string>
+    <string name="oobe_step_06_subtitle">Verify service connection and try playing a song to preview live capture.</string>
+    <string name="oobe_ready_section_checks">Readiness Check</string>
+    <string name="oobe_ready_check_permissions">Required Permissions</string>
+    <string name="oobe_ready_check_permissions_ok">Notification access and posting permissions granted</string>
+    <string name="oobe_ready_check_permissions_missing">Tap to complete missing required permissions</string>
+    <string name="oobe_ready_badge_ok">Ready</string>
+    <string name="oobe_ready_badge_fix">Action Needed</string>
+    <string name="oobe_ready_check_service">Media Listener Service</string>
+    <string name="oobe_ready_service_need_perm">Waiting for Notification Listener permission</string>
+    <string name="oobe_ready_service_connected_desc">Actively listening for media playback sessions</string>
+    <string name="oobe_ready_service_connecting_desc">Binding to system notification listener...</string>
+    <string name="oobe_ready_service_disconnected_desc">Tap to request a listener rebind</string>
+    <string name="oobe_ready_badge_connecting">Connecting</string>
+    <string name="oobe_ready_badge_reconnect">Reconnect</string>
+    <string name="oobe_ready_check_players">Configured Players</string>
+    <string name="oobe_ready_check_players_fmt">%1$d player rule(s) enabled · Tap to adjust</string>
+    <string name="oobe_ready_badge_configured">Configured</string>
+    <string name="oobe_ready_section_live_try">Try It Live</string>
+    <string name="oobe_ready_live_playing_badge">Live Playback Captured</string>
+    <string name="oobe_ready_live_paused_badge">Media Session Captured</string>
+    <string name="oobe_ready_live_resume_hint">Start or resume the song in your player to test live lyrics.</string>
+    <string name="oobe_ready_live_waiting_lyric">Waiting for lyric line...</string>
+    <string name="oobe_ready_try_title">Play a song to test</string>
+    <string name="oobe_ready_try_desc">Play a song in a configured player, then return here to check playback and lyrics.</string>
+    <string name="oobe_ready_open_player_fmt">Open %1$s</string>
+
+    <string name="diag_reopen_oobe_title">Reopen Setup Wizard (OOBE)</string>
+    <string name="diag_reopen_oobe_desc">Launch the guided setup flow again for testing or reconfiguration</string>
 
     <!-- Media Control Dialog -->
     <string name="media_control_title">Media Controls</string>

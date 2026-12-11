@@ -995,12 +995,27 @@
     <string name="oobe_warning_untested_system">未測試系統環境</string>
     <string name="oobe_warning_super_island_limited">超級小島功能受限</string>
     <string name="oobe_error_unsupported_device">不支援的裝置或系統</string>
-    <string name="oobe_privacy_notice">隱私承諾：Capsulyric 僅在裝置本機處理媒體播放通知，絕不收集或上傳您的個人隱私資料。</string>
+    <string name="oobe_privacy_notice">隱私聲明</string>
+    <string name="oobe_privacy_view_to_continue">查看隱私聲明後繼續</string>
+    <string name="oobe_privacy_title">我們如何處理你的資料</string>
+    <string name="oobe_privacy_summary"><![CDATA[
+        <p>IslandLyrics 採用<b>本機優先</b>原則，開發者未設置任何用於蒐集使用者個人資料的後端伺服器。</p>
+        <ul>
+            <li><b>即時播放與歌詞顯示</b>：授予「通知存取權限」後，應用程式僅在本機讀取目前播放器的曲目資訊、播放進度，以及部分協定（如車載歌詞、SuperLyric、Lyric Getter、Lyricon）推送的歌詞，用於通知、膠囊、超級島、懸浮視窗及鎖定畫面顯示。</li>
+            <li><b>播放器辨識與相容性</b>：讀取系統中已安裝且可啟動的應用程式與媒體服務清單，僅用於讓你選擇播放器並儲存對應的解析規則。</li>
+            <li><b>本機紀錄與快取</b>：播放恢復狀態、歌詞快取、設定搜尋詞，以及啟用後的「本機收聽紀錄」都儲存在你的裝置上。</li>
+            <li><b>按需連線與第三方服務</b>：使用線上歌詞比對、登入 Apple Music 取得受限歌詞，或同步 Last.fm / ListenBrainz 時，應用程式會將必要資訊傳送至對應服務。<b>同步至 ListenBrainz 的紀錄為公開資料。</b>應用程式也會在自動或手動檢查版本更新時連線。你可以隨時開啟<b>完全離線模式</b>。</li>
+            <li><b>自行匯出與清除</b>：你可以自行管理匯出的記錄檔或備份檔案，也可以隨時在應用程式設定中清除本機紀錄和快取，或刪除已儲存的帳號憑證。</li>
+        </ul>
+        <p>繼續使用即表示你已知悉上述說明。</p>
+    ]]></string>
+    <string name="oobe_privacy_full_policy">查看《完整隱私權政策》</string>
+    <string name="oobe_privacy_close">關閉</string>
     
     <string name="oobe_step_permissions">權限設定</string>
     <string name="oobe_perm_listener_title">通知讀取權限</string>
     <string name="oobe_perm_listener_desc">用於獲取目前播放中的歌曲名稱、歌手與通知歌詞</string>
-    <string name="oobe_perm_listener_scope">僅存取媒體播放相關通知，不涉及個人訊息</string>
+    <string name="oobe_perm_listener_scope">此權限用於在本機讀取目前播放器的曲目資訊、封面、播放進度，以及媒體通知和支援協定提供的歌詞，以供即時顯示。應用程式僅處理與媒體播放相關的通知。\n\n線上歌詞和收聽同步會依設定向對應服務傳送必要資訊。同步至 ListenBrainz 的收聽紀錄為公開資料。</string>
     <string name="oobe_perm_post_title">通知發送權限</string>
     <string name="oobe_perm_post_desc">用於在狀態列與超級小島顯示即時歌詞通知</string>
     <string name="oobe_perm_battery_title">忽略電池最佳化</string>
@@ -1047,6 +1062,161 @@
     <!-- OOBE Autostart -->
     <string name="oobe_perm_autostart_title">自啟動權限</string>
     <string name="oobe_perm_autostart_desc">允許開機自啟動與背景執行，確保播歌時即時響應</string>
+
+    <!-- OOBE Renovation Wizard -->
+    <string name="oobe_skip">略過</string>
+    <string name="oobe_done">完成</string>
+    <string name="oobe_enter_home">進入首頁</string>
+    <string name="oobe_restore_backup_action">還原備份</string>
+    <string name="oobe_restore_need_permissions_toast">備份已還原，請授予必要權限以完成設定</string>
+    <string name="oobe_restore_banner_badge">已還原備份設定</string>
+    <string name="oobe_restore_banner_desc">您的設定與解析規則已匯入。請完成下方必要權限授權以繼續使用。</string>
+
+    <string name="oobe_welcome_live_demo_tag">實景膠囊展示</string>
+    <string name="oobe_welcome_pill_playing">音樂正在播放</string>
+    <string name="oobe_welcome_slogan">讓歌詞，隨音樂流動。</string>
+    <string name="oobe_welcome_desc_multiline">為你常用的音樂播放器\n帶來跨應用的即時歌詞體驗</string>
+    <string name="oobe_welcome_start_setup">開始設定</string>
+    <string name="oobe_welcome_restore_existing">還原已有設定</string>
+    <string name="oobe_welcome_demo_lyric_1">星光落在安靜的夜色港灣</string>
+    <string name="oobe_welcome_demo_lyric_2">每一句旋律都在狀態列輕盈流淌</string>
+    <string name="oobe_welcome_demo_lyric_3">與你喜歡的歌保持同頻律動</string>
+    <string name="oobe_preview_sample_song">夜色港灣</string>
+    <string name="oobe_preview_sample_artist">Capsulyric</string>
+    <string name="oobe_preview_sample_lyric">每一句旋律都在狀態列輕盈流淌</string>
+
+    <string name="oobe_step_02_title">認識 Capsulyric</string>
+    <string name="oobe_step_02_subtitle">直覺預覽核心能力，隨後將為您完成權限與播放器設定。</string>
+    <string name="oobe_compat_badge_community">社群已驗證</string>
+    <string name="oobe_compat_badge_untested">未經測試的 Android 16 系統</string>
+    <string name="oobe_compat_badge_super_island">小米超級小島模式</string>
+    <string name="oobe_compat_badge_unsupported">裝置支援受限</string>
+    <string name="oobe_compat_desc_community">根據社群使用者回報，目前 ROM 可正常使用 Live Update，穩定性可能因系統版本而異。</string>
+    <string name="oobe_compat_desc_untested">偵測到 Android 16，理論上支援原生即時更新，但目前 ROM 尚無實測記錄。</string>
+    <string name="oobe_compat_desc_super_island">目前系統不支援原生即時更新通知，將預設採用小米超級小島呈現歌詞膠囊。</string>
+    <string name="oobe_compat_desc_unsupported">狀態列膠囊歌詞需要 Android 16+ 或 HyperOS 3.0+，全螢幕歌詞與聽歌檔案仍可正常使用。</string>
+
+    <string name="oobe_bento_island_title">超級小島歌詞</string>
+    <string name="oobe_bento_island_desc">在狀態列的超級小島顯示即時歌詞、專輯封面與播放進度。</string>
+    <string name="oobe_bento_media_title">媒體控制</string>
+    <string name="oobe_bento_media_desc">支援快速切換曲目、暫停播放與切換音訊輸出裝置。</string>
+    <string name="oobe_bento_fullscreen_title">全螢幕歌詞</string>
+    <string name="oobe_bento_fullscreen_desc">動態專輯封面背景，支援逐字醒目提示與捲動。</string>
+    <string name="oobe_bento_archive_title">聽歌檔案</string>
+    <string name="oobe_bento_archive_desc">在本機記錄播放歷史與統計，支援同步至 Last.fm 與 ListenBrainz。</string>
+    <string name="oobe_bento_archive_sample_stat">本週記錄 38 首曲目</string>
+    <string name="oobe_bento_demo_track">送別</string>
+    <string name="oobe_bento_demo_pill">長亭外，古道邊...</string>
+    <string name="oobe_bento_demo_lyric_1">長亭外，古道邊</string>
+    <string name="oobe_bento_demo_lyric_2">芳草碧連天</string>
+    <string name="oobe_bento_demo_lyric_3">晚風拂柳笛聲殘</string>
+
+    <string name="oobe_step_03_title">權限與隱私</string>
+    <string name="oobe_step_03_subtitle">通知存取權限用於在本機讀取播放資訊與歌詞，傳送通知的權限用於顯示即時歌詞。</string>
+    <string name="oobe_privacy_card_desc">播放資訊和本機收聽紀錄預設在裝置上處理，開發者未營運用於蒐集個人資料的後端。線上歌詞、收聽同步和版本檢查會連線至對應服務。你可以隨時開啟完全離線模式。</string>
+    <string name="oobe_perm_group_required">必要權限</string>
+    <string name="oobe_perm_group_background">背景運作設定（可選）</string>
+    <string name="oobe_perm_pending">待授權</string>
+    <string name="oobe_perm_optional">可選</string>
+    <string name="oobe_perm_recommended">推薦</string>
+    <string name="oobe_perm_battery_ignored">已允許</string>
+    <string name="oobe_perm_open_system_notification_desc">前往系統應用程式通知詳情頁手動開啟</string>
+    <string name="oobe_perm_promoted_title">實況 / 推廣通知權限</string>
+    <string name="oobe_perm_promoted_desc">允許應用程式在 Android 16 狀態列持續置頂展示實況膠囊通知。</string>
+    <string name="oobe_perm_continue_to_ready">前往就緒檢查</string>
+
+    <string name="oobe_step_04_title">設定音樂播放器</string>
+    <string name="oobe_step_04_subtitle">勾選常用播放器並選擇歌詞取得方式，精靈將直接為您寫入對應解析規則。</string>
+    <string name="oobe_player_section_apps">已安裝的音樂播放器</string>
+    <string name="oobe_player_section_source">歌詞取得方式</string>
+    <string name="oobe_player_unnamed_app">未命名的應用程式</string>
+    <string name="oobe_player_kugou">酷狗音樂</string>
+    <string name="oobe_player_soda">汽水音樂</string>
+    <string name="oobe_player_kuwo">酷我音樂</string>
+    <string name="oobe_player_salt">椒鹽音樂</string>
+    <string name="oobe_player_scanning">正在掃描裝置中的播放器...</string>
+    <string name="oobe_player_scanning_desc">讀取已安裝支援媒體工作階段的應用程式</string>
+    <string name="oobe_player_none_detected_title">未偵測到常見內建播放器</string>
+    <string name="oobe_player_none_detected_desc">您可以展開常見播放器清單預先設定，或直接從已安裝應用程式中搜尋新增。</string>
+    <string name="oobe_player_more_known_fmt">更多常見播放器（%1$d 個未安裝）</string>
+    <string name="oobe_player_more_known_desc">預先設定尚未安裝的音樂播放器</string>
+    <string name="oobe_player_add_other">新增裝置中的其他播放器</string>
+    <string name="oobe_player_add_other_desc">從已安裝應用程式清單中搜尋並勾選</string>
+    <string name="oobe_player_picker_title">選擇音樂播放器</string>
+    <string name="oobe_player_search_hint">搜尋應用程式名稱</string>
+    <string name="oobe_player_no_match">找不到相符的應用程式</string>
+    <string name="oobe_player_no_match_desc">請試試其他應用程式名稱</string>
+    <string name="oobe_player_show_all_apps">顯示全部 %1$d 個應用程式</string>
+    <string name="oobe_player_save_and_next">套用規則並繼續</string>
+
+    <string name="oobe_source_online_title">線上歌詞（免藍牙）</string>
+    <string name="oobe_source_online_desc">透過歌名與歌手連線自動比對逐字/捲動歌詞，並自動關閉車載歌詞協定以避免衝突。</string>
+    <string name="oobe_source_online_offline_desc">目前處於完全離線模式，請選擇下方車載藍牙或外掛介面方案。</string>
+    <string name="oobe_source_offline_badge">離線模式</string>
+    <string name="oobe_source_car_title">車載 / 藍牙通知歌詞</string>
+    <string name="oobe_source_car_desc">直接擷取播放器發出的通知列或車載藍牙歌詞，需在音樂 App 內同步開啟對應開關。</string>
+    <string name="oobe_source_plugin_title">Hook / 外掛歌詞介面（SuperLyric · Lyricon）</string>
+    <string name="oobe_source_plugin_desc">配合 Xposed/LSPosed 歌詞模組直接接收歌詞回呼，無需連線或藍牙。</string>
+    <string name="oobe_source_online_translation">優先取得歌詞翻譯</string>
+    <string name="oobe_source_online_translation_desc">在比對外語歌曲時自動同時取得雙語譯文</string>
+    <string name="oobe_source_online_romanization">同時取得羅馬音 / 音譯</string>
+    <string name="oobe_source_online_romanization_desc">於支援時附帶顯示日韓等歌曲的羅馬音標註</string>
+    <string name="oobe_car_guide_card_title">播放器內開啟指南</string>
+    <string name="oobe_car_guide_generic_desc">請確保在所選播放器設定中開啟「車載藍牙歌詞」或「通知列歌詞」；精靈已為您設定標準歌名/歌手分隔規則。</string>
+    <string name="oobe_player_advanced_title">進階歌詞選項</string>
+    <string name="oobe_player_advanced_desc">本機 .lrc 檔案優先與單一應用程式來源微調</string>
+    <string name="oobe_source_local_lyrics">優先比對本機 .lrc 歌詞</string>
+    <string name="oobe_source_local_lyrics_desc">若已設定本機歌詞目錄，優先載入本機 LRC 檔案</string>
+    <string name="oobe_player_per_app_tap_cycle">點擊可單獨切換此播放器的歌詞來源</string>
+    <string name="oobe_source_badge_online">線上</string>
+    <string name="oobe_source_badge_car">車載藍牙</string>
+    <string name="oobe_source_badge_plugin">外掛介面</string>
+
+    <string name="oobe_step_05_title">個人化體驗</string>
+    <string name="oobe_step_05_subtitle">自訂外觀材質與狀態列膠囊樣式，所有變更即時預覽並自動儲存。</string>
+    <string name="oobe_personalize_section_appearance">介面風格</string>
+    <string name="oobe_personalize_theme_mode">深淺色模式</string>
+    <string name="oobe_theme_follow_system">跟隨系統</string>
+    <string name="oobe_theme_light">淺色</string>
+    <string name="oobe_theme_dark">深色</string>
+    <string name="oobe_personalize_section_capsule">膠囊顯示方式</string>
+    <string name="oobe_personalize_preview_label">即時膠囊預覽</string>
+    <string name="capsule_mode_super_island_desc">透過 HyperOS 超級小島於狀態列靈動展示歌詞</string>
+    <string name="capsule_mode_live_update_desc">基於 Android 原生 Live Update 實況通知算繪</string>
+    <string name="oobe_personalize_show_left_cover">顯示左側專輯封面</string>
+    <string name="oobe_personalize_show_left_cover_desc">於超級小島左側顯示目前歌曲專輯封面縮圖</string>
+    <string name="oobe_personalize_right_progress_ring">收合態右側進度環</string>
+    <string name="oobe_personalize_right_progress_ring_desc">於超級小島右側區域繪製圓形播放進度環</string>
+
+    <string name="oobe_step_06_title">準備就緒</string>
+    <string name="oobe_step_06_subtitle">核對核心運作狀態，現在可以播放一首歌曲親自感受即時效果。</string>
+    <string name="oobe_ready_section_checks">狀態檢查</string>
+    <string name="oobe_ready_check_permissions">必要權限</string>
+    <string name="oobe_ready_check_permissions_ok">通知使用權與通知發送權已就緒</string>
+    <string name="oobe_ready_check_permissions_missing">點擊返回補齊未授予的必要權限</string>
+    <string name="oobe_ready_badge_ok">正常</string>
+    <string name="oobe_ready_badge_fix">去處理</string>
+    <string name="oobe_ready_check_service">媒體監聽服務</string>
+    <string name="oobe_ready_service_need_perm">需先授予通知使用權</string>
+    <string name="oobe_ready_service_connected_desc">已連線系統媒體工作階段監聽</string>
+    <string name="oobe_ready_service_connecting_desc">正在嘗試繫結監聽服務…</string>
+    <string name="oobe_ready_service_disconnected_desc">監聽暫未連線，點擊嘗試重新繫結</string>
+    <string name="oobe_ready_badge_connecting">連線中</string>
+    <string name="oobe_ready_badge_reconnect">重新連線</string>
+    <string name="oobe_ready_check_players">播放器規則</string>
+    <string name="oobe_ready_check_players_fmt">已啟用 %1$d 個播放器規則 · 點擊可調整</string>
+    <string name="oobe_ready_badge_configured">已設定</string>
+    <string name="oobe_ready_section_live_try">即時試聽體驗</string>
+    <string name="oobe_ready_live_playing_badge">已擷取即時播放</string>
+    <string name="oobe_ready_live_paused_badge">已擷取媒體工作階段</string>
+    <string name="oobe_ready_live_resume_hint">請在播放器中開始或繼續播放，以測試即時歌詞。</string>
+    <string name="oobe_ready_live_waiting_lyric">等待下一句歌詞…</string>
+    <string name="oobe_ready_try_title">播放一首歌曲試試看</string>
+    <string name="oobe_ready_try_desc">在已設定的播放器中播放一首歌，再返回這裡查看播放和歌詞狀態。</string>
+    <string name="oobe_ready_open_player_fmt">開啟 %1$s</string>
+
+    <string name="diag_reopen_oobe_title">重新開啟引導精靈 (OOBE)</string>
+    <string name="diag_reopen_oobe_desc">再次啟動初始化精靈以重新設定或實機驗證</string>
     <string name="action_pause">暫停</string>
     <string name="action_next">下一首</string>
     <string name="media_control_title">媒體控制</string>
