@@ -186,19 +186,18 @@ The following libraries are **directly declared** in `app/build.gradle.kts` (via
 | activity-compose | `androidx.activity:activity-compose` | 1.13.0 | Apache-2.0 |
 | lifecycle-viewmodel-compose | `androidx.lifecycle:lifecycle-viewmodel-compose` | 2.11.0 | Apache-2.0 |
 | navigationevent-compose | `androidx.navigationevent:navigationevent-compose` | 1.2.0 | Apache-2.0 |
-| Backdrop (AndroidLiquidGlass) | `io.github.kyant0:backdrop` | 2.0.1 | Apache-2.0 |
-
-`backdrop` is published from [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), with `Kyant` listed as the upstream developer. It is used here for the app's Liquid Glass effects; no source code from that project is copied into this repository. / `backdrop` 由 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) 发布，上游开发者标注为 `Kyant`，本项目使用它实现液态玻璃效果；本仓库未复制该项目源码。
 
 ### 6.4 Miuix (MIUI-style components)
 
 | Dependency / 依赖 | Coordinates / 坐标 | Version / 版本 | License / 协议 |
 | --- | --- | --- | --- |
-| miuix-ui | `top.yukonga.miuix.kmp:miuix-ui-android` | 0.9.4 | Apache-2.0 |
-| miuix-icons | `top.yukonga.miuix.kmp:miuix-icons-android` | 0.9.4 | Apache-2.0 |
-| miuix-preference | `top.yukonga.miuix.kmp:miuix-preference-android` | 0.9.4 | Apache-2.0 |
-| miuix-blur | `top.yukonga.miuix.kmp:miuix-blur-android` | 0.9.4 | Apache-2.0 |
-| miuix-nav | `top.yukonga.miuix.kmp:miuix-nav` | 0.9.4 | Apache-2.0 |
+| miuix-ui | `top.yukonga.miuix.kmp:miuix-ui-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-icons-symbol | `top.yukonga.miuix.kmp:miuix-icons-symbol-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-preference | `top.yukonga.miuix.kmp:miuix-preference-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-material | `top.yukonga.miuix.kmp:miuix-material-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-blur | `top.yukonga.miuix.kmp:miuix-blur-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-glass | `top.yukonga.miuix.kmp:miuix-glass-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-nav | `top.yukonga.miuix.kmp:miuix-nav-android` | 0.9.5-rc05 | Apache-2.0 |
 
 ### 6.5 Markdown rendering
 
