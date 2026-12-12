@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -115,10 +117,13 @@ import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.search.miuixSettingHighlight
 import com.example.islandlyrics.ui.miuix.blur.BlurOverlayIconDropdownMenu
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
+import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.miuix.search.LocalRelatedSettingsNavigator
@@ -138,17 +143,23 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Settings
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -180,7 +191,7 @@ fun MiuixLastFmSettingsScreen(
                 largeTitle = title,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
-                    if (showBackButton) IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
+                    if (showBackButton) MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
                         MiuixBackIcon(contentDescription = stringResource(R.string.listening_sync_back))
                     }
                 },
@@ -319,6 +330,9 @@ fun MiuixLastFmSettingsScreen(
 
 @Composable
 private fun MiuixPlatformMenu(sync: ListeningSyncSettingsState) {
+    val useSoftGlassPill = isMiuixSoftGlassEnabled() &&
+        LocalMiuixBlurBackdrop.current != null &&
+        isRuntimeShaderSupported()
     val entries = ListeningSyncPlatform.entries.map { platform ->
         DropdownItem(
             text = stringResource(platform.label),
@@ -329,13 +343,22 @@ private fun MiuixPlatformMenu(sync: ListeningSyncSettingsState) {
     }
     BlurOverlayIconDropdownMenu(
         entry = DropdownEntry(items = entries),
-        modifier = Modifier.padding(end = 4.dp),
+        modifier = if (useSoftGlassPill) Modifier else Modifier.padding(end = 4.dp),
         enabled = !sync.initializing,
         minHeight = 44.dp,
+        topBarGlassPill = true,
     ) {
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(sync.platform.toolbarLabel), style = MiuixTheme.textStyles.body2, maxLines = 1)
+        Row(
+            modifier = if (useSoftGlassPill) Modifier else Modifier.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(sync.platform.toolbarLabel),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
             DropdownArrowEndAction(actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions)
         }
     }
@@ -344,6 +367,23 @@ private fun MiuixPlatformMenu(sync: ListeningSyncSettingsState) {
 @Composable
 internal fun MiuixSegments(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
+    if (isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()) {
+        // Use a separate layer because this control is inside the scaffold's recorded content.
+        val backdrop = rememberLayerBackdrop(backgroundColor = colors.surface)
+        Box(modifier.fillMaxWidth()) {
+            Spacer(Modifier.matchParentSize().layerBackdrop(backdrop))
+            GlassSegmentedTabRow(
+                tabs = labels,
+                selectedIndex = selected,
+                onSelect = onSelect,
+                backdrop = backdrop,
+                modifier = Modifier.fillMaxWidth(),
+                height = 42.dp,
+                style = GlassDefaults.style(colors.surface.luminance() < 0.5f),
+            )
+        }
+        return
+    }
     TabRowWithContour(
         tabs = labels,
         selectedTabIndex = selected,
@@ -416,7 +456,7 @@ private fun MiuixAccountCard(
                                 modifier = Modifier.semantics { contentDescription = profileDesc },
                             )
                             else -> Icon(
-                                imageVector = MiuixIcons.Music,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                                 contentDescription = profileDesc,
                                 tint = colors.onSurfaceVariantSummary,
                                 modifier = Modifier.size(20.dp),
@@ -434,7 +474,7 @@ private fun MiuixAccountCard(
                         minHeight = 44.dp, minWidth = 44.dp,
                     ) {
                         if (refreshing) CircularProgressIndicator(Modifier.size(20.dp))
-                        else Icon(MiuixIcons.Refresh, stringResource(R.string.listening_sync_refresh), Modifier.size(20.dp))
+                        else Icon(rememberSymbolPainter(MiuixIcons.Symbol.Refresh), stringResource(R.string.listening_sync_refresh), Modifier.size(20.dp))
                     }
                     if (sync.platform.requiresAccount && !sync.connected) TextButton(
                         text = stringResource(R.string.listening_sync_login),
@@ -445,7 +485,7 @@ private fun MiuixAccountCard(
                     )
                     IconButton(onClick = sync::openSettings, enabled = !sync.initializing,
                         minHeight = 44.dp, minWidth = 44.dp) {
-                        Icon(MiuixIcons.Settings, stringResource(sync.settingsLabel), Modifier.size(20.dp))
+                        Icon(rememberSymbolPainter(MiuixIcons.Symbol.Settings), stringResource(sync.settingsLabel), Modifier.size(20.dp))
                     }
                 }
             },
@@ -605,7 +645,7 @@ private fun MiuixHistoryPager(
                 minHeight = 44.dp,
                 minWidth = 44.dp,
             ) {
-                Icon(MiuixIcons.ChevronBackward, stringResource(R.string.listening_sync_history_previous), Modifier.size(20.dp),
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward), stringResource(R.string.listening_sync_history_previous), Modifier.size(20.dp),
                     tint = if (canGoBack) colors.onSurface else colors.onSurfaceVariantSummary)
             }
             TextButton(
@@ -633,7 +673,7 @@ private fun MiuixHistoryPager(
                 minWidth = 44.dp,
             ) {
                 if (sync.loadingHistoryPage) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Icon(MiuixIcons.ChevronForward, stringResource(R.string.listening_sync_history_next), Modifier.size(20.dp),
+                else Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward), stringResource(R.string.listening_sync_history_next), Modifier.size(20.dp),
                     tint = if (canGoForward) colors.onSurface else colors.onSurfaceVariantSummary)
             }
         }
@@ -671,7 +711,7 @@ private fun MiuixTrackRow(
                         playingNow = row == null,
                         modifier = Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(colors.secondaryContainer),
                     ) {
-                        Icon(MiuixIcons.Music, contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
+                        Icon(rememberSymbolPainter(MiuixIcons.Symbol.Music1), contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
                     }
                 }
             },

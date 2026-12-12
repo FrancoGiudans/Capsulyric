@@ -550,6 +550,8 @@ object SettingsBackupManager {
         }
         all[AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE] =
             AppPreferences.miuixNavigationBarStyle(prefs).preferenceValue
+        all[AppPreferences.Keys.MIUIX_MATERIAL_STYLE] =
+            AppPreferences.miuixMaterialStyle(prefs).preferenceValue
         if (BackupCategories.FLOATING_LYRICS_LEAF_ID in selectedLeafIds) {
             // Include both values even when the user is still using their defaults.
             all[LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED] =
@@ -1197,6 +1199,12 @@ object SettingsBackupManager {
         if (key == AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE) {
             editor.putString(key, unwrapStringValue(rawValue) ?: return false)
             editor.remove(AppPreferences.Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED)
+            return true
+        }
+        if (key == AppPreferences.Keys.MIUIX_MATERIAL_STYLE) {
+            val value = unwrapStringValue(rawValue) ?: return false
+            if (MiuixMaterialStyle.entries.none { it.preferenceValue == value }) return false
+            editor.putString(key, value)
             return true
         }
         if (rawValue is JSONObject && rawValue.has("type")) {

@@ -46,6 +46,7 @@ import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import top.yukonga.miuix.kmp.basic.Card
@@ -128,8 +129,8 @@ fun MiuixFAQScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     if (showBackButton) {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
-                            MiuixBackIcon(contentDescription = "Back")
+                        MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
+                            MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 }

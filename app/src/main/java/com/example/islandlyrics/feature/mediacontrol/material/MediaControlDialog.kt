@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -384,11 +385,23 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
 
                     if (whitelistedControllers.isNotEmpty()) {
                         val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { whitelistedControllers.size })
+                        val sessionTokens = remember(whitelistedControllers) {
+                            whitelistedControllers.map { it.sessionToken }
+                        }
+                        val pageHeights = remember(isCompactLandscape) { mutableStateMapOf<Any, Int>() }
+                        LaunchedEffect(sessionTokens) {
+                            pageHeights.keys.retainAll(sessionTokens.toSet())
+                        }
+                        val minCardHeight = with(density) {
+                            (pageHeights.values.maxOrNull() ?: 0).toDp()
+                        }
 
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
                             contentPadding = PaddingValues(horizontal = 0.dp),
                             pageSpacing = 16.dp,
+                            beyondViewportPageCount = if (whitelistedControllers.size > 1) 1 else 0,
+                            verticalAlignment = Alignment.Top,
                             key = { page -> whitelistedControllers[page].sessionToken },
                         ) { page ->
                             val controller = whitelistedControllers[page]
@@ -406,6 +419,12 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
                                 primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                                 primaryIsInstrumental = isPrimary && isCurrentTrackInstrumental,
                                 showOnlineLyricRematch = isPrimary && showOnlineLyricRematch,
+                                minCardHeight = minCardHeight,
+                                onContentHeightMeasured = { measured ->
+                                    if (pageHeights[controller.sessionToken] != measured) {
+                                        pageHeights[controller.sessionToken] = measured
+                                    }
+                                },
                                 compactLandscape = isCompactLandscape,
                                 onOpenOnlineLyricRematch = {
                                     context.startActivity(Intent(context, OnlineLyricDebugActivity::class.java))
@@ -475,6 +494,8 @@ private fun MediaSessionCard(
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
     showOnlineLyricRematch: Boolean,
+    minCardHeight: Dp = 0.dp,
+    onContentHeightMeasured: (Int) -> Unit = {},
     compactLandscape: Boolean = false,
     onOpenOnlineLyricRematch: () -> Unit
 ) {
@@ -571,9 +592,16 @@ private fun MediaSessionCard(
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(0.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = minCardHeight)
     ) {
-        Box(modifier = Modifier.fillMaxWidth().background(cardBackgroundColor)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = minCardHeight)
+                .background(cardBackgroundColor)
+        ) {
             val openApp = { openMediaApp(context, controller, appName) }
             val primaryStatus = when {
                 isPrimary && primaryIsInstrumental -> stringResource(R.string.main_instrumental_marked)
@@ -799,7 +827,10 @@ private fun MediaSessionCard(
 
             if (compactLandscape) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { onContentHeightMeasured(it.height) }
+                        .padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -838,7 +869,12 @@ private fun MediaSessionCard(
                     }
                 }
             } else {
-                Column(modifier = Modifier.padding(20.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { onContentHeightMeasured(it.height) }
+                        .padding(20.dp)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AlbumArtBox(artSize = 80.dp)
                         Spacer(modifier = Modifier.width(16.dp))

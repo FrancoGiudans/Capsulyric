@@ -47,6 +47,7 @@ import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import kotlinx.coroutines.Dispatchers
@@ -93,30 +94,33 @@ fun MiuixLocalLyricDirectoryScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     if (showBackButton) {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
-                            MiuixBackIcon(contentDescription = "Back")
+                        MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
+                            MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        dirManager.setExportDirectory(directoryUri)
-                        Toast.makeText(context, context.getString(R.string.local_lyric_export_dir_set), Toast.LENGTH_SHORT).show()
-                    }) {
-                        androidx.compose.material3.Icon(
+                    MiuixTopBarIconButton(
+                        onClick = {
+                            dirManager.setExportDirectory(directoryUri)
+                            Toast.makeText(context, context.getString(R.string.local_lyric_export_dir_set), Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Icon(
                             Icons.Default.FolderSpecial,
                             contentDescription = stringResource(R.string.local_lyric_set_export_dir),
                             tint = MiuixTheme.colorScheme.onBackground
                         )
                     }
-                    IconButton(onClick = {
+                    MiuixTopBarIconButton(onClick = {
                         exportScope.launch {
                             val result = LyricExporter.exportCurrentLyrics(context)
                             val msg = result.toUserMessage(context)
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     }) {
-                        androidx.compose.material3.Icon(
+                        Icon(
                             Icons.Default.SaveAlt,
                             contentDescription = stringResource(R.string.export_lyric_button),
                             tint = MiuixTheme.colorScheme.onBackground

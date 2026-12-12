@@ -127,10 +127,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.example.islandlyrics.core.settings.MiuixMaterialStyle
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.shader.isRenderEffectSupported
+import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.LocalDismissState
@@ -207,13 +212,15 @@ fun MiuixBlurBottomSheet(
         LocalMiuixBlurBackdrop.current
     }
     val blurEnabled = LocalMiuixBlurEnabled.current
+    val materialStyle = LocalMiuixMaterialStyle.current
     val shouldUseBlur = blurEnabled && backdrop != null
+    val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
     val edgeHighlightPref = LocalMiuixBlurEdgeHighlightEnabled.current
     val popupHostAvailable = LocalMiuixPopupHostAvailable.current
     val colorScheme = MiuixTheme.colorScheme
     val textStyles = MiuixTheme.textStyles
     val callerContentColor = LocalContentColor.current
-    val windowDimmingColor = colorScheme.windowDimming
+    val windowDimmingColor = if (useSoftGlass) GlassBottomSheetDefaults.ScrimColor else colorScheme.windowDimming
     val panelColor = colorScheme.surface
     val isLightPanel = panelColor.luminance() > 0.5f
     val sheetContentColors = if (isLightPanel) {
@@ -225,12 +232,7 @@ fun MiuixBlurBottomSheet(
     } else {
         colorScheme
     }
-    val edgeHighlightEnabled = shouldUseBlur && edgeHighlightPref && isRenderEffectSupported()
-    val borderAlpha = when {
-        !edgeHighlightEnabled -> MiuixBlurStyleDefaults.BottomSheetBorderAlpha
-        isLightPanel -> MiuixBlurStyleDefaults.BottomSheetLightEdgeAlpha
-        else -> MiuixBlurStyleDefaults.BottomSheetDarkEdgeAlpha
-    }
+    val borderAlpha = MiuixBlurStyleDefaults.BottomSheetBorderAlpha
     val borderColor = if (isLightPanel) {
         colorScheme.onPrimary
     } else {
@@ -268,7 +270,9 @@ fun MiuixBlurBottomSheet(
         panelColor = panelColor,
         windowDimmingColor = windowDimmingColor,
         shouldUseBlur = shouldUseBlur,
+        useSoftGlass = useSoftGlass,
         blurEnabled = blurEnabled,
+        materialStyle = materialStyle,
         edgeHighlightPref = edgeHighlightPref,
         backdrop = backdrop,
         borderColor = borderColor,
@@ -303,7 +307,9 @@ private fun MiuixBlurBottomSheetContent(
     panelColor: Color,
     windowDimmingColor: Color,
     shouldUseBlur: Boolean,
+    useSoftGlass: Boolean,
     blurEnabled: Boolean,
+    materialStyle: MiuixMaterialStyle,
     edgeHighlightPref: Boolean,
     backdrop: Backdrop?,
     borderColor: Color,
@@ -414,6 +420,7 @@ private fun MiuixBlurBottomSheetContent(
         CompositionLocalProvider(
             LocalMiuixBlurBackdrop provides backdrop,
             LocalMiuixBlurEnabled provides blurEnabled,
+            LocalMiuixMaterialStyle provides materialStyle,
             LocalMiuixBlurEdgeHighlightEnabled provides edgeHighlightPref,
             LocalContentColor provides callerContentColor,
         ) {
@@ -487,6 +494,7 @@ private fun MiuixBlurBottomSheetContent(
                         enableNestedScroll = enableNestedScroll,
                         panelColor = panelColor,
                         shouldUseBlur = shouldUseBlur,
+                        useSoftGlass = useSoftGlass,
                         backdrop = backdrop,
                         borderColor = borderColor,
                         sheetContentColors = sheetContentColors,
@@ -582,6 +590,7 @@ private fun BlurBottomSheetPanel(
     enableNestedScroll: Boolean,
     panelColor: Color,
     shouldUseBlur: Boolean,
+    useSoftGlass: Boolean,
     backdrop: Backdrop?,
     borderColor: Color,
     sheetContentColors: Colors,
@@ -806,6 +815,52 @@ private fun BlurBottomSheetPanel(
         // keeps the side highlights continuous and leaves the bottom edge clear.
         Brush.verticalGradient(0f to borderColor, 0.9f to Color.Transparent)
     }
+    val glassSheetShape = remember(cornerRadius) {
+        GlassShape(
+            topStart = cornerRadius,
+            topEnd = cornerRadius,
+            bottomEnd = 0.dp,
+            bottomStart = 0.dp,
+        )
+    }
+    val overlayBackdrop = rememberMiuixOverlayBackdrop(backdrop)
+    val sheetSurfaceModifier = if (useSoftGlass && overlayBackdrop != null) {
+        Modifier.glassPanel(
+            backdrop = overlayBackdrop,
+            shape = glassSheetShape,
+            style = GlassDefaults.style(panelColor.luminance() < 0.5f),
+            material = GlassBottomSheetDefaults.material(),
+            stroke = GlassBottomSheetDefaults.stroke(),
+            shadow = null,
+            shading = false,
+        )
+    } else {
+        val bottomSheetStroke = if (shouldUseBlur) {
+            miuixBlurEdgeStroke(panelColor, MiuixBlurEdgeSize.BIG)
+        } else {
+            null
+        }
+        val hasActiveEdgeHighlight = isMiuixBlurEdgeHighlightActive(shouldUseBlur)
+        Modifier
+            .clip(sheetShape)
+            .miuixSurfaceBlur(
+                enabled = shouldUseBlur,
+                backdrop = overlayBackdrop,
+                shape = sheetShape,
+                fallbackColor = panelColor,
+                blurRadius = MiuixBlurStyleDefaults.BottomSheetBlurRadius,
+                noiseCoefficient = MiuixBlurStyleDefaults.BottomSheetNoiseCoefficient,
+                colors = miuixDialogBlurColors(surfaceColor = panelColor),
+                showEdgeHighlight = false,
+            )
+            .let {
+                if (hasActiveEdgeHighlight && bottomSheetStroke != null) {
+                    it.miuixBottomSheetEdgeStroke(shape = sheetShape, stroke = bottomSheetStroke)
+                } else {
+                    it.border(1.dp, edgeBrush, sheetShape)
+                }
+            }
+    }
     val imeInsets = WindowInsets.ime
 
     Box(
@@ -839,18 +894,7 @@ private fun BlurBottomSheetPanel(
                         }
                         .then(if (defaultWindowInsetsPadding) Modifier.imePadding() else Modifier)
                         .padding(horizontal = outsideMargin.width)
-                        .clip(sheetShape)
-                        .miuixSurfaceBlur(
-                            enabled = shouldUseBlur,
-                            backdrop = backdrop,
-                            shape = sheetShape,
-                            fallbackColor = panelColor,
-                            blurRadius = MiuixBlurStyleDefaults.BottomSheetBlurRadius,
-                            noiseCoefficient = MiuixBlurStyleDefaults.BottomSheetNoiseCoefficient,
-                            colors = miuixDialogBlurColors(surfaceColor = panelColor),
-                            showEdgeHighlight = false,
-                        )
-                        .border(1.dp, edgeBrush, sheetShape)
+                        .then(sheetSurfaceModifier)
                         .padding(horizontal = insideMargin.width)
                         .padding(bottom = insideMargin.height),
                 ) {

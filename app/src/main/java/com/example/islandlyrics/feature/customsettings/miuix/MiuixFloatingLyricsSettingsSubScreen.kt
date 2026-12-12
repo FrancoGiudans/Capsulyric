@@ -64,8 +64,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import com.example.islandlyrics.ui.miuix.preference.BlurOverlayDropdownPreference as SuperDropdown
 import top.yukonga.miuix.kmp.preference.SliderPreference
@@ -526,7 +527,7 @@ private fun MiuixFloatingSecondaryTextModeBottomSheet(
         startAction = {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                     contentDescription = stringResource(R.string.backup_dialog_cancel),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                 )
@@ -543,7 +544,7 @@ private fun MiuixFloatingSecondaryTextModeBottomSheet(
                 }
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Ok,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                     contentDescription = stringResource(R.string.backup_dialog_confirm),
                     tint = MiuixTheme.colorScheme.primary
                 )

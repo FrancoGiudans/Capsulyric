@@ -186,19 +186,18 @@ The following libraries are **directly declared** in `app/build.gradle.kts` (via
 | activity-compose | `androidx.activity:activity-compose` | 1.13.0 | Apache-2.0 |
 | lifecycle-viewmodel-compose | `androidx.lifecycle:lifecycle-viewmodel-compose` | 2.11.0 | Apache-2.0 |
 | navigationevent-compose | `androidx.navigationevent:navigationevent-compose` | 1.2.0 | Apache-2.0 |
-| Backdrop (AndroidLiquidGlass) | `io.github.kyant0:backdrop` | 2.0.1 | Apache-2.0 |
-
-`backdrop` is published from [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), with `Kyant` listed as the upstream developer. It is used here for the app's Liquid Glass effects; no source code from that project is copied into this repository. / `backdrop` 由 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) 发布，上游开发者标注为 `Kyant`，本项目使用它实现液态玻璃效果；本仓库未复制该项目源码。
 
 ### 6.4 Miuix (MIUI-style components)
 
 | Dependency / 依赖 | Coordinates / 坐标 | Version / 版本 | License / 协议 |
 | --- | --- | --- | --- |
-| miuix-ui | `top.yukonga.miuix.kmp:miuix-ui-android` | 0.9.4 | Apache-2.0 |
-| miuix-icons | `top.yukonga.miuix.kmp:miuix-icons-android` | 0.9.4 | Apache-2.0 |
-| miuix-preference | `top.yukonga.miuix.kmp:miuix-preference-android` | 0.9.4 | Apache-2.0 |
-| miuix-blur | `top.yukonga.miuix.kmp:miuix-blur-android` | 0.9.4 | Apache-2.0 |
-| miuix-nav | `top.yukonga.miuix.kmp:miuix-nav` | 0.9.4 | Apache-2.0 |
+| miuix-ui | `top.yukonga.miuix.kmp:miuix-ui-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-icons-symbol | `top.yukonga.miuix.kmp:miuix-icons-symbol-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-preference | `top.yukonga.miuix.kmp:miuix-preference-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-material | `top.yukonga.miuix.kmp:miuix-material-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-blur | `top.yukonga.miuix.kmp:miuix-blur-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-glass | `top.yukonga.miuix.kmp:miuix-glass-android` | 0.9.5-rc05 | Apache-2.0 |
+| miuix-nav | `top.yukonga.miuix.kmp:miuix-nav-android` | 0.9.5-rc05 | Apache-2.0 |
 
 ### 6.5 Markdown rendering
 
@@ -246,6 +245,14 @@ The following libraries are **directly declared** in `app/build.gradle.kts` (via
 Build toolchain (build-time only, not distributed): Gradle 9.9.1, Android Gradle Plugin 9.5.1, Kotlin compose plugin 2.5.0-RC, aboutlibraries plugin 15.3.0, ben-manes versions plugin 0.67.0, foojay-resolver-convention 1.0.0.
 
 构建工具链（仅构建期使用，不随应用分发）：Gradle 9.9.1、Android Gradle Plugin 9.5.1、Kotlin compose 插件 2.5.0-RC、aboutlibraries 插件 15.3.0、ben-manes versions 插件 0.67.0、foojay-resolver-convention 1.0.0。
+
+---
+
+## 7. Media assets (媒体资源)
+
+| File / 文件 | Author / Source / 作者与来源 | License / 协议 | Usage / 用途 |
+| --- | --- | --- | --- |
+| `app/src/main/res/drawable-nodpi/bg_visual_style_preview.jpg` | Image by [Himmelstraeume](https://pixabay.com/users/himmelstraeume-28503001/?utm_source=link-attribution&utm_medium=referral&utm_campaign=image&utm_content=7572681) from [Pixabay](https://pixabay.com//?utm_source=link-attribution&utm_medium=referral&utm_campaign=image&utm_content=7572681) | Pixabay Content License (open-license; attribution retained voluntarily) | Visual style selector preview backdrop in `ui/miuix/blur/MiuixVisualStyleSelector.kt` (cropped to `672x600`) |
 
 ---
 

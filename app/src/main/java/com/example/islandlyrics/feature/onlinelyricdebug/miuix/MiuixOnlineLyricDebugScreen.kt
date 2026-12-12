@@ -26,22 +26,25 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.activity.compose.LocalActivity
@@ -57,10 +60,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -81,10 +96,14 @@ import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugViewModel
 import com.example.islandlyrics.feature.onlinelyricdebug.trackIdSongKey
+import com.example.islandlyrics.ui.miuix.blur.BlurOverlayIconDropdownMenu
+import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
+import com.example.islandlyrics.ui.miuix.navigation.MiuixBackHandler
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.miuix.preference.BlurOverlayDropdownPreference
 import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
@@ -93,8 +112,12 @@ import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.search.MiuixLookingForOtherSettings
 import com.example.islandlyrics.ui.miuix.search.OtherSettingLink
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.DropdownColors
+import top.yukonga.miuix.kmp.basic.DropdownDefaults
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -103,10 +126,14 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Translate
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Translate
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 
 @Composable
 fun MiuixOnlineLyricDebugScreen(
@@ -115,10 +142,13 @@ fun MiuixOnlineLyricDebugScreen(
     showBackButton: Boolean = true,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val offlineModeEnabled = OfflineModeManager.isEnabled(context)
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val mediaInfo by viewModel.liveMetadata.observeAsState()
     val songKey = trackIdSongKey(mediaInfo)
+    val mediaId = mediaInfo?.mediaId
     val albumArt by viewModel.liveAlbumArt.observeAsState()
     val liveProgress by viewModel.liveProgress.observeAsState()
     val liveLyric by viewModel.liveLyric.observeAsState()
@@ -143,10 +173,45 @@ fun MiuixOnlineLyricDebugScreen(
     val customMatchArtist by viewModel.customMatchArtist.observeAsState("")
     val isInstrumental by viewModel.isInstrumental.observeAsState(false)
     val isAlbumInstrumental by viewModel.isAlbumInstrumental.observeAsState(false)
+    var editedTitle by rememberSaveable(songKey, mediaId) { mutableStateOf<String?>(null) }
+    var editedArtist by rememberSaveable(songKey, mediaId) { mutableStateOf<String?>(null) }
+    var editingField by remember(songKey, mediaId) { mutableStateOf<MatchField?>(null) }
+    val playbackTitle = mediaInfo?.title.orEmpty()
+    val playbackArtist = mediaInfo?.artist.orEmpty()
+    val matchTitle = editedTitle ?: customMatchTitle.ifBlank { playbackTitle }
+    val matchArtist = editedArtist ?: customMatchArtist.ifBlank { playbackArtist }
+    val canEditMatch = mediaInfo != null && !busy
+    val canRematch = canEditMatch && !offlineModeEnabled
 
     var dialogTitle by remember { mutableStateOf<String?>(null) }
     var dialogText by remember { mutableStateOf("") }
     var dialogResult by remember { mutableStateOf<OnlineLyricFetcher.LyricResult?>(null) }
+    var showTrackIdSheet by rememberSaveable { mutableStateOf(false) }
+    var containerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var editingFieldCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    fun dismissEditing() {
+        editingField = null
+        editingFieldCoords = null
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+
+    LaunchedEffect(editingField) {
+        if (editingField == null) editingFieldCoords = null
+    }
+
+    MiuixBackHandler(enabled = editingField != null) {
+        dismissEditing()
+    }
+
+    val activeTrackIdPreview = trackIdPreview?.takeIf { trackIdSongKey(it.mediaInfo) == songKey }
+    LaunchedEffect(activeTrackIdPreview) {
+        if (activeTrackIdPreview != null) {
+            keyboard?.hide()
+            showTrackIdSheet = false
+        }
+    }
 
     LaunchedEffect(songKey, mediaInfo?.mediaId, mediaInfo?.album, mediaInfo?.rawTitle, mediaInfo?.rawArtist) {
         viewModel.syncTrackIdSong()
@@ -156,6 +221,7 @@ fun MiuixOnlineLyricDebugScreen(
     val currentFullLyrics = remember(parsedLyrics) {
         viewModel.parsedLyricsText(parsedLyrics?.lines)
     }
+    val currentLyricsText = currentFullLyrics.ifBlank { liveLyric?.lyric.orEmpty() }
     val rematchedLyrics = remember(selectedResult) {
         viewModel.resultLyricsText(selectedResult)
     }
@@ -175,23 +241,126 @@ fun MiuixOnlineLyricDebugScreen(
         translationCandidates.isNotEmpty() || selectedTranslationResult != null ||
         romanizationCandidates.isNotEmpty() || selectedRomanResult != null
 
-    MiuixBlurScaffold(
-        topBar = {
-            MiuixBlurTopAppBar(
-                title = stringResource(R.string.online_lyric_rematch_title),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    if (showBackButton) {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
-                            MiuixBackIcon(contentDescription = stringResource(R.string.online_lyric_debug_back))
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { containerCoords = it }
+            .pointerInput(editingField != null) {
+                if (editingField == null) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val fieldAtDown = editingField ?: return@awaitEachGesture
+                    val downPos = down.position
+                    val downWindowPos = containerCoords?.takeIf { it.isAttached }?.localToWindow(downPos)
+                    val activeBounds = editingFieldCoords?.takeIf { it.isAttached }?.boundsInWindow()
+                    val startedInside = downWindowPos != null && activeBounds != null && activeBounds.contains(downWindowPos)
+                    var movedTooFar = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        if (event.type == PointerEventType.Exit) break
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if ((change.position - downPos).getDistance() > viewConfiguration.touchSlop) {
+                            movedTooFar = true
+                        }
+                        if (!change.pressed) {
+                            if (!startedInside && !movedTooFar && editingField == fieldAtDown) {
+                                dismissEditing()
+                            }
+                            break
                         }
                     }
                 }
-            )
-        },
-        popupHost = { MiuixPopupHost() }
-    ) { padding ->
-        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            }
+    ) {
+        MiuixBlurScaffold(
+            topBar = {
+                MiuixBlurTopAppBar(
+                    title = stringResource(R.string.online_lyric_rematch_title),
+                    scrollBehavior = scrollBehavior,
+                    navigationIcon = {
+                        if (showBackButton) {
+                            MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
+                                MiuixBackIcon(contentDescription = stringResource(R.string.online_lyric_debug_back))
+                            }
+                        }
+                    },
+                    actions = {
+                        val activeColor = DropdownDefaults.dropdownColors(contentColor = MiuixTheme.colorScheme.primary)
+                        val moreItemColors = buildMap<Pair<Int, Int>, DropdownColors> {
+                            if (isInstrumental) put(1 to 0, activeColor)
+                            if (isAlbumInstrumental) put(1 to 1, activeColor)
+                        }
+                        BlurOverlayIconDropdownMenu(
+                            entries = listOf(
+                                DropdownEntry(
+                                    items = listOf(
+                                        DropdownItem(
+                                            text = stringResource(R.string.online_lyric_track_id_title),
+                                            onClick = {
+                                                dismissEditing()
+                                                viewModel.clearTrackIdError()
+                                                showTrackIdSheet = true
+                                            },
+                                        )
+                                    )
+                                ),
+                                DropdownEntry(
+                                    items = listOf(
+                                        DropdownItem(
+                                            text = stringResource(
+                                                if (isInstrumental) {
+                                                    R.string.online_lyric_rematch_clear_instrumental
+                                                } else {
+                                                    R.string.online_lyric_rematch_mark_instrumental
+                                                }
+                                            ),
+                                            enabled = !busy && mediaInfo != null,
+                                            onClick = {
+                                                dismissEditing()
+                                                if (isInstrumental) {
+                                                    viewModel.clearCurrentSongInstrumentalMarker()
+                                                } else {
+                                                    viewModel.markCurrentSongInstrumental()
+                                                }
+                                            },
+                                        ),
+                                        DropdownItem(
+                                            text = stringResource(
+                                                if (isAlbumInstrumental) {
+                                                    R.string.online_lyric_rematch_clear_album_instrumental
+                                                } else {
+                                                    R.string.online_lyric_rematch_mark_album_instrumental
+                                                }
+                                            ),
+                                            enabled = !busy && !mediaInfo?.album.isNullOrBlank(),
+                                            onClick = {
+                                                dismissEditing()
+                                                if (isAlbumInstrumental) {
+                                                    viewModel.clearCurrentAlbumInstrumentalMarker()
+                                                } else {
+                                                    viewModel.markCurrentAlbumInstrumental()
+                                                }
+                                            },
+                                        ),
+                                    )
+                                ),
+                            ),
+                            itemColors = moreItemColors,
+                            topBarGlassButton = true,
+                            collapseOnSelection = true,
+                            onExpandedChange = { expanded -> if (expanded) dismissEditing() },
+                        ) {
+                            Icon(
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
+                                contentDescription = stringResource(R.string.online_lyric_rematch_more),
+                                tint = MiuixTheme.colorScheme.onBackground,
+                            )
+                        }
+                    },
+                )
+            }
+        ) { padding ->
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize().imePadding()) {
             val layoutInfo = LocalAppWindowLayout.current
             val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
             val useTwoPane = layoutInfo.useTwoPanePreview && maxWidth >= 600.dp
@@ -212,148 +381,101 @@ fun MiuixOnlineLyricDebugScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
-                        .clickable(enabled = currentFullLyrics.isNotBlank() || !liveLyric?.lyric.isNullOrBlank()) {
-                            dialogTitle = currentFullLyricsTitle
-                            dialogText = currentFullLyrics.ifBlank { liveLyric?.lyric.orEmpty() }
-                            dialogResult = null
-                        }
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         CurrentPlaybackContent(
                             albumArt = albumArt,
-                            title = mediaInfo?.title.orEmpty(),
-                            artist = mediaInfo?.artist.orEmpty(),
                             album = mediaInfo?.album.orEmpty(),
                             duration = duration,
-                            currentLyric = liveLyric?.lyric.orEmpty()
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = { viewModel.rematchWithCurrentPlayback() },
-                            enabled = !busy && !offlineModeEnabled,
-                            modifier = Modifier.fillMaxWidth()
+                            currentLyric = liveLyric?.lyric.orEmpty(),
+                            canOpenLyrics = currentLyricsText.isNotBlank(),
+                            onOpenLyrics = {
+                                dismissEditing()
+                                dialogTitle = currentFullLyricsTitle
+                                dialogText = currentLyricsText
+                                dialogResult = null
+                            },
                         ) {
-                            Icon(
-                                imageVector = MiuixIcons.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                            EditableMatchField(
+                                label = stringResource(R.string.online_lyric_rematch_song_title),
+                                value = matchTitle,
+                                fallback = playbackTitle.ifBlank { stringResource(R.string.media_control_unknown_title) },
+                                textStyle = MiuixTheme.textStyles.main.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                                isEditing = editingField == MatchField.Title,
+                                enabled = canEditMatch,
+                                onEdit = { editingField = MatchField.Title },
+                                onValueChange = { editedTitle = it },
+                                onEditingPositioned = { editingFieldCoords = it },
+                                onFinish = { if (editingField == MatchField.Title) dismissEditing() },
                             )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text(stringResource(R.string.online_lyric_rematch_current_playback_action))
+                            EditableMatchField(
+                                label = stringResource(R.string.online_lyric_rematch_artist),
+                                value = matchArtist,
+                                fallback = playbackArtist.ifBlank { stringResource(R.string.media_control_unknown_artist) },
+                                textStyle = MiuixTheme.textStyles.main.copy(
+                                    fontSize = 14.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                ),
+                                isEditing = editingField == MatchField.Artist,
+                                enabled = canEditMatch,
+                                onEdit = { editingField = MatchField.Artist },
+                                onValueChange = { editedArtist = it },
+                                onEditingPositioned = { editingFieldCoords = it },
+                                onFinish = { if (editingField == MatchField.Artist) dismissEditing() },
+                            )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    if (isInstrumental) {
-                                        viewModel.clearCurrentSongInstrumentalMarker()
-                                    } else {
-                                        viewModel.markCurrentSongInstrumental()
-                                    }
-                                },
-                                enabled = !busy,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (isInstrumental) {
-                                            R.string.online_lyric_rematch_clear_instrumental
-                                        } else {
-                                            R.string.online_lyric_rematch_mark_instrumental
-                                        }
-                                    )
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    if (isAlbumInstrumental) {
-                                        viewModel.clearCurrentAlbumInstrumentalMarker()
-                                    } else {
-                                        viewModel.markCurrentAlbumInstrumental()
-                                    }
-                                },
-                                enabled = !busy && !mediaInfo?.album.isNullOrBlank(),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (isAlbumInstrumental) {
-                                            R.string.online_lyric_rematch_clear_album_instrumental
-                                        } else {
-                                            R.string.online_lyric_rematch_mark_album_instrumental
-                                        }
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item { SmallTitle(text = stringResource(R.string.online_lyric_rematch_match_input)) }
-            item {
-                Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        TextField(
-                            value = customMatchTitle,
-                            onValueChange = viewModel::updateCustomMatchTitle,
-                            label = stringResource(R.string.online_lyric_rematch_song_title),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        TextField(
-                            value = customMatchArtist,
-                            onValueChange = viewModel::updateCustomMatchArtist,
-                            label = stringResource(R.string.online_lyric_rematch_artist),
-                            modifier = Modifier.fillMaxWidth()
-                        )
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
-                            onClick = { viewModel.rematchLyrics() },
-                            enabled = !busy && !offlineModeEnabled,
+                            onClick = {
+                                dismissEditing()
+                                viewModel.rematchLyrics(
+                                    matchTitle.ifBlank { playbackTitle },
+                                    matchArtist.ifBlank { playbackArtist },
+                                )
+                            },
+                            enabled = canRematch,
+                            colors = ButtonDefaults.buttonColorsPrimary(),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Refresh,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.size(8.dp))
                             Text(
-                                if (isFetching) {
-                                    stringResource(R.string.online_lyric_debug_fetching)
-                                } else {
-                                    stringResource(R.string.online_lyric_rematch_action)
-                                }
+                                stringResource(
+                                    when {
+                                        applying -> R.string.online_lyric_debug_applying
+                                        isFetching -> R.string.online_lyric_debug_fetching
+                                        else -> R.string.online_lyric_rematch_action
+                                    }
+                                )
                             )
+                        }
+                        error?.let {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(it, color = MiuixTheme.colorScheme.error)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(
-                            onClick = { viewModel.rematchSidecarLyrics() },
-                            enabled = !busy && !offlineModeEnabled,
+                            onClick = {
+                                dismissEditing()
+                                viewModel.rematchSidecarLyrics()
+                            },
+                            enabled = canRematch,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Translate,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Translate),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.size(8.dp))
                             Text(stringResource(R.string.online_lyric_rematch_sidecar_action))
                         }
-                        error?.let {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(it, color = MiuixTheme.colorScheme.error)
-                        }
                     }
                 }
-            }
-
-            item {
-                TrackIdInputCard(viewModel, busy, offlineModeEnabled, isInstrumental || isAlbumInstrumental)
             }
             }
             val rightItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
@@ -548,7 +670,19 @@ fun MiuixOnlineLyricDebugScreen(
             }
         }
 
-        trackIdPreview?.takeIf { trackIdSongKey(it.mediaInfo) == songKey }?.let { preview ->
+        TrackIdBottomSheet(
+            show = showTrackIdSheet,
+            viewModel = viewModel,
+            isFetching = busy,
+            offlineModeEnabled = offlineModeEnabled,
+            isInstrumental = isInstrumental || isAlbumInstrumental,
+            onDismiss = {
+                keyboard?.hide()
+                showTrackIdSheet = false
+            },
+        )
+
+        activeTrackIdPreview?.let { preview ->
             AttemptResultDialog(
                 attempt = preview.attempt,
                 text = viewModel.resultLyricsText(preview.attempt.result),
@@ -584,15 +718,18 @@ fun MiuixOnlineLyricDebugScreen(
             )
         }
 
+        }
     }
 }
 
 @Composable
-private fun TrackIdInputCard(
+private fun TrackIdBottomSheet(
+    show: Boolean,
     viewModel: OnlineLyricDebugViewModel,
     isFetching: Boolean,
     offlineModeEnabled: Boolean,
-    isInstrumental: Boolean
+    isInstrumental: Boolean,
+    onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -601,51 +738,106 @@ private fun TrackIdInputCard(
     val error by viewModel.trackIdError.observeAsState()
     val providers = remember { OnlineLyricProvider.defaultOrder().filter { it.supportsTrackId } }
     var provider by rememberSaveable(songKey) {
-        mutableStateOf(OnlineLyricProvider.defaultOrderForPackage(mediaInfo?.packageName).first())
+        mutableStateOf(OnlineLyricProvider.defaultOrderForPackage(mediaInfo?.packageName).first { it.supportsTrackId })
     }
     var input by rememberSaveable(songKey) { mutableStateOf("") }
-    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        BasicComponent(
-            title = stringResource(R.string.online_lyric_track_id_title)
-        )
-        BlurOverlayDropdownPreference(
-            title = stringResource(R.string.online_lyric_track_id_platform),
-            items = providers.map { it.displayName(context) },
-            selectedIndex = providers.indexOf(provider),
-            enabled = !isFetching,
-            onSelectedIndexChange = { index ->
-                if (provider != providers[index]) input = ""
-                provider = providers[index]
-                viewModel.clearTrackIdError()
+    val canFetch = !isFetching && !offlineModeEnabled && !isInstrumental && mediaInfo != null && input.isNotBlank()
+
+    MiuixBlurBottomSheet(
+        show = show,
+        title = stringResource(R.string.online_lyric_track_id_title),
+        onDismissRequest = onDismiss,
+        startAction = {
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                    contentDescription = stringResource(R.string.online_lyric_debug_close),
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                )
             }
-        )
-        Column(modifier = Modifier.padding(16.dp)) {
+        },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                BlurOverlayDropdownPreference(
+                    title = stringResource(R.string.online_lyric_track_id_platform),
+                    items = providers.map { it.displayName(context) },
+                    selectedIndex = providers.indexOf(provider).coerceAtLeast(0),
+                    enabled = !isFetching,
+                    renderInRootScaffold = false,
+                    onSelectedIndexChange = { index ->
+                        if (provider != providers[index]) input = ""
+                        provider = providers[index]
+                        viewModel.clearTrackIdError()
+                    },
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             TextField(
                 value = input,
-                onValueChange = { input = it; viewModel.clearTrackIdError() },
+                onValueChange = {
+                    input = it
+                    viewModel.clearTrackIdError()
+                },
                 label = stringResource(provider.trackIdLabelResId),
                 singleLine = true,
                 enabled = !isFetching,
                 keyboardOptions = KeyboardOptions(
                     autoCorrectEnabled = false,
-                    keyboardType = if (provider == OnlineLyricProvider.QQMusic || provider == OnlineLyricProvider.Kugou)
-                        KeyboardType.Ascii else KeyboardType.Number
+                    imeAction = ImeAction.Done,
+                    keyboardType = if (provider == OnlineLyricProvider.QQMusic || provider == OnlineLyricProvider.Kugou) {
+                        KeyboardType.Ascii
+                    } else {
+                        KeyboardType.Number
+                    },
                 ),
-                modifier = Modifier.fillMaxWidth()
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (canFetch) {
+                            keyboard?.hide()
+                            viewModel.fetchLyricsById(provider, input)
+                        }
+                    },
+                ),
+                modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Text(stringResource(provider.trackIdHintResId), style = MiuixTheme.textStyles.footnote1)
+            Text(
+                text = stringResource(provider.trackIdHintResId),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
             if (isInstrumental) {
-                Text(stringResource(R.string.online_lyric_track_id_instrumental), style = MiuixTheme.textStyles.footnote1)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.online_lyric_track_id_instrumental),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
             }
-            error?.let { Text(it, color = MiuixTheme.colorScheme.error) }
-            Spacer(modifier = Modifier.height(12.dp))
+            error?.let {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = it,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.error,
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
             Button(
-                onClick = { keyboard?.hide(); viewModel.fetchLyricsById(provider, input) },
-                enabled = !isFetching && !offlineModeEnabled && !isInstrumental && mediaInfo != null && input.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
+                onClick = {
+                    keyboard?.hide()
+                    viewModel.fetchLyricsById(provider, input)
+                },
+                enabled = canFetch,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(stringResource(if (isFetching) R.string.online_lyric_debug_fetching else R.string.online_lyric_track_id_fetch))
+                Text(
+                    stringResource(
+                        if (isFetching) R.string.online_lyric_debug_fetching else R.string.online_lyric_track_id_fetch
+                    )
+                )
             }
         }
     }
@@ -654,11 +846,12 @@ private fun TrackIdInputCard(
 @Composable
 private fun CurrentPlaybackContent(
     albumArt: Bitmap?,
-    title: String,
-    artist: String,
     album: String,
     duration: Long,
-    currentLyric: String
+    currentLyric: String,
+    canOpenLyrics: Boolean,
+    onOpenLyrics: () -> Unit,
+    matchFields: @Composable () -> Unit,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
@@ -676,7 +869,7 @@ private fun CurrentPlaybackContent(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                androidx.compose.material3.Icon(
+                Icon(
                     painter = painterResource(R.drawable.ic_music_note),
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSecondary,
@@ -686,21 +879,7 @@ private fun CurrentPlaybackContent(
         }
         Spacer(modifier = Modifier.size(16.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title.ifBlank { stringResource(R.string.media_control_unknown_title) },
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = artist.ifBlank { stringResource(R.string.media_control_unknown_artist) },
-                fontSize = 14.sp,
-                color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            matchFields()
             Text(
                 text = album.ifBlank { stringResource(R.string.online_lyric_rematch_unknown_album) },
                 fontSize = 13.sp,
@@ -708,7 +887,7 @@ private fun CurrentPlaybackContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = stringResource(R.string.online_lyric_rematch_duration_fmt, formatTime(duration)),
                 fontSize = 13.sp,
@@ -717,17 +896,116 @@ private fun CurrentPlaybackContent(
         }
     }
     Spacer(modifier = Modifier.height(16.dp))
-    Text(
-        text = stringResource(R.string.online_lyric_rematch_current_line),
-        fontSize = 13.sp,
-        color = MiuixTheme.colorScheme.onSurfaceSecondary
-    )
-    Spacer(modifier = Modifier.height(6.dp))
-    Text(
-        text = currentLyric.ifBlank { stringResource(R.string.online_lyric_rematch_no_lyrics) },
-        fontSize = 17.sp,
-        color = MiuixTheme.colorScheme.primary
-    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(
+                enabled = canOpenLyrics,
+                onClickLabel = stringResource(R.string.online_lyric_rematch_current_full_lyrics),
+                onClick = onOpenLyrics,
+            ),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.online_lyric_rematch_current_line),
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                modifier = Modifier.weight(1f),
+            )
+            if (canOpenLyrics) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = currentLyric.ifBlank { stringResource(R.string.online_lyric_rematch_no_lyrics) },
+            fontSize = 17.sp,
+            color = MiuixTheme.colorScheme.primary,
+        )
+    }
+}
+
+private enum class MatchField { Title, Artist }
+
+@Composable
+private fun EditableMatchField(
+    label: String,
+    value: String,
+    fallback: String,
+    textStyle: TextStyle,
+    isEditing: Boolean,
+    enabled: Boolean,
+    onEdit: () -> Unit,
+    onValueChange: (String) -> Unit,
+    onEditingPositioned: (LayoutCoordinates) -> Unit,
+    onFinish: () -> Unit,
+) {
+    if (isEditing && enabled) {
+        val focusRequester = remember { FocusRequester() }
+        val focusManager = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        var hasFocus by remember { mutableStateOf(false) }
+        LaunchedEffect(focusRequester) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = label,
+            useLabelAsPlaceholder = true,
+            textStyle = textStyle,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                focusManager.clearFocus()
+                keyboard?.hide()
+                onFinish()
+            }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .onGloballyPositioned(onEditingPositioned)
+                .focusRequester(focusRequester)
+                .onFocusChanged {
+                    if (hasFocus && !it.isFocused) onFinish()
+                    hasFocus = it.isFocused
+                },
+        )
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(enabled = enabled, onClickLabel = label, onClick = onEdit)
+                .padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = value.ifBlank { fallback },
+                style = textStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (enabled) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Edit),
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
 }
 
 private fun formatTime(ms: Long): String {

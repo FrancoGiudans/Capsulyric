@@ -67,4 +67,24 @@ class HomeLyricPreviewHighlightTest {
             assertEquals(Color.White.copy(alpha = WordProgressCalculator.UNSUNG_ALPHA), styled.spanStyles.last().item.color)
         }
     }
+
+    @Test
+    fun subSequenceAndMapAnnotationsPreserveSpanStyles() {
+        val preview = HomeLyricPreviewDisplay.Preview(
+            "甲乙",
+            SecondaryTextResolver.Resolved(SecondaryTextMode.TRANSLATION, "Translation"),
+        )
+        val color = Color.White
+        val progress = WordProgressCalculator.compute(preview.primary, 0L, 2_000L, syllables, 500L)
+        val styled = highlightLyricPreview(preview, progress, color)
+
+        val primarySlice = styled.subSequence(0, preview.primary.length)
+        assertEquals(preview.primary, primarySlice.text)
+        assertEquals(2, primarySlice.spanStyles.size)
+        assertEquals(styled.spanStyles.size, styled.mapAnnotations { it }.spanStyles.size)
+        assertEquals(
+            primarySlice.spanStyles.map { it.item.color },
+            primarySlice.mapAnnotations { it }.spanStyles.map { it.item.color },
+        )
+    }
 }

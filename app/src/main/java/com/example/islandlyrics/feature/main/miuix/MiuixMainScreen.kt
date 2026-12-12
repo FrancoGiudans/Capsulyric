@@ -24,6 +24,7 @@ package com.example.islandlyrics.feature.main.miuix
 
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import android.graphics.Bitmap
 import com.example.islandlyrics.R
@@ -86,6 +87,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
@@ -99,6 +101,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import androidx.palette.graphics.Palette
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -109,8 +112,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 import com.example.islandlyrics.core.settings.AppPreferences
@@ -407,16 +411,16 @@ internal fun MiuixMainScreen(
                     }
                     Image(
                         bitmap = appIconBitmap.asImageBitmap(),
-                        contentDescription = "App Icon",
+                        contentDescription = stringResource(R.string.main_app_icon_cd),
                         modifier = Modifier.padding(start = 16.dp).size(32.dp).clip(CircleShape)
                     )
                 },
                 actions = {
                     if (isDebugBuild) {
-                        IconButton(onClick = onOpenDebug, modifier = Modifier.padding(end = 12.dp)) {
-                            androidx.compose.material3.Icon(
+                        MiuixTopBarIconButton(onClick = onOpenDebug, legacyModifier = Modifier.padding(end = 12.dp)) {
+                            Icon(
                                 imageVector = Icons.Filled.BugReport,
-                                contentDescription = "Debug Center",
+                                contentDescription = stringResource(R.string.main_debug_center_cd),
                                 tint = MiuixTheme.colorScheme.onBackground
                             )
                         }
@@ -631,12 +635,22 @@ private fun MiuixSessionPagerSection(
     playbackStart: LyricsPlaybackStart?,
     onOpenLyricsPlayback: ((LayoutCoordinates?, LyricsPlaybackStart) -> Unit)?,
 ) {
+    val sessionTokens = remember(sessions) { sessions.map { it.sessionToken } }
+    val pageHeights = remember(compactLandscape) { mutableStateMapOf<Any, Int>() }
+    LaunchedEffect(sessionTokens) {
+        pageHeights.keys.retainAll(sessionTokens.toSet())
+    }
+    val minCardHeight = with(LocalDensity.current) {
+        (pageHeights.values.maxOrNull() ?: 0).toDp()
+    }
     Column {
         HorizontalPager(
             state = pagerState,
             key = { sessions[it].sessionToken },
             pageSpacing = 16.dp,
-            contentPadding = PaddingValues(horizontal = horizontalPagePadding)
+            contentPadding = PaddingValues(horizontal = horizontalPagePadding),
+            beyondViewportPageCount = if (sessions.size > 1) 1 else 0,
+            verticalAlignment = Alignment.Top,
         ) { page ->
             val controller = sessions[page]
             val isPrimary = controller.sessionToken == primaryToken
@@ -660,6 +674,12 @@ private fun MiuixSessionPagerSection(
                     { anchor -> onOpenLyricsPlayback(anchor, playbackStart) }
                 } else {
                     null
+                },
+                minCardHeight = minCardHeight,
+                onContentHeightMeasured = { measured ->
+                    if (pageHeights[controller.sessionToken] != measured) {
+                        pageHeights[controller.sessionToken] = measured
+                    }
                 },
                 compactLandscape = compactLandscape,
             )
@@ -1020,7 +1040,7 @@ private fun MiuixIdleCard(
                         .background(MiuixTheme.colorScheme.secondary),
                     contentAlignment = Alignment.Center
                 ) {
-                    androidx.compose.material3.Icon(
+                    Icon(
                         painter = painterResource(R.drawable.ic_music_note),
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onSecondary,
@@ -1057,6 +1077,8 @@ private fun MiuixMediaSessionCard(
     showOnlineLyricRematch: Boolean,
     onOpenOnlineLyricRematch: () -> Unit,
     onOpenLyricsPlayback: ((LayoutCoordinates?) -> Unit)?,
+    minCardHeight: Dp = 0.dp,
+    onContentHeightMeasured: (Int) -> Unit = {},
     compactLandscape: Boolean = false,
 ) {
     var localMetadata by remember(controller) { mutableStateOf(controller.metadata) }
@@ -1174,7 +1196,12 @@ private fun MiuixMediaSessionCard(
         val artSize = if (compactLandscape) 60.dp else 80.dp
         val badgeSize = if (compactLandscape) 20.dp else 24.dp
         val badgeIconSize = if (compactLandscape) 12.dp else 15.dp
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (compactLandscape) 64.dp else 84.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier
                     .size(artSize)
@@ -1186,7 +1213,7 @@ private fun MiuixMediaSessionCard(
             ) {
                 if (albumArt != null) {
                     Image(
-                        bitmap = albumArt.asImageBitmap(), contentDescription = "Album Art",
+                        bitmap = albumArt.asImageBitmap(), contentDescription = stringResource(R.string.main_album_art_cd),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1195,7 +1222,7 @@ private fun MiuixMediaSessionCard(
                         modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.secondary),
                         contentAlignment = Alignment.Center
                     ) {
-                        androidx.compose.material3.Icon(
+                        Icon(
                             painter = painterResource(R.drawable.ic_music_note), contentDescription = null,
                             tint = MiuixTheme.colorScheme.onSecondary, modifier = Modifier.size(if (compactLandscape) 24.dp else 32.dp)
                         )
@@ -1221,7 +1248,7 @@ private fun MiuixMediaSessionCard(
                             contentScale = ContentScale.Crop
                         )
                     } else {
-                        androidx.compose.material3.Icon(
+                        Icon(
                             painter = painterResource(R.drawable.ic_music_note),
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -1343,7 +1370,7 @@ private fun MiuixMediaSessionCard(
                 modifier = btnModifier.fillMaxWidth()
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Refresh,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -1375,40 +1402,45 @@ private fun MiuixMediaSessionCard(
     val controlsRowContent: @Composable () -> Unit = {
         val playSize = if (compactLandscape) 44.dp else 56.dp
         val iconSize = if (compactLandscape) 26.dp else 32.dp
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { controller.transportControls.skipToPrevious() }) {
-                androidx.compose.material3.Icon(
-                    painter = painterResource(R.drawable.ic_skip_previous), contentDescription = "Previous",
-                    tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(iconSize)
-                )
-            }
-            IconButton(
-                onClick = {
-                    if (isPlaying) controller.transportControls.pause()
-                    else controller.transportControls.play()
-                },
-                modifier = Modifier.size(playSize).background(animatedAccent, CircleShape)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 20.dp else 24.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                androidx.compose.material3.Icon(
-                    painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = Color.White, modifier = Modifier.size(iconSize)
-                )
-            }
-            IconButton(onClick = { controller.transportControls.skipToNext() }) {
-                androidx.compose.material3.Icon(
-                    painter = painterResource(R.drawable.ic_skip_next), contentDescription = "Next",
-                    tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(iconSize)
-                )
+                IconButton(onClick = { controller.transportControls.skipToPrevious() }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_skip_previous), contentDescription = stringResource(R.string.action_previous),
+                        tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(iconSize)
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        if (isPlaying) controller.transportControls.pause()
+                        else controller.transportControls.play()
+                    },
+                    modifier = Modifier.size(playSize).background(animatedAccent, CircleShape)
+                ) {
+                    Icon(
+                        painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+                        contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
+                        tint = Color.White, modifier = Modifier.size(iconSize)
+                    )
+                }
+                IconButton(onClick = { controller.transportControls.skipToNext() }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_skip_next), contentDescription = stringResource(R.string.action_next),
+                        tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(iconSize)
+                    )
+                }
             }
             if (onOpenLyricsPlayback != null) {
-                IconButton(onClick = { onOpenLyricsPlayback(lyricCoordinates) }) {
+                IconButton(
+                    onClick = { onOpenLyricsPlayback(lyricCoordinates) },
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                ) {
                     Icon(
-                        imageVector = MiuixIcons.ExpandMore,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
                         contentDescription = stringResource(R.string.lyrics_playback_open),
                         tint = MiuixTheme.colorScheme.onSurface,
                         // Match the 16 dp path inside the 32 dp skip icon.
@@ -1419,33 +1451,69 @@ private fun MiuixMediaSessionCard(
         }
     }
 
+    val density = LocalDensity.current
+    val cardPadding = if (compactLandscape) 16.dp else 20.dp
+    val verticalPaddingPx = with(density) { (cardPadding * 2).roundToPx() }
+    var topHeightPx by remember(controller, compactLandscape) { mutableIntStateOf(0) }
+    var bottomHeightPx by remember(controller, compactLandscape) { mutableIntStateOf(0) }
+    val reportNaturalHeight = {
+        if (topHeightPx > 0 && bottomHeightPx > 0) {
+            onContentHeightMeasured(topHeightPx + bottomHeightPx + verticalPaddingPx)
+        }
+    }
+
     // ── Clean card — no background image, just palette accent on controls ──
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth().padding(if (compactLandscape) 16.dp else 20.dp)) {
-            if (compactLandscape) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(modifier = Modifier.weight(0.45f)) {
-                        trackHeaderContent()
-                        rematchButtonContent(Modifier.padding(top = 8.dp))
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = minCardHeight)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = minCardHeight)
+                .padding(cardPadding),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged {
+                        topHeightPx = it.height
+                        reportNaturalHeight()
                     }
-                    lyricBlockContent(Modifier.weight(0.55f).heightIn(min = 64.dp))
+            ) {
+                if (compactLandscape) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(0.45f)) {
+                            trackHeaderContent()
+                            rematchButtonContent(Modifier.padding(top = 8.dp))
+                        }
+                        lyricBlockContent(Modifier.weight(0.55f).heightIn(min = 64.dp))
+                    }
+                } else {
+                    trackHeaderContent()
+                    Spacer(modifier = Modifier.height(20.dp))
+                    lyricBlockContent(Modifier.fillMaxWidth().height(90.dp))
+                    rematchButtonContent(Modifier.padding(top = 12.dp))
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged {
+                        bottomHeightPx = it.height
+                        reportNaturalHeight()
+                    }
+                    .padding(top = if (compactLandscape) 10.dp else 16.dp)
+            ) {
                 sliderContent()
-                Spacer(modifier = Modifier.height(8.dp))
-                controlsRowContent()
-            } else {
-                trackHeaderContent()
-                Spacer(modifier = Modifier.height(20.dp))
-                lyricBlockContent(Modifier.fillMaxWidth().height(90.dp))
-                rematchButtonContent(Modifier.padding(top = 12.dp))
-                Spacer(modifier = Modifier.height(16.dp))
-                sliderContent()
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(if (compactLandscape) 8.dp else 12.dp))
                 controlsRowContent()
             }
         }

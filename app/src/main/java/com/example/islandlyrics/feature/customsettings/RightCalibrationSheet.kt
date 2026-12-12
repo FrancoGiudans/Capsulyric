@@ -33,7 +33,8 @@ import java.util.Date
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Preparation and results only. The service owns all background calibration work. */
@@ -185,7 +186,7 @@ internal fun RightCalibrationSheet(miuix: Boolean, onDismiss: () -> Unit) {
     }
     if (miuix) MiuixBlurBottomSheet(show = true, title = stringResource(R.string.right_calibration_title),
         startAction = { IconButton(onClick = ::dismiss) {
-            Icon(MiuixIcons.Close, stringResource(R.string.update_close), tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
+            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Close1), stringResource(R.string.update_close), tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
         } }, onDismissRequest = ::dismiss) {
         MiuixRightCalibrationContent(ring = ring,
             otherModeSaved = store.selected(!ring)?.matches(environment, !ring) == true,

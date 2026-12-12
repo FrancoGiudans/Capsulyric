@@ -149,6 +149,30 @@ class ListeningSyncBackupTest {
         assertNull(listenBrainz.getAccount()?.userName)
     }
 
+    @Test fun materialStyleImportSkipsInvalidValuesAndRestoresValidStyles() = runBlocking {
+        val file = File(files, "material.json")
+        suspend fun restore(value: String, expectedCount: Int) {
+            file.writeText("""{"miuix_material_style":$value}""")
+            val result = SettingsBackupManager.importSelected(context, Uri.fromFile(file), setOf("appearance_blur"))
+            assertTrue(result.error, result.success)
+            assertEquals(expectedCount, result.importedCount)
+        }
+
+        restore("""{"type":"string","value":"soft_glass"}""", 1)
+        assertEquals(MiuixMaterialStyle.SOFT_GLASS, AppPreferences.miuixMaterialStyle(prefs))
+        restore("""{"type":"boolean","value":true}""", 0)
+        restore("true", 0)
+        restore("""{"type":"string","value":"unknown"}""", 0)
+        assertEquals(MiuixMaterialStyle.SOFT_GLASS, AppPreferences.miuixMaterialStyle(prefs))
+        restore("\"frosted_glass\"", 1)
+        assertEquals(MiuixMaterialStyle.FROSTED_GLASS, AppPreferences.miuixMaterialStyle(prefs))
+    }
+
+    @Test fun materialStyleFallsBackWhenStoredTypeIsWrong() {
+        prefs.edit { putBoolean(AppPreferences.Keys.MIUIX_MATERIAL_STYLE, true) }
+        assertEquals(MiuixMaterialStyle.FROSTED_GLASS, AppPreferences.miuixMaterialStyle(prefs))
+    }
+
     @Test fun legacyLastFmOnlyBackupCanStillRestoreCredentialsAndSwitch() = runBlocking {
         lastFm.restoreFromBackup(accountA)
         val uri = Uri.fromFile(File(files, "legacy.json"))

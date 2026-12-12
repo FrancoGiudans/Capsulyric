@@ -622,7 +622,12 @@ class OnlineLyricDebugViewModelTest {
                 flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
             }
             instrumentation.waitForIdleSync()
-            clickLabel(activity.getString(R.string.online_lyric_rematch_current_playback_action), scroll = true)
+            val rematchAction = if (miuix) {
+                R.string.online_lyric_rematch_action
+            } else {
+                R.string.online_lyric_rematch_current_playback_action
+            }
+            clickLabel(activity.getString(rematchAction), scroll = true)
             awaitAttempt(vm, fast)
             clickLabel("Fixture fast lyric", scroll = true)
             eventually { vm.dialogAttempt.value?.attempt?.provider == fast }
@@ -652,6 +657,8 @@ class OnlineLyricDebugViewModelTest {
             }
             labels = nodes.mapNotNull { it.text?.toString() ?: it.contentDescription?.toString() }
             var node = nodes.firstOrNull {
+                it.text?.toString() == label || it.contentDescription?.toString() == label
+            } ?: nodes.firstOrNull {
                 it.text?.contains(label) == true || it.contentDescription?.contains(label) == true
             }
             while (node != null && !node.isClickable) node = node.parent

@@ -33,48 +33,85 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.islandlyrics.R
+import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
+import com.example.islandlyrics.ui.miuix.blur.rememberMiuixOverlayBackdrop
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.glassBottomSheetSurface
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
+import top.yukonga.miuix.kmp.layout.SheetMotion
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 @Composable
 internal fun LyricsPlaybackSettingsSheet(
     show: Boolean,
     prefs: SharedPreferences,
+    playbackBackdrop: Backdrop,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
     onOpenOnlineLyricRematch: (() -> Unit)?,
 ) {
+    val backdrop = rememberMiuixOverlayBackdrop(playbackBackdrop)
+    val useGlassSurface = isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()
     OverlayBottomSheet(
         show = show,
         title = stringResource(R.string.settings_fullscreen_playback),
         onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
         renderInRootScaffold = false,
+        dimColor = if (useGlassSurface) GlassBottomSheetDefaults.ScrimColor else MiuixTheme.colorScheme.windowDimming,
+        motion = if (useGlassSurface) SheetMotion.Glass else SheetMotion.Default,
+        surface = if (useGlassSurface) glassBottomSheetSurface(backdrop = backdrop) else null,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (onOpenOnlineLyricRematch != null) {
-                Card(Modifier.fillMaxWidth()) {
-                    ArrowPreference(
-                        title = stringResource(R.string.online_lyric_rematch_entry),
-                        onClick = onOpenOnlineLyricRematch,
-                    )
+                if (useGlassSurface) {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        ArrowPreference(
+                            title = stringResource(R.string.online_lyric_rematch_entry),
+                            onClick = onOpenOnlineLyricRematch,
+                        )
+                    }
+                } else {
+                    Card(Modifier.fillMaxWidth()) {
+                        ArrowPreference(
+                            title = stringResource(R.string.online_lyric_rematch_entry),
+                            onClick = onOpenOnlineLyricRematch,
+                        )
+                    }
                 }
             }
-            Card(Modifier.fillMaxWidth()) {
-                LyricsPlaybackSettings(prefs, renderInRootScaffold = false)
+            if (useGlassSurface) {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    LyricsPlaybackSettings(prefs, renderInRootScaffold = false)
+                }
+            } else {
+                Card(Modifier.fillMaxWidth()) {
+                    LyricsPlaybackSettings(prefs, renderInRootScaffold = false)
+                }
             }
         }
     }
 }
 
 @Composable
-internal fun LyricsPlaybackVolumeSheet(show: Boolean, onDismiss: () -> Unit) {
+internal fun LyricsPlaybackVolumeSheet(
+    show: Boolean,
+    playbackBackdrop: Backdrop,
+    onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
+) {
     val activity = LocalActivity.current
     val stream = AudioManager.STREAM_MUSIC
     if (show && activity != null) {
@@ -85,12 +122,18 @@ internal fun LyricsPlaybackVolumeSheet(show: Boolean, onDismiss: () -> Unit) {
         }
     }
     val title = stringResource(R.string.lyrics_playback_volume)
+    val backdrop = rememberMiuixOverlayBackdrop(playbackBackdrop)
+    val useGlassSurface = isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()
     OverlayBottomSheet(
         show = show,
         title = title,
         insideMargin = DpSize(BottomSheetDefaults.insideMargin.width, 24.dp),
         onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
         renderInRootScaffold = false,
+        dimColor = if (useGlassSurface) GlassBottomSheetDefaults.ScrimColor else MiuixTheme.colorScheme.windowDimming,
+        motion = if (useGlassSurface) SheetMotion.Glass else SheetMotion.Default,
+        surface = if (useGlassSurface) glassBottomSheetSurface(backdrop = backdrop) else null,
     ) {
         val context = LocalContext.current
         val audioManager = remember(context) { context.getSystemService(AudioManager::class.java) }

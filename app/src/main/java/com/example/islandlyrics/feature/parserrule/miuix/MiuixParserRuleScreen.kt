@@ -62,8 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Help
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Help
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
@@ -75,6 +76,8 @@ import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
+import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.navigation.OverlaySheetHost
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -248,24 +251,20 @@ fun MiuixParserRuleScreen(
                     scrollBehavior = scrollBehavior,
                     navigationIcon = if (showBackButton) {
                         {
-                            IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
-                                Icon(
-                                    imageVector = MiuixIcons.Back,
-                                    contentDescription = "Back",
-                                    tint = MiuixTheme.colorScheme.onBackground
-                                )
+                            MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
+                                MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                             }
                         }
                     } else {
                         {}
                     },
                     actions = {
-                        IconButton(onClick = {
+                        MiuixTopBarIconButton(onClick = {
                             onOpenFaq?.invoke()
                                 ?: context.startActivity(android.content.Intent(context, com.example.islandlyrics.feature.faq.FAQActivity::class.java))
-                        }, modifier = Modifier.padding(end = 12.dp)) {
+                        }, legacyModifier = Modifier.padding(end = 12.dp)) {
                             Icon(
-                                imageVector = MiuixIcons.Help,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Help),
                                 contentDescription = stringResource(R.string.faq_title),
                                 tint = MiuixTheme.colorScheme.onBackground
                             )

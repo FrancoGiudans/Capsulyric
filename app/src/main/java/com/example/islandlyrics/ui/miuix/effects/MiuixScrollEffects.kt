@@ -75,9 +75,17 @@ fun Modifier.miuixPageScroll(
     enableFillMaxHeight: Boolean = false,
 ): Modifier = composed {
     val enableScrollEndHaptic = rememberLabScrollEndHapticEnabled()
+    val overscrollOffsetHandler: ((Float) -> Unit)? = if (enableTopAppBarScroll && scrollBehavior != null) {
+        val state = scrollBehavior.state
+        remember(state) {
+            { offset: Float -> state.overscrollOffset = offset }
+        }
+    } else {
+        null
+    }
     this
         .then(if (enableScrollEndHaptic) Modifier.edgeScrollEndHaptic() else Modifier)
-        .overScrollVertical()
+        .overScrollVertical(onOffsetChanged = overscrollOffsetHandler)
         .then(if (enableTopAppBarScroll && scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
         .then(if (enableFillMaxHeight) Modifier.fillMaxHeight() else Modifier)
 }
