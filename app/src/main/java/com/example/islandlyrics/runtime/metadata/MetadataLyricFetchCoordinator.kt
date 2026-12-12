@@ -28,6 +28,7 @@ import com.example.islandlyrics.lyrics.online.selection.CandidateMatcher
 import com.example.islandlyrics.lyrics.source.LocalLyricSource
 import com.example.islandlyrics.lyrics.source.OnlineLyricSource
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.lyrics.state.matchesTrack
 import com.example.islandlyrics.rules.ParserRuleHelper
 
 internal fun hasCurrentSuperLyricTimeline(
@@ -63,22 +64,7 @@ internal fun needsMetadataStabilizationDelay(info: LyricRepository.MediaInfo): B
 internal fun isSameTrackForOnlineFetch(
     expected: LyricRepository.MediaInfo,
     current: LyricRepository.MediaInfo?
-): Boolean {
-    if (current == null) return false
-    if (expected.packageName != current.packageName ||
-        expected.title != current.title ||
-        expected.artist != current.artist
-    ) {
-        return false
-    }
-    if (expected.mediaId.isNotBlank() &&
-        current.mediaId.isNotBlank() &&
-        expected.mediaId != current.mediaId
-    ) {
-        return false
-    }
-    return true
-}
+): Boolean = current != null && expected.matchesTrack(current)
 
 internal fun isMetadataEnrichedForSameTrack(
     previous: LyricRepository.MediaInfo?,

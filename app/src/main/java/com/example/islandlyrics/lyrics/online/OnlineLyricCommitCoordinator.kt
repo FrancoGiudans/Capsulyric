@@ -1,7 +1,7 @@
 package com.example.islandlyrics.lyrics.online
 
 import com.example.islandlyrics.lyrics.state.LyricRepository
-import com.example.islandlyrics.runtime.metadata.isSameTrackForOnlineFetch
+import com.example.islandlyrics.lyrics.state.TrackChangeDetector
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -12,7 +12,7 @@ internal class OnlineLyricCommitCoordinator {
     enum class MainSelectionUpdate { KEEP, MANUAL, AUTOMATIC }
 
     private val commits = Mutex()
-    private var metadata: LyricRepository.MediaInfo? = null
+    private val trackChangeDetector = TrackChangeDetector()
     private var track = 0L
     private var revision = 0L
     private var hasPageResult = false
@@ -21,13 +21,7 @@ internal class OnlineLyricCommitCoordinator {
         private set
 
     fun observeTrack(next: LyricRepository.MediaInfo?) {
-        val previous = metadata
-        if (previous != null && isSameTrackForOnlineFetch(previous, next)) {
-            if (next != null && next.mediaId.isNotBlank()) metadata = next
-            return
-        }
-        if (next == null && previous == null) return
-        metadata = next
+        if (!trackChangeDetector.didTrackChange(next)) return
         track++
         page++
         revision = 0

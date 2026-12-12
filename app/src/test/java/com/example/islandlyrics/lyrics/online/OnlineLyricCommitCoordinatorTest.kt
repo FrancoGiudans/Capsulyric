@@ -3,6 +3,7 @@ package com.example.islandlyrics.lyrics.online
 import com.example.islandlyrics.lyrics.online.OnlineLyricCommitCoordinator.MainSelectionUpdate
 import com.example.islandlyrics.lyrics.online.OnlineLyricCommitCoordinator.Outcome
 import com.example.islandlyrics.lyrics.state.LyricRepository.MediaInfo
+import com.example.islandlyrics.runtime.metadata.isSameTrackForOnlineFetch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -11,6 +12,24 @@ import org.junit.Test
 
 class OnlineLyricCommitCoordinatorTest {
     private val first = MediaInfo("Title", "Artist", "test.player", 0)
+
+    @Test fun sameTitleVersionChangeInvalidatesPendingLyrics() = runBlocking {
+        val original = first.copy(mediaId = "1", mediaUri = "file:///a")
+        for (next in listOf(original.copy(mediaId = "2"), original.copy(mediaUri = "file:///b"))) {
+            val commits = OnlineLyricCommitCoordinator()
+            commits.observeTrack(first)
+            val ticket = commits.ticket()
+            commits.observeTrack(original.copy(mediaId = ""))
+            commits.observeTrack(original.copy(mediaUri = ""))
+            commits.observeTrack(first.copy(duration = 1234))
+            assertTrue(commits.samePlayback(ticket))
+            assertTrue(isSameTrackForOnlineFetch(first, original))
+            assertFalse(isSameTrackForOnlineFetch(original, next))
+            commits.observeTrack(next)
+            assertEquals(Outcome.OBSOLETE, commits.background(ticket) { fail("Published stale lyrics") })
+            assertEquals(Outcome.PUBLISHED, commits.background(commits.ticket()) {})
+        }
+    }
 
     @Test fun pendingAndNewAutomaticFetchesRespectAManualCommit() = runBlocking {
         val commits = OnlineLyricCommitCoordinator().apply { observeTrack(first) }
