@@ -13,6 +13,7 @@ import com.example.islandlyrics.feature.settings.ImportTaskUiState
 import com.example.islandlyrics.feature.settings.LyrimuseImportUiState
 import com.example.islandlyrics.feature.settings.ThirdPartyImportUiState
 import com.example.islandlyrics.lyrics.importer.LyricifyImportMode
+import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
@@ -20,7 +21,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun MiuixThirdPartyImportDialogs(ui: ThirdPartyImportUiState) {
-    MiuixBlurDialog(
+    MiuixBlurBottomSheet(
         show = ui.showSources,
         title = stringResource(R.string.settings_import_other_apps),
         onDismissRequest = ui.dismissSources,
@@ -28,17 +29,13 @@ internal fun MiuixThirdPartyImportDialogs(ui: ThirdPartyImportUiState) {
         Column(Modifier.fillMaxWidth()) {
             TextButton(
                 text = stringResource(R.string.lyrimuse_import_title),
-                onClick = {
-                    ui.selectLyrimuse()
-                },
+                onClick = ui.selectLyrimuse,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
             TextButton(
                 text = stringResource(R.string.lab_lyricify_import_button),
-                onClick = {
-                    ui.selectLyricify()
-                },
+                onClick = ui.selectLyricify,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))

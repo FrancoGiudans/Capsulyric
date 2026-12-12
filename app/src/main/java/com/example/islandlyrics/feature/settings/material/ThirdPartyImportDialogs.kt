@@ -19,35 +19,34 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.window.DialogProperties
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ThirdPartyImportDialogs(ui: ThirdPartyImportUiState) {
     if (ui.showSources) {
-        MaterialBlurAlertDialog(
+        ModalBottomSheet(
             onDismissRequest = ui.dismissSources,
-            title = { Text(stringResource(R.string.settings_import_other_apps)) },
-            text = {
-                Column {
-                    TextButton(
-                        onClick = {
-                            ui.selectLyrimuse()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(stringResource(R.string.lyrimuse_import_title)) }
-                    TextButton(
-                        onClick = {
-                            ui.selectLyricify()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(stringResource(R.string.lab_lyricify_import_button)) }
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.settings_import_other_apps),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                FilledTonalButton(onClick = ui.selectLyrimuse, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.lyrimuse_import_title))
                 }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = ui.dismissSources) {
+                FilledTonalButton(onClick = ui.selectLyricify, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.lab_lyricify_import_button))
+                }
+                TextButton(onClick = ui.dismissSources, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(android.R.string.cancel))
                 }
-            },
-        )
+            }
+        }
     }
     LyricImportModeDialog(
         show = ui.showLyricifyOptions,
