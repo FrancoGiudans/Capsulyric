@@ -276,7 +276,7 @@ internal fun SettingsScreen(
     }
 
     // Backup category selection states
-    var showExportCategoryDialog by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
     var selectedExportCategories by remember {
         mutableStateOf(BackupCategories.ALL_CATEGORIES.flatMap { c ->
             if (c.subGroups.isNotEmpty()) c.subGroups.map { it.id } else listOf(c.id)
@@ -618,7 +618,7 @@ internal fun SettingsScreen(
                             showHideLauncherDialog = true
                         }
                     }
-                    MainSettingsDialogType.BACKUP_EXPORT -> showExportCategoryDialog = true
+                    MainSettingsDialogType.BACKUP_EXPORT -> showExportSheet = true
                     MainSettingsDialogType.BACKUP_IMPORT -> {
                         importSettingsLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
                     }
@@ -1120,7 +1120,7 @@ internal fun SettingsScreen(
                         summary = stringResource(R.string.settings_backup_export_desc),
                         icon = Icons.Filled.Upload,
                         onClick = {
-                            if (!thirdPartyImporter.importing) showExportCategoryDialog = true
+                            if (!thirdPartyImporter.importing) showExportSheet = true
                         }
                     )
                     SettingsCardDivider()
@@ -1381,28 +1381,13 @@ internal fun SettingsScreen(
             )
         }
 
-        // Backup category export dialog
-        if (showExportCategoryDialog) {
-            val publicCategories = BackupCategories.ALL_CATEGORIES.map { cat ->
-                if (cat.id == "parser_rules") {
-                    cat.copy(subGroups = BackupCategories.parserAppSubGroups(context))
-                } else cat
-            }
-            val categories = publicCategories + BackupCategories.LOCAL_LISTENING + listOfNotNull(
-                SettingsBackupManager.sensitiveExportCategory(context)
-            )
-            val allLeafIds = publicCategories.flatMap { c ->
-                if (c.subGroups.isNotEmpty()) c.subGroups.map { it.id } else listOf(c.id)
-            }.toSet()
-            BackupCategoryDialog(
-                titleRes = R.string.backup_dialog_export_title,
-                categories = categories,
-                initialSelected = allLeafIds,
+        if (showExportSheet) {
+            BackupExportSheet(
                 onConfirm = { selected ->
                     val sensitiveItemIds = SettingsBackupManager.selectedSensitiveItemIds(selected)
                     selectedExportCategories = selected - sensitiveItemIds
                     selectedSensitiveExportItems = sensitiveItemIds
-                    showExportCategoryDialog = false
+                    showExportSheet = false
                     if (sensitiveItemIds.isEmpty()) {
                         exportSettingsLauncher.launch(SettingsBackupManager.buildExportFileName())
                     } else {
@@ -1411,7 +1396,7 @@ internal fun SettingsScreen(
                 },
                 onDismiss = {
                     selectedSensitiveExportItems = emptySet()
-                    showExportCategoryDialog = false
+                    showExportSheet = false
                 }
             )
         }

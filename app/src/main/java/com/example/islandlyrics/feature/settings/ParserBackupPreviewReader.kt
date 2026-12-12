@@ -38,8 +38,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
+internal fun createExportSelection(context: Context): BackupCategorySelection {
+    val publicCategories = BackupCategories.ALL_CATEGORIES.map { category ->
+        if (category.id == "parser_rules") {
+            category.copy(subGroups = BackupCategories.parserAppSubGroups(context))
+        } else category
+    }
+    val categories = publicCategories + BackupCategories.LOCAL_LISTENING +
+        listOfNotNull(SettingsBackupManager.sensitiveExportCategory(context))
+    val defaults = publicCategories.flatMap { category ->
+        if (category.subGroups.isEmpty()) listOf(category.id) else category.subGroups.map { it.id }
+    }.toSet()
+    return BackupCategorySelection(categories, defaults)
+}
+
 internal class BackupCategorySelection(
-    categories: List<BackupCategories.Category>,
+    val categories: List<BackupCategories.Category>,
     initialSelected: Set<String>,
 ) {
     private val selectable = categories.flatMap(::leaves).toSet()

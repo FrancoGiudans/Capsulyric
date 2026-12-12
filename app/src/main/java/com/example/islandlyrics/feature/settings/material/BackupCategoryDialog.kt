@@ -39,6 +39,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
@@ -48,6 +49,7 @@ import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.BackupCategories
 import com.example.islandlyrics.core.settings.SettingsBackupManager.ListeningImportMode
 import com.example.islandlyrics.feature.settings.BackupCategorySelection
+import com.example.islandlyrics.feature.settings.createExportSelection
 
 /**
  * Material3 dialog for selecting backup categories with per-subgroup checkboxes.
@@ -69,104 +71,12 @@ fun BackupCategoryDialog(
     onDismiss: () -> Unit,
 ) {
     val selection = remember(categories, initialSelected) { BackupCategorySelection(categories, initialSelected) }
-    val expanded = remember { mutableStateMapOf(BackupCategories.LISTENING_CATEGORY_ID to true) }
     MaterialBlurAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(titleRes)) },
         text = {
             Column(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().clickable { selection.toggleAll() }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    TriStateCheckbox(
-                        state = when {
-                            selection.allBulkSelected -> ToggleableState.On
-                            selection.anyBulkSelected -> ToggleableState.Indeterminate
-                            else -> ToggleableState.Off
-                        },
-                        onClick = null,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(if (selection.allBulkSelected) R.string.backup_dialog_deselect_all
-                        else R.string.backup_dialog_select_all), style = MaterialTheme.typography.bodyMedium)
-                }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(categories, key = { it.id }) { category ->
-                        val hasChildren = category.subGroups.isNotEmpty()
-                        val isExpanded = expanded[category.id] == true
-                        val canSelect = !hasChildren || category.subGroups.any { !it.requiresUpgrade }
-                        Column {
-                            Row(
-                                Modifier.fillMaxWidth().clickable(enabled = canSelect) {
-                                    selection.setCategory(category, !selection.all(category))
-                                }.padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (hasChildren) TriStateCheckbox(
-                                    state = when {
-                                        selection.all(category) -> ToggleableState.On
-                                        selection.any(category) -> ToggleableState.Indeterminate
-                                        else -> ToggleableState.Off
-                                    },
-                                    onClick = null,
-                                    enabled = canSelect,
-                                ) else Checkbox(checked = selection.all(category), onCheckedChange = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text(categoryLabel(category.id), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (hasChildren) FontWeight.Medium else FontWeight.Normal)
-                                if (hasChildren) IconButton(onClick = { expanded[category.id] = !isExpanded }) {
-                                    Icon(
-                                        if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                                        stringResource(if (isExpanded) R.string.backup_dialog_collapse_category
-                                            else R.string.backup_dialog_expand_category),
-                                    )
-                                }
-                            }
-                            AnimatedVisibility(isExpanded && hasChildren, enter = expandVertically(), exit = shrinkVertically()) {
-                                Column(Modifier.padding(start = 32.dp)) {
-                                    if (category.id == BackupCategories.LISTENING_CATEGORY_ID) {
-                                        Text(stringResource(R.string.backup_listening_privacy), style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    for (leaf in category.subGroups) {
-                                        Row(Modifier.fillMaxWidth().clickable(enabled = !leaf.requiresUpgrade) {
-                                            selection.setLeaf(leaf.id, leaf.id !in selection.selected)
-                                        }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Checkbox(leaf.id in selection.selected, onCheckedChange = null, enabled = !leaf.requiresUpgrade)
-                                            Spacer(Modifier.width(4.dp))
-                                            Column(Modifier.weight(1f)) {
-                                                val label = leaf.labelOverride ?: subGroupLabel(leaf.id)
-                                                Text(leaf.itemCount?.let { stringResource(R.string.backup_listening_item_count, label, it) }
-                                                    ?: label, style = MaterialTheme.typography.bodySmall)
-                                                if (leaf.requiresUpgrade) Text(stringResource(R.string.backup_listening_upgrade),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
-                                    }
-                                    if (category.id == BackupCategories.LISTENING_CATEGORY_ID &&
-                                        selection.hasListening && listeningMode != null
-                                    ) {
-                                        Text(stringResource(R.string.backup_listening_restore_mode), style = MaterialTheme.typography.titleSmall)
-                                        ListeningImportMode.entries.forEach { mode ->
-                                            Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton) {
-                                                onListeningModeChange(mode)
-                                            }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                RadioButton(selected = listeningMode == mode, onClick = null)
-                                                Text(stringResource(if (mode == ListeningImportMode.Merge) R.string.backup_listening_merge
-                                                    else R.string.backup_listening_replace), Modifier.weight(1f),
-                                                    style = MaterialTheme.typography.bodySmall)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                Text(stringResource(R.string.backup_dialog_selected_count, selection.selected.size, selection.totalCount),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp))
+                BackupCategoryContent(selection, Modifier.heightIn(max = 320.dp), listeningMode, onListeningModeChange)
             }
         },
         confirmButton = { TextButton(onClick = { onConfirm(selection.selected) }, enabled = selection.selected.isNotEmpty()) {
@@ -174,6 +84,136 @@ fun BackupCategoryDialog(
         } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.backup_dialog_cancel)) } },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BackupExportSheet(
+    onConfirm: (Set<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val selection = remember(context) { createExportSelection(context) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+            Text(stringResource(R.string.backup_dialog_export_title), style = MaterialTheme.typography.titleLarge)
+            BackupCategoryContent(selection, Modifier.weight(1f, fill = false))
+            Row(
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            ) {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.backup_dialog_cancel)) }
+                Button(onClick = { onConfirm(selection.selected) }, enabled = selection.selected.isNotEmpty()) {
+                    Text(stringResource(R.string.backup_dialog_confirm))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupCategoryContent(
+    selection: BackupCategorySelection,
+    listModifier: Modifier,
+    listeningMode: ListeningImportMode? = null,
+    onListeningModeChange: (ListeningImportMode) -> Unit = {},
+) {
+    val expanded = remember { mutableStateMapOf(BackupCategories.LISTENING_CATEGORY_ID to true) }
+    Row(Modifier.fillMaxWidth().clickable { selection.toggleAll() }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        TriStateCheckbox(
+            state = when {
+                selection.allBulkSelected -> ToggleableState.On
+                selection.anyBulkSelected -> ToggleableState.Indeterminate
+                else -> ToggleableState.Off
+            },
+            onClick = null,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(if (selection.allBulkSelected) R.string.backup_dialog_deselect_all
+            else R.string.backup_dialog_select_all), style = MaterialTheme.typography.bodyMedium)
+    }
+    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    LazyColumn(listModifier) {
+        items(selection.categories, key = { it.id }) { category ->
+            val hasChildren = category.subGroups.isNotEmpty()
+            val isExpanded = expanded[category.id] == true
+            val canSelect = !hasChildren || category.subGroups.any { !it.requiresUpgrade }
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = canSelect) {
+                        selection.setCategory(category, !selection.all(category))
+                    }.padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasChildren) TriStateCheckbox(
+                        state = when {
+                            selection.all(category) -> ToggleableState.On
+                            selection.any(category) -> ToggleableState.Indeterminate
+                            else -> ToggleableState.Off
+                        },
+                        onClick = null,
+                        enabled = canSelect,
+                    ) else Checkbox(checked = selection.all(category), onCheckedChange = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text(categoryLabel(category.id), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (hasChildren) FontWeight.Medium else FontWeight.Normal)
+                    if (hasChildren) IconButton(onClick = { expanded[category.id] = !isExpanded }) {
+                        Icon(
+                            if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                            stringResource(if (isExpanded) R.string.backup_dialog_collapse_category
+                                else R.string.backup_dialog_expand_category),
+                        )
+                    }
+                }
+                AnimatedVisibility(isExpanded && hasChildren, enter = expandVertically(), exit = shrinkVertically()) {
+                    Column(Modifier.padding(start = 32.dp)) {
+                        if (category.id == BackupCategories.LISTENING_CATEGORY_ID) {
+                            Text(stringResource(R.string.backup_listening_privacy), style = MaterialTheme.typography.bodySmall)
+                        }
+                        for (leaf in category.subGroups) {
+                            Row(Modifier.fillMaxWidth().clickable(enabled = !leaf.requiresUpgrade) {
+                                selection.setLeaf(leaf.id, leaf.id !in selection.selected)
+                            }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(leaf.id in selection.selected, onCheckedChange = null, enabled = !leaf.requiresUpgrade)
+                                Spacer(Modifier.width(4.dp))
+                                Column(Modifier.weight(1f)) {
+                                    val label = leaf.labelOverride ?: subGroupLabel(leaf.id)
+                                    Text(leaf.itemCount?.let { stringResource(R.string.backup_listening_item_count, label, it) }
+                                        ?: label, style = MaterialTheme.typography.bodySmall)
+                                    if (leaf.requiresUpgrade) Text(stringResource(R.string.backup_listening_upgrade),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        if (category.id == BackupCategories.LISTENING_CATEGORY_ID &&
+                            selection.hasListening && listeningMode != null
+                        ) {
+                            Text(stringResource(R.string.backup_listening_restore_mode), style = MaterialTheme.typography.titleSmall)
+                            ListeningImportMode.entries.forEach { mode ->
+                                Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton) {
+                                    onListeningModeChange(mode)
+                                }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(selected = listeningMode == mode, onClick = null)
+                                    Text(stringResource(if (mode == ListeningImportMode.Merge) R.string.backup_listening_merge
+                                        else R.string.backup_listening_replace), Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    Text(stringResource(R.string.backup_dialog_selected_count, selection.selected.size, selection.totalCount),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp))
 }
 
 @Composable
