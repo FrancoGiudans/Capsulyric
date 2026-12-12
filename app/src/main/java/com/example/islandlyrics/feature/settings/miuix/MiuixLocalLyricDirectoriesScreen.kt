@@ -22,6 +22,9 @@
 
 package com.example.islandlyrics.feature.settings.miuix
 
+import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.PaddingValues
@@ -59,15 +62,17 @@ fun MiuixLocalLyricDirectoriesScreen(
     val context = LocalContext.current
     val state = rememberLocalLyricDirectoriesState()
 
+    val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     MiuixBlurScaffold(
         topBar = {
             MiuixBlurTopAppBar(
+                scrollBehavior = scrollBehavior,
                 title = stringResource(R.string.settings_local_lyrics_title),
                 largeTitle = stringResource(R.string.settings_local_lyrics_title),
                 navigationIcon = {
                     if (showBackButton) {
                         MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
-                            MiuixBackIcon(contentDescription = "Back")
+                            MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 }
@@ -87,7 +92,7 @@ fun MiuixLocalLyricDirectoriesScreen(
                 0.dp
             }
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().miuixPageScroll(scrollBehavior),
                 contentPadding = padding.adaptiveContentPadding(
                     layoutDirection = layoutDirection,
                     extraTop = 12.dp,

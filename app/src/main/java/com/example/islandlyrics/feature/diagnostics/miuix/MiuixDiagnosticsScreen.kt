@@ -42,7 +42,6 @@ import com.example.islandlyrics.BuildConfig
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.feature.logviewer.LogViewerActivity
 import com.example.islandlyrics.feature.oobe.OobeActivity
-import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -204,7 +203,7 @@ fun MiuixDiagnosticsScreen(
                                 .align(Alignment.CenterEnd)
                                 .padding(end = 12.dp)
                         ) {
-                            androidx.compose.material3.Icon(
+                            Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = stringResource(R.string.diag_btn_refresh),
                                 tint = MiuixTheme.colorScheme.primary
@@ -243,19 +242,12 @@ fun MiuixDiagnosticsScreen(
             item { Spacer(modifier = Modifier.height(24.dp)) }
 
             item {
-                androidx.compose.material3.TextButton(
+                TextButton(
+                    text = stringResource(R.string.btn_disable_diagnostics),
                     onClick = { showDisableDialog.value = true },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                        contentColor = MiuixTheme.colorScheme.error
-                    )
-                ) {
-                    androidx.compose.material3.Text(
-                        text = stringResource(R.string.btn_disable_diagnostics),
-                        fontSize = 15.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
-                    )
-                }
+                    colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
+                )
             }
         }
         }

@@ -81,7 +81,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
@@ -488,7 +487,7 @@ fun MiuixCustomSettingsScreen(
                                 onClick = onBack,
                                 legacyModifier = Modifier.padding(start = 12.dp)
                             ) {
-                                MiuixBackIcon(contentDescription = "Back")
+                                MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                             }
                         }
                     } else {

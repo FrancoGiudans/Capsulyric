@@ -22,6 +22,7 @@
 
 package com.example.islandlyrics.feature.logviewer.miuix
 
+import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackHandler
 import com.example.islandlyrics.core.logging.AppLogger
 import com.example.islandlyrics.core.logging.LogManager
@@ -309,7 +310,7 @@ fun MiuixLogViewerScreen(
                     // List
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().miuixPageScroll(scrollBehavior),
                         contentPadding = PaddingValues(top = 8.dp, bottom = bottomPadding + 80.dp)
                     ) {
                         if (logs.isEmpty()) {

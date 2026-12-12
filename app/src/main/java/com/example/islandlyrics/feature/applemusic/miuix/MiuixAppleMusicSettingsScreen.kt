@@ -197,7 +197,7 @@ fun MiuixAppleMusicSettingsScreen(
                 navigationIcon = {
                     if (showBackButton) {
                         MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
-                            MiuixBackIcon(contentDescription = "Back")
+                            MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 }

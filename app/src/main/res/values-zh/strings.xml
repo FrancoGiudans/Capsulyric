@@ -2023,4 +2023,8 @@
     <string name="local_listening_avatar_open_failed">无法打开所选图片。</string>
     <string name="local_listening_avatar_remove">移除头像</string>
     <string name="local_listening_avatar_save_failed">无法将所选图片保存为头像。</string>
+    <string name="action_back">返回</string>
+    <string name="action_more">更多选项</string>
+    <string name="action_dismiss">关闭</string>
+    <string name="media_status">播放状态</string>
 </resources>

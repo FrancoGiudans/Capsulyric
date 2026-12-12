@@ -676,7 +676,7 @@ internal fun MiuixSettingsScreen(
                 navigationIcon = if (showBackButton) {
                     {
                         MiuixTopBarIconButton(onClick = { (context as? Activity)?.finish() }, legacyModifier = Modifier.padding(start = 12.dp)) {
-                            MiuixBackIcon(contentDescription = "Back")
+                            MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 } else {

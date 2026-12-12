@@ -2011,4 +2011,8 @@ Within the log interface, select the share/export icon. You can specify a timefr
     <string name="local_listening_avatar_open_failed">Could not open the selected image.</string>
     <string name="local_listening_avatar_remove">Remove avatar</string>
     <string name="local_listening_avatar_save_failed">Could not save the selected image as an avatar.</string>
+    <string name="action_back">Back</string>
+    <string name="action_more">More options</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="media_status">Playback status</string>
 </resources>

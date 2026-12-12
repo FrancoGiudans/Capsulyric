@@ -40,7 +40,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Delete
@@ -200,7 +199,7 @@ fun MiuixParserRuleEditorScreen(
                             },
                             legacyModifier = Modifier.padding(start = 12.dp)
                         ) {
-                            MiuixBackIcon(contentDescription = "返回")
+                            MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 } else {
@@ -252,7 +251,7 @@ fun MiuixParserRuleEditorScreen(
                     ) {
                         Icon(
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
-                            contentDescription = "更多",
+                            contentDescription = stringResource(R.string.action_more),
                             tint = MiuixTheme.colorScheme.onBackground
                         )
                     }
@@ -573,7 +572,7 @@ fun MiuixParserRuleSourceConfigScreen(
                         onClick = onBack,
                         legacyModifier = Modifier.padding(start = 12.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = MiuixTheme.colorScheme.onBackground)
+                        MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                     }
                 }
             )
@@ -883,7 +882,7 @@ private fun MiuixSwitchArrowPreference(
                 enabled = enabled,
                 modifier = Modifier.align(Alignment.CenterVertically)
             ) {
-                androidx.compose.material3.Icon(
+                Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = if (enabled) MiuixTheme.colorScheme.onSurface

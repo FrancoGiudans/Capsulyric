@@ -694,7 +694,7 @@ fun MiuixMediaControlDialog(
                                     ) {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_info),
-                                            contentDescription = "Status",
+                                            contentDescription = stringResource(R.string.media_status),
                                             tint = MiuixTheme.colorScheme.onSurfaceSecondary,
                                             modifier = Modifier.size(18.dp),
                                         )
@@ -1078,7 +1078,7 @@ private fun MiuixMediaSessionLayout(
             if (albumArtBitmap != null) {
                 Image(
                     bitmap = albumArtBitmap.asImageBitmap(),
-                    contentDescription = "Album Art",
+                    contentDescription = stringResource(R.string.main_album_art_cd),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -1176,7 +1176,7 @@ private fun MiuixMediaSessionLayout(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_skip_previous),
-                            contentDescription = "Previous",
+                            contentDescription = stringResource(R.string.action_previous),
                             tint = MiuixTheme.colorScheme.onSurface,
                             modifier = Modifier.size(if (compactLandscape) 24.dp else 28.dp),
                         )
@@ -1203,7 +1203,7 @@ private fun MiuixMediaSessionLayout(
                     ) {
                         Icon(
                             painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
-                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
                             tint = MiuixTheme.colorScheme.onSurface,
                             modifier = Modifier.size(if (compactLandscape) 30.dp else 36.dp),
                         )
@@ -1216,7 +1216,7 @@ private fun MiuixMediaSessionLayout(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_skip_next),
-                            contentDescription = "Next",
+                            contentDescription = stringResource(R.string.action_next),
                             tint = MiuixTheme.colorScheme.onSurface,
                             modifier = Modifier.size(if (compactLandscape) 24.dp else 28.dp),
                         )

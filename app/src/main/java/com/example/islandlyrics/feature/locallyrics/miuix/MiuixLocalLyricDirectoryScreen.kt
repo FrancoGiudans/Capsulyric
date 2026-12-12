@@ -95,7 +95,7 @@ fun MiuixLocalLyricDirectoryScreen(
                 navigationIcon = {
                     if (showBackButton) {
                         MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
-                            MiuixBackIcon(contentDescription = "Back")
+                            MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 },
@@ -107,7 +107,7 @@ fun MiuixLocalLyricDirectoryScreen(
                         },
                         modifier = Modifier.padding(end = 4.dp)
                     ) {
-                        androidx.compose.material3.Icon(
+                        Icon(
                             Icons.Default.FolderSpecial,
                             contentDescription = stringResource(R.string.local_lyric_set_export_dir),
                             tint = MiuixTheme.colorScheme.onBackground
@@ -120,7 +120,7 @@ fun MiuixLocalLyricDirectoryScreen(
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     }) {
-                        androidx.compose.material3.Icon(
+                        Icon(
                             Icons.Default.SaveAlt,
                             contentDescription = stringResource(R.string.export_lyric_button),
                             tint = MiuixTheme.colorScheme.onBackground

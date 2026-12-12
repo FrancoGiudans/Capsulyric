@@ -106,7 +106,7 @@ fun MiuixAppleMusicWebLoginScreen(onBack: () -> Unit, onDone: () -> Unit) {
                 title = stringResource(R.string.apple_music_web_login_title),
                 navigationIcon = {
                     MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
-                        MiuixBackIcon(contentDescription = "Back")
+                        MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                     }
                 }
             )

@@ -1984,4 +1984,8 @@
     <string name="local_listening_avatar_open_failed">無法開啟所選圖片。</string>
     <string name="local_listening_avatar_remove">移除頭像</string>
     <string name="local_listening_avatar_save_failed">無法將所選圖片儲存為頭像。</string>
+    <string name="action_back">返回</string>
+    <string name="action_more">更多選項</string>
+    <string name="action_dismiss">關閉</string>
+    <string name="media_status">播放狀態</string>
 </resources>

@@ -1984,4 +1984,8 @@
     <string name="local_listening_avatar_open_failed">選択した画像を開けませんでした。</string>
     <string name="local_listening_avatar_remove">アバターを削除</string>
     <string name="local_listening_avatar_save_failed">選択した画像をアバターとして保存できませんでした。</string>
+    <string name="action_back">戻る</string>
+    <string name="action_more">その他のオプション</string>
+    <string name="action_dismiss">閉じる</string>
+    <string name="media_status">再生状態</string>
 </resources>

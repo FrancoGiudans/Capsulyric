@@ -411,16 +411,16 @@ internal fun MiuixMainScreen(
                     }
                     Image(
                         bitmap = appIconBitmap.asImageBitmap(),
-                        contentDescription = "App Icon",
+                        contentDescription = stringResource(R.string.main_app_icon_cd),
                         modifier = Modifier.padding(start = 16.dp).size(32.dp).clip(CircleShape)
                     )
                 },
                 actions = {
                     if (isDebugBuild) {
                         MiuixTopBarIconButton(onClick = onOpenDebug, legacyModifier = Modifier.padding(end = 12.dp)) {
-                            androidx.compose.material3.Icon(
+                            Icon(
                                 imageVector = Icons.Filled.BugReport,
-                                contentDescription = "Debug Center",
+                                contentDescription = stringResource(R.string.main_debug_center_cd),
                                 tint = MiuixTheme.colorScheme.onBackground
                             )
                         }
@@ -1040,7 +1040,7 @@ private fun MiuixIdleCard(
                         .background(MiuixTheme.colorScheme.secondary),
                     contentAlignment = Alignment.Center
                 ) {
-                    androidx.compose.material3.Icon(
+                    Icon(
                         painter = painterResource(R.drawable.ic_music_note),
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onSecondary,
@@ -1213,7 +1213,7 @@ private fun MiuixMediaSessionCard(
             ) {
                 if (albumArt != null) {
                     Image(
-                        bitmap = albumArt.asImageBitmap(), contentDescription = "Album Art",
+                        bitmap = albumArt.asImageBitmap(), contentDescription = stringResource(R.string.main_album_art_cd),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1222,7 +1222,7 @@ private fun MiuixMediaSessionCard(
                         modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.secondary),
                         contentAlignment = Alignment.Center
                     ) {
-                        androidx.compose.material3.Icon(
+                        Icon(
                             painter = painterResource(R.drawable.ic_music_note), contentDescription = null,
                             tint = MiuixTheme.colorScheme.onSecondary, modifier = Modifier.size(if (compactLandscape) 24.dp else 32.dp)
                         )
@@ -1248,7 +1248,7 @@ private fun MiuixMediaSessionCard(
                             contentScale = ContentScale.Crop
                         )
                     } else {
-                        androidx.compose.material3.Icon(
+                        Icon(
                             painter = painterResource(R.drawable.ic_music_note),
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -1409,8 +1409,8 @@ private fun MiuixMediaSessionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { controller.transportControls.skipToPrevious() }) {
-                    androidx.compose.material3.Icon(
-                        painter = painterResource(R.drawable.ic_skip_previous), contentDescription = "Previous",
+                    Icon(
+                        painter = painterResource(R.drawable.ic_skip_previous), contentDescription = stringResource(R.string.action_previous),
                         tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(iconSize)
                     )
                 }
@@ -1421,15 +1421,15 @@ private fun MiuixMediaSessionCard(
                     },
                     modifier = Modifier.size(playSize).background(animatedAccent, CircleShape)
                 ) {
-                    androidx.compose.material3.Icon(
+                    Icon(
                         painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
-                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
                         tint = Color.White, modifier = Modifier.size(iconSize)
                     )
                 }
                 IconButton(onClick = { controller.transportControls.skipToNext() }) {
-                    androidx.compose.material3.Icon(
-                        painter = painterResource(R.drawable.ic_skip_next), contentDescription = "Next",
+                    Icon(
+                        painter = painterResource(R.drawable.ic_skip_next), contentDescription = stringResource(R.string.action_next),
                         tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(iconSize)
                     )
                 }

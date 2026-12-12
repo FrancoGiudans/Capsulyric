@@ -37,6 +37,8 @@
 
 package com.example.islandlyrics.ui.miuix.blur
 
+import androidx.compose.ui.res.stringResource
+import com.example.islandlyrics.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -207,7 +209,7 @@ fun MiuixBlurSnackbar(
                     val onDismiss by rememberUpdatedState(data::dismiss)
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
-                        contentDescription = "Dismiss",
+                        contentDescription = stringResource(R.string.action_dismiss),
                         tint = colors.dismissActionContentColor,
                         modifier = Modifier
                             .padding(start = 8.dp)

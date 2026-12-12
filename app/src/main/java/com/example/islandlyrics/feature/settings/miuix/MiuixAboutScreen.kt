@@ -185,7 +185,7 @@ fun MiuixAboutScreen(
                 onClick = { onBack?.invoke() ?: (context as? android.app.Activity)?.finish() },
                 legacyModifier = Modifier.padding(start = 12.dp),
             ) {
-                MiuixBackIcon(contentDescription = "Back")
+                MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
             }
         }
     }
@@ -653,7 +653,7 @@ private fun HeaderContent(
         ) {
             Image(
                 painter = painterResource(id = R.mipmap.ic_launcher_monochrome),
-                contentDescription = "Capsulyric",
+                contentDescription = stringResource(R.string.app_name),
                 modifier = Modifier
                     .requiredSize(160.dp)
                     .textureBlur(
