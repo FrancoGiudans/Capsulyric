@@ -216,6 +216,7 @@
     <string name="community_about_title">コミュニティと情報</string>
     <string name="settings_about_capsulyric">Capsulyric について</string>
     <string name="settings_community_header">コミュニティ</string>
+    <string name="about_privacy_licenses">プライバシーとライセンス</string>
     <string name="open_source_licenses_header">オープンソース</string>
     <string name="open_source_licenses_title">オープンソースライセンス</string>
     <string name="open_source_licenses_summary">サードパーティ製ライブラリとライセンスを表示</string>

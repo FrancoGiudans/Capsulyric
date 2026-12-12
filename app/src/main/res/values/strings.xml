@@ -204,6 +204,7 @@
     <string name="community_about_title">Community &amp; About</string>
     <string name="settings_about_capsulyric">About Capsulyric</string>
     <string name="settings_community_header">Community</string>
+    <string name="about_privacy_licenses">Privacy and licenses</string>
     <string name="open_source_licenses_header">Open Source</string>
     <string name="open_source_licenses_title">Open Source Licenses</string>
     <string name="open_source_licenses_summary">View third-party libraries and licenses</string>

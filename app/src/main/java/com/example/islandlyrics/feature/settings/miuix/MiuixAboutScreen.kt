@@ -61,6 +61,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -84,6 +85,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.islandlyrics.R
+import com.example.islandlyrics.feature.privacy.MiuixPrivacyNoticeDialog
 import com.example.islandlyrics.core.feed.CommunityFeed
 import com.example.islandlyrics.core.feed.CommunityFeedRepository
 import com.example.islandlyrics.core.feed.CommunityFeedStatus
@@ -272,6 +274,7 @@ private fun MiuixAboutContent(
     var currentChannel by remember { mutableStateOf(UpdateChecker.getUpdateChannel(context)) }
     var experimentUpdatesEnabled by remember { mutableStateOf(LabFeatureManager.isExperimentUpdatesEnabled(context)) }
     var updateSourcePriority by remember { mutableStateOf(LabFeatureManager.getUpdateSourcePriority(context)) }
+    var showPrivacyNotice by rememberSaveable { mutableStateOf(false) }
     var devStepCount by remember { mutableIntStateOf(0) }
 
     var headerHeightDp by remember { mutableStateOf(300.dp) }
@@ -425,12 +428,17 @@ private fun MiuixAboutContent(
             }
 
             item(key = "licenses") {
-                SmallTitle(text = stringResource(R.string.open_source_licenses_header))
+                SmallTitle(text = stringResource(R.string.about_privacy_licenses))
                 AboutCard(
                     backdrop = auroraBackdrop,
                     blurEnabled = blurEnabled,
                     blurColors = cardBlurColors
                 ) {
+                    BasicComponent(
+                        title = stringResource(R.string.oobe_privacy_notice),
+                        summary = stringResource(R.string.oobe_privacy_title),
+                        onClick = { showPrivacyNotice = true }
+                    )
                     BasicComponent(
                         title = stringResource(R.string.open_source_licenses_title),
                         summary = stringResource(R.string.open_source_licenses_summary),
@@ -575,6 +583,8 @@ private fun MiuixAboutContent(
             }
         }
     }
+
+    MiuixPrivacyNoticeDialog(show = showPrivacyNotice, onDismiss = { showPrivacyNotice = false })
 
     releaseDialogState?.let { dialogState ->
         MiuixUpdateDialog(

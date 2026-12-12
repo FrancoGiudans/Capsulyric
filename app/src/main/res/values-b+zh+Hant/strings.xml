@@ -216,6 +216,7 @@
     <string name="community_about_title">社群與關於</string>
     <string name="settings_about_capsulyric">關於 Capsulyric</string>
     <string name="settings_community_header">社群</string>
+    <string name="about_privacy_licenses">隱私與授權</string>
     <string name="open_source_licenses_header">開源授權</string>
     <string name="open_source_licenses_title">開源授權宣告</string>
     <string name="open_source_licenses_summary">檢視第三方開放原始碼函式庫及其授權條款</string>

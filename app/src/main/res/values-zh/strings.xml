@@ -216,6 +216,7 @@
     <string name="community_about_title">公告与投票与关于</string>
     <string name="settings_about_capsulyric">关于 Capsulyric</string>
     <string name="settings_community_header">公告与投票</string>
+    <string name="about_privacy_licenses">隐私与许可</string>
     <string name="open_source_licenses_header">引用库</string>
     <string name="open_source_licenses_title">开源许可</string>
     <string name="open_source_licenses_summary">查看第三方库与开源协议</string>
