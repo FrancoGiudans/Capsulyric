@@ -799,107 +799,43 @@
     <string name="faq_cat_guide">使用指引</string>
     <string name="faq_cat_online">線上歌詞與快取</string>
     <string name="faq_q_add_rule">Q：如何為我的音樂軟體新增解析規則？</string>
-    <string name="faq_a_add_rule">請按照以下步驟新增：\n\n
-1. <b>開啟應用程式設定</b>：先確認音樂應用程式內是否存在「通知列歌詞」、「媒體通知歌詞」或「車載藍牙歌詞」功能並開啟。\n\n
-2. <b>新增解析規則</b>：在解析規則頁面選擇「新增音樂應用程式」。\n
-   • 填入應用程式名稱與套件名稱。\n
-   • 若開啟了「推薦目前播放應用程式」，點擊按鈕可自動填入。\n\n
-3. <b>設定解析邏輯</b>：\n
-   • 開啟「媒體通知歌詞」開關。\n
-   • 根據通知列顯示的格式選擇正確的「分隔字元」與「順序」。\n\n
-4. <b>重新啟動生效</b>：儲存規則後，將應用程式從最近工作中移除並重新啟動。\n\n
-<b>注意</b>：若無上述功能，可嘗試開啟 SuperLyric/Lyric Getter 選項或使用「線上歌詞」作為備選。選擇 SuperLyric/Lyric Getter 需要 LSPosed 環境支援，並確認您的音樂軟體受到支援。</string>
+    <string name="faq_a_add_rule">A：開啟<b>解析規則 → 新增音樂應用程式</b>，確認套件名稱，啟用所需的歌詞來源並儲存。若使用媒體通知歌詞，也要在播放器開啟通知列或車載藍牙歌詞，依通知中歌名和歌手的排列設定分隔符號與順序。</string>
+    <string name="faq_q_local">Q：如何使用本機 LRC 歌詞？</string>
+    <string name="faq_a_local">A：在<b>設定 → 歌詞與音源 → 本機歌詞 → 新增目錄</b>選取存放 .lrc 檔案的資料夾並授權。接著在播放器的解析規則中啟用<b>本機 LRC 檔案</b>。</string>
+    <string name="faq_q_privacy">Q：在哪裡可以再次查看首次啟動時的隱私聲明？</string>
+    <string name="faq_a_privacy">A：開啟<b>設定 → 關於 Capsulyric → 隱私聲明</b>。摘要可離線閱讀，底部的完整隱私政策連結會在瀏覽器中開啟。</string>
     <string name="faq_q_island_modes">Q：目前支援的歌詞島方案及其環境需求？</string>
-    <string name="faq_a_island_modes">A：本應用程式提供以下兩種歌詞展示方案：\n\n
-<b>1. 原生即時通知 (Live Update)</b>\n
-- <b>環境需求</b>：Android 16+ 或 HyperOS 3.0.300+。\n
-- <b>技術原理</b>：利用系統原生底層 API 實現。當應用程式處於背景或裝置鎖定螢幕時，系統將依狀態自動摺疊為膠囊形態，具有極低的能耗損耗。\n\n
-<b>2. 小米超級小島 (Super Island)</b>\n
-- <b>環境需求</b>：所有 HyperOS 版本。\n
-- <b>技術原理</b>：基於小米專有協定實現。需在「設定 → 膠囊與通知」中手動啟用「發送小米超級小島通知」。\n
-- <b>白名單突破方案</b>：\n
-  • <b>已取得 Root 權限</b>：建議配合 HyperCeiler 等模組解除系統的應用程式限制。\n
-  • <b>未取得 Root 權限</b>：需透過 Shizuku 進行授權，並啟用「繞過小米超級小島白名單」功能。（註：該方案由於強制系統重新導向通知，可能導致間歇性耗電增加或訊息延遲。）</string>
+    <string name="faq_a_island_modes">A：<b>Live Update</b> 需要 Android 16 以上版本。HyperOS 裝置還需使用 HyperOS 3.0.300 以上版本。\n\n<b>小米超級小島</b> 需要裝置支援超級小島。兩種模式皆可用時，在<b>設定 → 膠囊與通知 → 膠囊樣式</b>切換。若未顯示，請檢查通知權限與系統對應用程式的限制。</string>
     <string name="faq_q_config_online_lyrics">Q：如何設定線上歌詞？</string>
-    <string name="faq_a_config_online_lyrics">A：線上歌詞適合在通知歌詞不可用、歌詞不完整，或者需要更準確時間軸時使用。\n\n
-1. 進入「解析規則」頁面，開啟目前音樂應用程式對應的規則。\n
-2. 開啟<b>「使用線上歌詞 API」</b>。\n
-3. 如果播放器回報的原始歌名、歌手更準確，可以開啟<b>「使用原始播放資訊進行線上比對」</b>。\n
-4. 預設建議保持<b>「智慧獲取」</b>開啟，由應用程式自動選擇更合適的結果；如果您想手動控制來源順序，可關閉「智慧獲取」後再調整<b>「線上歌詞優先順序」</b>。\n
-5. 如果某一首歌始終比對不準，可進入<b>「線上歌詞重新比對」</b>，為目前歌曲填寫「自訂比對歌名」或「自訂比對歌手」，然後執行一次<b>「重新比對」</b>。</string>
+    <string name="faq_a_config_online_lyrics">A：關閉<b>完全離線模式</b>，在播放器的解析規則中開啟<b>使用線上歌詞 API</b>。若提示衝突，請選<b>關閉通知歌詞</b>，選「保留目前設定」會取消啟用線上歌詞。點選來源右側箭頭可設定「智慧歌詞選取」，關閉後可調整來源優先順序。</string>
     <string name="faq_q_online_match_wrong">Q：為什麼線上歌詞搜尋到的結果不對？</string>
-    <string name="faq_a_online_match_wrong">A：線上歌詞仰賴目前歌曲的比對資訊進行搜尋。如果播放器回報的歌名、歌手不完整，或者標題中包含 Live、Remix、翻唱、節目名、括號附加資訊，就可能比對到錯誤結果。\n\n
-您可以嘗試以下方法：\n\n
-1. 進入<b>「線上歌詞偵錯工具」</b>，檢視目前實際使用的「比對歌名」和「比對歌手」。\n\n
-2. 手動填寫目前歌曲的「自訂比對歌名」或「自訂比對歌手」。\n\n
-3. 儲存後執行一次<b>「忽略快取並強制聯網重新整理」</b>。\n\n
-4. 如果仍然不準確，再檢查是否需要開啟<b>「使用原始播放資訊進行線上比對」</b>。</string>
+    <string name="faq_a_online_match_wrong">A：歌手缺漏或 Live、Remix 等版本資訊都可能影響比對。播放這首歌，前往<b>設定 → 歌詞與音源 → 重新比對線上歌詞</b>，修正歌名或歌手後點選<b>重新比對</b>。使用 Miuix 介面時，直接點選目前播放卡片上的歌名或歌手即可編輯。</string>
     <string name="faq_q_online_match_no_change">Q：為什麼我修改了自訂比對資訊後，歌詞還是沒變化？</string>
-    <string name="faq_a_online_match_no_change">A：自訂比對資訊會影響後續的線上搜尋和快取命中，但不會自動替換已經顯示出來的舊結果。\n\n
-如果修改後沒有變化，請依以下順序處理：\n\n
-1. 先儲存目前歌曲的自訂比對資訊。\n\n
-2. 在<b>「線上歌詞偵錯工具」</b>中執行一次<b>「忽略快取並強制聯網重新整理」</b>。\n\n
-3. 如果結果仍然沒有變化，說明目前顯示內容可能仍然來自舊快取。\n\n
-4. 此時可在快取管理中清除該歌曲對應的歌詞快取，再重新獲取。\n\n
-<b>補充</b>：自訂比對支援半覆寫。只填寫歌名或歌手中的一項時，留空項會自動使用原始播放資訊補足。</string>
+    <string name="faq_a_online_match_no_change">A：編輯後要點選<b>重新比對</b>才會重新連線搜尋。結果仍不對時，可查看其他來源的歌詞。若只需補充翻譯或拼音，請點選<b>比對翻譯/拼音歌詞</b>。</string>
     <string name="faq_q_clear_online_cache">Q：如何清理線上歌詞快取？</string>
-    <string name="faq_a_clear_online_cache">A：應用程式提供了獨立的<b>「快取管理」</b>頁面，用於檢視和清理線上歌詞快取。\n\n
-您可以執行以下操作：\n\n
-1. 檢視目前歌詞快取項目數量、大小和更新時間。\n\n
-2. 刪除單筆歌詞快取。\n\n
-3. 清空全部歌詞快取。\n\n
-4. 必要時連同圖片快取一起清理。\n\n
-如果線上歌詞結果一直不更新，或者您已經修正了比對資訊但仍然顯示舊結果，建議先刪除對應歌曲的歌詞快取，再重新獲取。</string>
-    <string name="faq_q_access_diagnostics">Q：如何進入快取管理頁面和歌詞偵錯頁面？</string>
-    <string name="faq_a_access_diagnostics">A：<b>快取管理</b>與<b>重新比對線上歌詞</b>位於應用程式設定中的<b>「歌詞工具」</b>分類，其中<b>自訂比對</b>功能位於「重新比對線上歌詞」頁面內；同時在「關於」頁面連續點擊頂部橫幅圖片 7 次可解鎖設定底部的<b>「偵錯工具」</b>分類，<b>診斷工具</b>與<b>實驗室</b>位於其中。</string>
+    <string name="faq_a_clear_online_cache">A：開啟<b>設定 → 資料與備份 → 快取管理</b>。長按一首歌進入多選，可刪除或匯出選取的歌詞。若要移除全部歌詞快取，點選<b>清空歌詞快取</b>。圖片快取可單獨清理。</string>
+    <string name="faq_q_access_diagnostics">Q：在哪裡重新比對歌詞或管理快取？</string>
+    <string name="faq_a_access_diagnostics">A：<b>設定 → 歌詞與音源 → 重新比對線上歌詞</b>，開啟「完全離線模式」後會隱藏此入口。\n\n<b>設定 → 資料與備份 → 快取管理</b>，離線時也能使用。</string>
     <string name="faq_q_offline_mode_online_lyrics">Q：完全離線模式會影響線上歌詞嗎？</string>
     <string name="faq_a_offline_mode_online_lyrics">A：會。開啟<b>「完全離線模式」</b>後，所有線上歌詞請求都會被停用，同時也不會檢查更新或載入其他需要聯網的內容。\n\n
 如果您需要使用線上歌詞，請先關閉「完全離線模式」。\n\n開啟本機記錄並完成播放器授權後，完全離線模式下仍可記錄與查看本機聽歌記錄。</string>
     <string name="faq_cat_func">功能異常排查</string>
     <string name="faq_q_no_lyrics">Q：設定完成後歌詞島仍未正常顯示？</string>
-    <string name="faq_a_no_lyrics">A： 請依以下步驟進行標準化排查：\n\n
-1. <b>基礎權限驗證</b>： 確認已授予「通知讀取權限」。建議在系統背景工作管理中鎖定本應用程式並開啟自啟動權限，以防處理程序被系統清理。\n\n
-2. <b>播放來源觸發機制</b>：\n
-   - <b>主流音樂應用程式 (QQ/網易雲/小米等)</b>：須確保應用程式內「車載/藍牙歌詞」開關已開啟。部分版本需偵測到藍牙或耳機連線才會觸發歌詞廣播。\n
-   - <b>Apple Music</b>：鑑於其封閉特性，須配合 LSPosed 環境下的 SuperLyric 模組進行資料轉發。\n\n
-3. <b>相容性限制驗證</b>：\n
-   - <b>Live Update 模式</b>：若目前系統低於 HyperOS 3.0.300，受限於系統底層缺失，無法實現膠囊化展示。\n
-   - <b>Super Island 模式</b>：若未正確完成 Root 修補或 Shizuku 授權繞過，系統將攔截非授權應用程式的動態通知。\n\n
-4. <b>資料來源完整性</b>：線上解析方案可能受限於 API 回應延遲或版權限制而無法展示部分歌詞。\n\n
-<b>若以上排查均無結果，請進入診斷工具匯出日誌 ZIP 壓縮檔，並前往意見回饋頁面提交工單。</b></string>
+    <string name="faq_a_no_lyrics">A：<b>首頁沒有歌曲資訊</b>：檢查通知存取權和播放器的解析規則。\n\n<b>有歌名但沒有歌詞</b>：檢查已啟用的歌詞來源。通知歌詞需要播放器實際傳送歌詞，線上歌詞需要連線且能比對到這首歌。\n\n<b>應用程式內有歌詞但沒有膠囊</b>：檢查通知權限、系統背景限制和「膠囊與通知」中的顯示模式。</string>
 
-    <string name="faq_q_service_error">Q：為什麼首頁一直提示「無法連線至服務」？</string>
-    <string name="faq_a_service_error">A： 這通常是由於系統自動收回了權限導致的。\n\n
-<b>原因</b>： 部分系統會限制應用程式「通知讀取權限」的授權持續時間。\n
-<b>解決</b>： 請嘗試前往系統設定，重新授予本應用程式的通知讀取權限。</string>
+    <string name="faq_q_service_error">Q：首頁顯示服務未連接怎麼辦？</string>
+    <string name="faq_a_service_error">A：先點選首頁的服務狀態重試。若仍未連接，到系統設定檢查 Capsulyric 的通知讀取權限。若經常中斷，再檢查系統是否限制背景執行。</string>
     
     <string name="faq_q_how_to_diagnostics">Q：如何開啟診斷工具？</string>
-    <string name="faq_a_how_to_diagnostics">A：前往<b>「設定 → 關於」</b>頁面，連續點擊頁面頂部橫幅圖片 7 次，即可在<b>「應用程式設定」</b>頁面底部看到<b>「偵錯工具」</b>分類，點擊其中的<b>「診斷工具」</b>進入即可。\n\n「偵錯工具」分類中包含<b>診斷工具</b>以及<b>實驗室</b>實驗性功能等多項工具（「快取管理」與「重新比對線上歌詞」已位於「歌詞工具」分類）。</string>
+    <string name="faq_a_how_to_diagnostics">A：在<b>設定 → 關於 Capsulyric</b>連續點選頂部圖片 7 次。回到設定頁底部，開啟<b>偵錯工具 → 診斷工具</b>。「實驗室」也在這個分類。</string>
     <string name="faq_q_island_camera_overlap">Q：超級小島歌詞與鏡頭挖孔重疊？</string>
-    <string name="faq_a_island_camera_overlap">A：當歌詞文字較長時，可能會與螢幕頂部居中挖孔鏡頭區域發生重疊。請依以下步驟調整：\n\n
-<b>1. 開啟診斷工具</b>\n
-按照上面的方法解鎖並進入診斷工具。\n\n
-<b>2. 進入實驗室</b>\n
-在診斷工具中找到並進入<b>「實驗室」</b>頁面。\n\n
-<b>3. 開啟調節開關</b>\n
-開啟<b>「超級小島字數上限調節」</b>。\n\n
-<b>4. 回到「膠囊與通知」微調</b>\n
-返回<b>「設定 → 膠囊與通知」</b>，此時可以看到出現了<b>「字數限制」</b>調節選項。根據實際使用情況調整數值——減少鏡頭一側的字數上限即可避免重疊。\n\n
-您可以反覆嘗試不同的數值，直到歌詞能夠舒適地避開鏡頭區域。</string>
+    <string name="faq_a_island_camera_overlap">A：右側歌詞遭截斷時，先開啟<b>設定 → 膠囊與通知 → 右側歌詞校準</b>，依提示完成測試。\n\n若歌詞與鏡頭重疊，在<b>偵錯工具 → 實驗室</b>開啟「解鎖超級小島字數限制」，再回到「膠囊與通知」，調低重疊一側的歌詞字數上限。</string>
     <string name="faq_cat_feedback">意見回饋與日誌類</string>
     <string name="faq_q_unresolved">Q：以上內容都無法解決我的問題，該怎麼辦？</string>
-    <string name="faq_a_unresolved">A： 請前往意見回饋頁面提交 Issue。\n\n
-- <b>推薦管道</b>： GitHub Issues（處理效率最高）。\n
-- <b>備用管道</b>： WPS 表單（可能需要登入）、問卷星\n
-<b>重要</b>： 提交回饋時，請務必附帶 <b>日誌 (Log)</b> 以便我們排查問題。</string>
+    <string name="faq_a_unresolved">A：開啟<b>設定 → 關於 Capsulyric → 意見回饋</b>，選擇回報管道。請註明系統與應用程式版本、播放器、重現步驟及實際現象。附上記錄或截圖前，請先檢查是否含有私人資訊。</string>
 
     <string name="faq_q_get_log">Q：如何獲取與匯出診斷日誌？</string>
-    <string name="faq_a_get_log">A： 請參考以下流程：\n\n
-<b>1. 啟用診斷工具</b>\n
-- <b>Debug 版本</b>： 設定頁直接提供 Log Console 入口。\n
-- <b>Release 版本</b>： 進入「設定 → 關於」頁面，連續點擊頁面頂部橫幅圖片 7 次，即可在應用程式設定底部解鎖「偵錯工具」分類，並從其中進入「診斷工具」。\n\n
-<b>2. 匯出 ZIP 壓縮檔</b>\n
-進入日誌介面後，點擊右上角的「分享/匯出」按鈕。您可以根據需求選擇特定的時間範圍，App 將自動對環境上下文資訊與系統日誌進行打包。在提交 GitHub Issue 或填寫回饋表單時，請務必作為附件上傳此 ZIP 檔案。</string>
+    <string name="faq_a_get_log">A：重現問題後，開啟<b>設定 → 偵錯工具 → 診斷工具 → 記錄</b>，點選<b>匯出日誌</b>，選取涵蓋問題發生時間的時段。分享前請先檢查 ZIP 是否含有私人資訊。</string>
     <string name="faq_q_hide_launcher_entry">Q：隱藏桌面圖示後如何開啟應用程式？</string>
     <string name="faq_a_hide_launcher_entry">A：隱藏桌面圖示後，您可以透過以下方式開啟 Capsulyric：\n\n<b>1. 控制中心捷徑開關</b>\n下拉通知列，點擊 Capsulyric 捷徑即可直接開啟應用程式。\n\n<b>2. URL Scheme</b>\n在任意瀏覽器網址列輸入 <b>capsulyric://settings</b> 並造訪，即可喚醒應用程式。\n\n<b>3. 空間管理</b>\n前往<b>系統設定 → 應用程式管理 → Capsulyric → 空間管理</b>進入<b>快取管理</b>頁面。點擊頁面左上角返回按鈕可進入 Capsulyric 的<b>應用程式設定</b>；使用系統返回鍵則會回到系統設定。部分裝置（如 HyperOS）上，空間管理按鈕需要點擊「清除資料」後才能看到。</string>
     <string name="faq_q_no_pinyin_translation">Q：為什麼部分歌曲沒有翻譯或羅馬音歌詞？</string>
