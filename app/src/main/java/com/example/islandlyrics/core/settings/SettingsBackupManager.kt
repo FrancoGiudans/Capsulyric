@@ -1201,6 +1201,12 @@ object SettingsBackupManager {
             editor.remove(AppPreferences.Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED)
             return true
         }
+        if (key == AppPreferences.Keys.MIUIX_MATERIAL_STYLE) {
+            val value = unwrapStringValue(rawValue) ?: return false
+            if (MiuixMaterialStyle.entries.none { it.preferenceValue == value }) return false
+            editor.putString(key, value)
+            return true
+        }
         if (rawValue is JSONObject && rawValue.has("type")) {
             val type = rawValue.optString("type")
             val value = rawValue.opt("value")

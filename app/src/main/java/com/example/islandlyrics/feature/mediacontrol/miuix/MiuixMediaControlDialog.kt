@@ -77,6 +77,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableFloatStateOf
@@ -139,6 +140,7 @@ import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.feature.main.HomeLyricPreviewDisplay
 import com.example.islandlyrics.feature.main.MainActivity
+import com.example.islandlyrics.feature.main.lyricsPlaybackRequest
 import com.example.islandlyrics.feature.main.miuix.playbackLines
 import com.example.islandlyrics.feature.main.rememberHighlightedLyricPreview
 import com.example.islandlyrics.feature.main.rememberMediaSessionCards
@@ -301,8 +303,11 @@ fun MiuixMediaControlDialog(
         (isOnlineLyricSource(repoLyric?.apiPath) ||
             isOnlineLyricSource(repoParsedLyrics?.apiPath) ||
             (repoLyric?.lyric.isNullOrBlank() && repoParsedLyrics?.lines.isNullOrEmpty()))
-    val canOpenFullLyrics = remember(repoMetadata, repoParsedLyrics) {
-        repoMetadata != null && repoParsedLyrics.playbackLines().isNotEmpty()
+    val primarySession by MediaMonitorService.primarySessionPlayback.collectAsState()
+    val playbackRequest = remember(repoMetadata, repoParsedLyrics, primarySession?.token) {
+        repoMetadata.lyricsPlaybackRequest(primarySession?.token)?.takeIf {
+            repoParsedLyrics.playbackLines().isNotEmpty()
+        }
     }
 
     val blurEnabled = LocalMiuixBlurEnabled.current
@@ -509,12 +514,14 @@ fun MiuixMediaControlDialog(
                 Modifier
             }
 
-            val launchFullLyrics = {
-                val intent = Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    putExtra(MainActivity.EXTRA_OPEN_LYRICS_PLAYBACK, true)
-                }
-                context.startActivity(intent)
+            fun launchFullLyrics() {
+                val expected = playbackRequest ?: return
+                val page = whitelistedControllers.getOrNull(pagerState.currentPage) ?: return
+                if (page.sessionToken != expected.session || activeControllers.none { it.sessionToken == expected.session }) return
+                val primary = MediaMonitorService.primarySessionPlayback.value?.token
+                if (repo.liveMetadata.value.lyricsPlaybackRequest(primary) != expected) return
+                if (repo.liveParsedLyrics.value.playbackLines().isEmpty()) return
+                context.startActivity(MainActivity.lyricsPlaybackIntent(context, expected))
                 triggerDismiss()
             }
             val launchHomeApp = {
@@ -584,8 +591,8 @@ fun MiuixMediaControlDialog(
                             }
                         },
                 ) {
-                    val isCurrentPagePrimary =
-                        whitelistedControllers.getOrNull(pagerState.currentPage)?.sessionToken == mediaCards.primaryToken
+                    val pageToken = whitelistedControllers.getOrNull(pagerState.currentPage)?.sessionToken
+                    val isCurrentPagePrimary = pageToken != null && pageToken == mediaCards.primaryToken
 
                     Column(
                         modifier = Modifier
@@ -825,7 +832,7 @@ fun MiuixMediaControlDialog(
                             } else {
                                 ButtonDefaults.InsideMargin
                             }
-                            if (canOpenFullLyrics) {
+                            if (isCurrentPagePrimary && pageToken == playbackRequest?.session) {
                                 TextButton(
                                     text = stringResource(R.string.media_control_close),
                                     onClick = triggerDismiss,
@@ -835,7 +842,7 @@ fun MiuixMediaControlDialog(
                                 )
                                 TextButton(
                                     text = stringResource(R.string.lyrics_playback_open_short),
-                                    onClick = launchFullLyrics,
+                                    onClick = ::launchFullLyrics,
                                     modifier = Modifier.weight(1f),
                                     colors = ButtonDefaults.textButtonColorsPrimary(),
                                     insideMargin = buttonMargin,
