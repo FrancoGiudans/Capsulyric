@@ -160,10 +160,7 @@ fun MiuixAboutScreen(
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val auroraBackdrop = rememberLayerBackdrop()
     val surfaceColor = MiuixTheme.colorScheme.surface
-    val pageBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
+    val pageBackdrop = rememberLayerBackdrop(backgroundColor = surfaceColor)
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val scrollProgress by remember {
         derivedStateOf {

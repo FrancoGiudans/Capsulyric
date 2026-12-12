@@ -196,10 +196,7 @@ fun MaterialBlurScaffold(
     }
 
     if (blurEnabled) {
-        val blurBackdrop = rememberLayerBackdrop {
-            drawRect(containerColor)
-            drawContent()
-        }
+        val blurBackdrop = rememberLayerBackdrop(backgroundColor = containerColor)
         CompositionLocalProvider(
             LocalMiuixBlurBackdrop provides blurBackdrop,
             LocalMiuixBlurEnabled provides blurEnabled
