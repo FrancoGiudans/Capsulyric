@@ -219,8 +219,14 @@ object AppPreferences {
         }
     }
 
-    fun miuixMaterialStyle(prefs: SharedPreferences): MiuixMaterialStyle =
-        MiuixMaterialStyle.fromPreference(prefs.getString(Keys.MIUIX_MATERIAL_STYLE, null))
+    fun miuixMaterialStyle(prefs: SharedPreferences): MiuixMaterialStyle {
+        val value = try {
+            prefs.getString(Keys.MIUIX_MATERIAL_STYLE, null)
+        } catch (_: ClassCastException) {
+            null
+        }
+        return MiuixMaterialStyle.fromPreference(value)
+    }
 
     fun setMiuixMaterialStyle(
         prefs: SharedPreferences,

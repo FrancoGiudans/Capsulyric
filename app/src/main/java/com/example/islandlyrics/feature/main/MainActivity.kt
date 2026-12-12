@@ -113,10 +113,12 @@ import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.navigation.PageStackHost
 import com.example.islandlyrics.ui.navigation.PageExpansion
 import com.example.islandlyrics.ui.theme.material.IslandLyricsMaterialTheme
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.media.session.MediaSession
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -186,6 +188,13 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState as MiuixSnackbarHostState
 import top.yukonga.miuix.kmp.basic.SnackbarResult as MiuixSnackbarResult
 import kotlin.math.roundToInt
 
+internal data class LyricsPlaybackRequest(val session: MediaSession.Token, val trackKey: List<String>)
+
+internal fun LyricRepository.MediaInfo?.lyricsPlaybackRequest(primary: MediaSession.Token?): LyricsPlaybackRequest? {
+    if (this == null || primary == null || mediaSessionToken != primary) return null
+    return LyricsPlaybackRequest(primary, listOf(packageName, title, artist, mediaId, mediaUri))
+}
+
 class MainActivity : BaseActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -198,7 +207,7 @@ class MainActivity : BaseActivity() {
     private var aboutReleaseDialogState by mutableStateOf<ReleaseDialogState?>(null)
     private var aboutReleaseLookupMessage by mutableStateOf<String?>(null)
     private var pendingStartupSnackbarMessage by mutableStateOf<String?>(null)
-    private var pendingOpenLyricsPlayback by mutableStateOf(false)
+    private var pendingOpenLyricsPlayback by mutableStateOf<LyricsPlaybackRequest?>(null)
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -346,8 +355,18 @@ class MainActivity : BaseActivity() {
         const val EXTRA_DEBUG_UPDATE_TAG = "com.example.islandlyrics.extra.DEBUG_UPDATE_TAG"
         const val EXTRA_STARTUP_SNACKBAR_MESSAGE = "com.example.islandlyrics.extra.STARTUP_SNACKBAR_MESSAGE"
         const val EXTRA_OPEN_LYRICS_PLAYBACK = "com.example.islandlyrics.extra.OPEN_LYRICS_PLAYBACK"
+        private const val EXTRA_LYRICS_SESSION = "com.example.islandlyrics.extra.LYRICS_SESSION"
+        private const val EXTRA_LYRICS_TRACK = "com.example.islandlyrics.extra.LYRICS_TRACK"
         private const val UPDATE_SNACKBAR_DURATION_MS = 5000L
         private var hasCheckedForUpdates = false
+
+        internal fun lyricsPlaybackIntent(context: Context, request: LyricsPlaybackRequest): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_LYRICS_PLAYBACK, true)
+                putExtra(EXTRA_LYRICS_SESSION, request.session)
+                putStringArrayListExtra(EXTRA_LYRICS_TRACK, ArrayList(request.trackKey))
+            }
     }
 
     @Composable
@@ -708,14 +727,16 @@ class MainActivity : BaseActivity() {
             if (pageStack.isEmpty()) bottomBarVisible = true
         }
         LaunchedEffect(pendingOpenLyricsPlayback) {
-            if (!pendingOpenLyricsPlayback) return@LaunchedEffect
-            pendingOpenLyricsPlayback = false
+            val expected = pendingOpenLyricsPlayback ?: return@LaunchedEffect
+            pendingOpenLyricsPlayback = null
             val repo = LyricRepository.getInstance()
-            val track = repo.liveMetadata.value
+            val track = repo.liveMetadata.value ?: return@LaunchedEffect
+            val current = track.lyricsPlaybackRequest(MediaMonitorService.primarySessionPlayback.value?.token)
+            if (current != expected) return@LaunchedEffect
             val parsed = repo.liveParsedLyrics.value
             val lines = parsed.playbackLines()
             val writers = parsed.playbackWriters()
-            if (track != null && lines.isNotEmpty() && pageStack.lastOrNull() !is AppPage.LyricsPlayback) {
+            if (lines.isNotEmpty() && pageStack.lastOrNull() !is AppPage.LyricsPlayback) {
                 pushPage(AppPage.LyricsPlayback(expansion = null, start = LyricsPlaybackStart(track, lines, writers)))
             }
         }
@@ -1183,8 +1204,12 @@ class MainActivity : BaseActivity() {
 
     private fun maybeHandleOpenLyricsPlaybackIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_LYRICS_PLAYBACK, false) != true) return
-        pendingOpenLyricsPlayback = true
+        val session = intent.getParcelableExtra(EXTRA_LYRICS_SESSION, MediaSession.Token::class.java)
+        val key = intent.getStringArrayListExtra(EXTRA_LYRICS_TRACK)
         intent.removeExtra(EXTRA_OPEN_LYRICS_PLAYBACK)
+        intent.removeExtra(EXTRA_LYRICS_SESSION)
+        intent.removeExtra(EXTRA_LYRICS_TRACK)
+        pendingOpenLyricsPlayback = if (session != null && key != null) LyricsPlaybackRequest(session, key) else null
     }
 
     private fun buildDebugUpdateBody(): String {
