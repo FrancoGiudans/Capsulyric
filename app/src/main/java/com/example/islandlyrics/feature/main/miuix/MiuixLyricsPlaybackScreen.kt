@@ -151,6 +151,8 @@ import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
+import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
+import com.example.islandlyrics.ui.miuix.blur.rememberMiuixOverlayBackdrop
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.navigation.LocalPageExpansionProgress
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsClock
@@ -174,14 +176,19 @@ import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.MoreCircle
-import top.yukonga.miuix.kmp.icon.extended.Translate
-import top.yukonga.miuix.kmp.icon.extended.VolumeUp
+import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
+import top.yukonga.miuix.kmp.icon.symbol.Translate
+import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
-import top.yukonga.miuix.kmp.shader.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import kotlin.math.abs
@@ -425,6 +432,14 @@ private fun LyricsPlaybackContent(
     var controlsInteraction by remember { mutableIntStateOf(0) }
     var languageMenuOpen by remember(landscape) { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<PlaybackSheet?>(null) }
+    var sheetVisible by remember { mutableStateOf(false) }
+    fun openSheet(target: PlaybackSheet) {
+        sheet = target
+        sheetVisible = true
+    }
+    fun finishClosingSheet(target: PlaybackSheet) {
+        if (sheet == target && !sheetVisible) sheet = null
+    }
     var lyricSelection by remember(trackIdentity) { mutableStateOf<LyricSelection?>(null) }
     var selectionPhase by remember(trackIdentity) { mutableStateOf(LyricSelectionPhase.Preview) }
     var controlsVisibleBeforeSelection by remember(trackIdentity) { mutableStateOf(true) }
@@ -437,9 +452,12 @@ private fun LyricsPlaybackContent(
             selectionPhase = LyricSelectionPhase.Open
         }
     }
-    val selectionBackdrop = rememberLayerBackdrop { drawContent() }
-    val selectionBackdropModifier = if (selectionActive && LocalMiuixBlurEnabled.current) {
-        Modifier.layerBackdrop(selectionBackdrop)
+    val playbackBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    val useSoftGlass = isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()
+    val recordBackdrop = selectionActive && LocalMiuixBlurEnabled.current ||
+        useSoftGlass && (sheet != null || languageMenuOpen)
+    val playbackBackdropModifier = if (recordBackdrop) {
+        Modifier.layerBackdrop(playbackBackdrop)
     } else {
         Modifier
     }
@@ -590,11 +608,12 @@ private fun LyricsPlaybackContent(
         PlaybackActions(
             showTranslation = showTranslation,
             showRomanization = showRomanization,
-            onOpenSettings = { sheet = PlaybackSheet.Settings },
-            onOpenVolume = { sheet = PlaybackSheet.Volume },
+            onOpenSettings = { openSheet(PlaybackSheet.Settings) },
+            onOpenVolume = { openSheet(PlaybackSheet.Volume) },
             onTranslationChange = { LyricsPlaybackPreference.Translation.set(prefs, it) },
             onRomanizationChange = { LyricsPlaybackPreference.Romanization.set(prefs, it) },
             onLanguageMenuExpandedChange = { languageMenuOpen = it },
+            languageMenuBackdrop = playbackBackdrop.takeIf { useSoftGlass },
             buttonSize = if (landscape) 44.dp else 56.dp,
         )
     }
@@ -617,13 +636,15 @@ private fun LyricsPlaybackContent(
         }
         val canRematch = hasTrack && !AppPreferences.isOfflineModeEnabled(prefs) && hasOnlineSource
         LyricsPlaybackSettingsSheet(
-            show = sheet == PlaybackSheet.Settings,
+            show = sheetVisible && sheet == PlaybackSheet.Settings,
             prefs = prefs,
-            onDismiss = { sheet = null },
+            playbackBackdrop = playbackBackdrop,
+            onDismiss = { if (sheet == PlaybackSheet.Settings) sheetVisible = false },
+            onDismissFinished = { finishClosingSheet(PlaybackSheet.Settings) },
             onOpenOnlineLyricRematch = if (canRematch) {
                 {
-                    if (sheet == PlaybackSheet.Settings) {
-                        sheet = null
+                    if (sheetVisible && sheet == PlaybackSheet.Settings) {
+                        sheetVisible = false
                         onOpenOnlineLyricRematch()
                     }
                 }
@@ -632,12 +653,14 @@ private fun LyricsPlaybackContent(
             },
         )
         LyricsPlaybackVolumeSheet(
-            show = sheet == PlaybackSheet.Volume,
-            onDismiss = { sheet = null },
+            show = sheetVisible && sheet == PlaybackSheet.Volume,
+            playbackBackdrop = playbackBackdrop,
+            onDismiss = { if (sheet == PlaybackSheet.Volume) sheetVisible = false },
+            onDismissFinished = { finishClosingSheet(PlaybackSheet.Volume) },
         )
         val selection = lyricSelection
         if (selection != null && selectionPhase != LyricSelectionPhase.Preview) {
-            CompositionLocalProvider(LocalMiuixBlurBackdrop provides selectionBackdrop) {
+            CompositionLocalProvider(LocalMiuixBlurBackdrop provides playbackBackdrop) {
                 LyricSelectionSheet(
                     show = selectionPhase == LyricSelectionPhase.Open,
                     selection = selection,
@@ -675,7 +698,7 @@ private fun LyricsPlaybackContent(
             val hasSubLyrics = remember(lines, showTranslation, showRomanization) {
                 lines.any { playbackSecondaryText(it.roma, it.translation, showRomanization, showTranslation).isNotEmpty() }
             }
-            Box(Modifier.fillMaxSize().then(selectionBackdropModifier)) {
+            Box(Modifier.fillMaxSize().then(playbackBackdropModifier)) {
                 LyricsPlaybackBackground(coverAppearance, playing)
                 LandscapeLyricsPlaybackLayout(
                     title = track?.title ?: title,
@@ -698,7 +721,7 @@ private fun LyricsPlaybackContent(
         var headerHeight by remember { mutableStateOf(0.dp) }
         var footerHeight by remember { mutableStateOf(0.dp) }
 
-        BoxWithConstraints(Modifier.fillMaxSize().then(selectionBackdropModifier)) {
+        BoxWithConstraints(Modifier.fillMaxSize().then(playbackBackdropModifier)) {
             val availableForLyrics = (maxHeight - headerHeight - footerHeight).coerceAtLeast(0.dp)
             val fadeDistance = (availableForLyrics / 5f).coerceAtMost(56.dp)
             val anchor = headerHeight + availableForLyrics / 3f
@@ -2051,19 +2074,20 @@ private fun PlaybackActions(
     onTranslationChange: (Boolean) -> Unit,
     onRomanizationChange: (Boolean) -> Unit,
     onLanguageMenuExpandedChange: (Boolean) -> Unit,
+    languageMenuBackdrop: Backdrop?,
     buttonSize: Dp,
 ) {
     Row(Modifier.width(buttonSize * 3)) {
         IconButton(onClick = onOpenVolume, modifier = Modifier.weight(1f), minHeight = buttonSize) {
             Icon(
-                MiuixIcons.VolumeUp,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.VolumeUp),
                 contentDescription = stringResource(R.string.lyrics_playback_volume),
                 modifier = Modifier.size(30.dp),
             )
         }
         IconButton(onClick = onOpenSettings, modifier = Modifier.weight(1f), minHeight = buttonSize) {
             Icon(
-                MiuixIcons.MoreCircle,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.MoreCircle),
                 contentDescription = stringResource(R.string.settings_fullscreen_playback),
                 modifier = Modifier.size(30.dp),
             )
@@ -2074,6 +2098,7 @@ private fun PlaybackActions(
             onTranslationChange = onTranslationChange,
             onRomanizationChange = onRomanizationChange,
             onExpandedChange = onLanguageMenuExpandedChange,
+            backdrop = languageMenuBackdrop,
             buttonSize = buttonSize,
             modifier = Modifier.weight(1f),
         )
@@ -2087,22 +2112,24 @@ private fun PlaybackLanguageMenu(
     onTranslationChange: (Boolean) -> Unit,
     onRomanizationChange: (Boolean) -> Unit,
     onExpandedChange: (Boolean) -> Unit,
+    backdrop: Backdrop?,
     buttonSize: Dp,
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val popupBackdrop = rememberMiuixOverlayBackdrop(backdrop)
     Box(modifier) {
         IconButton(
             onClick = {
                 expanded = !expanded
-                onExpandedChange(expanded)
+                if (expanded) onExpandedChange(true)
             },
             holdDownState = expanded,
             minWidth = buttonSize,
             minHeight = buttonSize,
         ) {
             Icon(
-                imageVector = MiuixIcons.Translate,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Translate),
                 contentDescription = stringResource(R.string.lyric_text_display_mode_translation),
                 modifier = Modifier.size(30.dp),
                 tint = MiuixTheme.colorScheme.onSurface.copy(alpha = if (showTranslation || showRomanization) 1f else 0.65f),
@@ -2112,22 +2139,34 @@ private fun PlaybackLanguageMenu(
             show = expanded,
             enableWindowDim = false,
             renderInRootScaffold = false,
-            onDismissRequest = {
-                expanded = false
-                onExpandedChange(false)
-            },
+            onDismissRequest = { expanded = false },
+            onDismissFinished = { onExpandedChange(false) },
         ) {
-            ListPopupColumn {
-                PlaybackLanguageOption(
-                    label = stringResource(R.string.lyric_text_display_mode_translation),
-                    checked = showTranslation,
-                    onCheckedChange = onTranslationChange,
+            val surface = if (popupBackdrop != null) {
+                Modifier.glassPanel(
+                    backdrop = popupBackdrop,
+                    shape = GlassPopupDefaults.shape(16.dp),
+                    material = GlassPopupDefaults.material(),
+                    stroke = GlassPopupDefaults.stroke(),
+                    shadow = null,
+                    shading = false,
                 )
-                PlaybackLanguageOption(
-                    label = stringResource(R.string.lyrics_playback_romanization),
-                    checked = showRomanization,
-                    onCheckedChange = onRomanizationChange,
-                )
+            } else {
+                Modifier
+            }
+            Box(surface) {
+                ListPopupColumn {
+                    PlaybackLanguageOption(
+                        label = stringResource(R.string.lyric_text_display_mode_translation),
+                        checked = showTranslation,
+                        onCheckedChange = onTranslationChange,
+                    )
+                    PlaybackLanguageOption(
+                        label = stringResource(R.string.lyrics_playback_romanization),
+                        checked = showRomanization,
+                        onCheckedChange = onRomanizationChange,
+                    )
+                }
             }
         }
     }

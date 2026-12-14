@@ -1,6 +1,10 @@
 android {
     namespace = 'com.example.islandlyrics'
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     def signing = project.ext.appSigning
     def hasCustomKeystore = signing.hasCustomKeystore

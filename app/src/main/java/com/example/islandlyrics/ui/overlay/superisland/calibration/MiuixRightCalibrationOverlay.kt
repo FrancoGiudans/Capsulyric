@@ -25,8 +25,9 @@ import com.example.islandlyrics.R
 import com.example.islandlyrics.ui.miuix.theme.MiuixAppTheme
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.More
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** A compact control surface, hosted by the service rather than a foreground Activity. */
@@ -118,11 +119,11 @@ internal class MiuixRightCalibrationOverlay(
                     modifier = Modifier.moveHandle(),
                     endActions = {
                         IconButton(onClick = { actionsExpanded = !actionsExpanded }) {
-                            Icon(MiuixIcons.More, stringResource(R.string.wizard_more_actions),
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.More), stringResource(R.string.wizard_more_actions),
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
                         }
                         IconButton(onClick = pause) {
-                            Icon(MiuixIcons.Close, stringResource(R.string.wizard_pause),
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Close1), stringResource(R.string.wizard_pause),
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
                         }
                     }

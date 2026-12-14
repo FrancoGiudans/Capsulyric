@@ -23,6 +23,7 @@
 package com.example.islandlyrics.feature.customsettings
 
 import com.example.islandlyrics.core.platform.XmsfBypassMode
+import com.example.islandlyrics.core.settings.MiuixMaterialStyle
 import com.example.islandlyrics.core.settings.MiuixNavigationBarStyle
 import com.example.islandlyrics.ui.overlay.config.CapsuleRenderMode
 import com.example.islandlyrics.ui.navigation.PredictiveBackAnimationMode
@@ -85,6 +86,7 @@ data class CustomSettingsUiState(
     val superIslandShareFormat: String = "format_1",
     val miuixEnabled: Boolean = true,
     val miuixNavigationBarStyle: MiuixNavigationBarStyle = MiuixNavigationBarStyle.NORMAL,
+    val miuixMaterialStyle: MiuixMaterialStyle = MiuixMaterialStyle.FROSTED_GLASS,
     val predictiveBackEnabled: Boolean = true,
     val predictiveBackAnimationMode: PredictiveBackAnimationMode = PredictiveBackAnimationMode.default,
     val predictiveBackAnimationStyle: PredictiveBackAnimationStyle = PredictiveBackAnimationStyle.default,
@@ -136,6 +138,7 @@ sealed interface CustomSettingsAction {
     data class SetXmsfCustomDurationMs(val value: Int) : CustomSettingsAction
     data class SetMiuixEnabled(val value: Boolean) : CustomSettingsAction
     data class SetMiuixNavigationBarStyle(val value: MiuixNavigationBarStyle) : CustomSettingsAction
+    data class SetMiuixMaterialStyle(val value: MiuixMaterialStyle) : CustomSettingsAction
     data class SetMiuixThemeColorSource(val value: String) : CustomSettingsAction
     data class SetMiuixThemeCustomColor(val value: Int) : CustomSettingsAction
     data class SetMiuixThemeGlobalTintEnabled(val value: Boolean) : CustomSettingsAction

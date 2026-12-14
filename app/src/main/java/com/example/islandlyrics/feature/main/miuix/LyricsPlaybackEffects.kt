@@ -5,6 +5,7 @@
 
 package com.example.islandlyrics.feature.main.miuix
 
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
@@ -77,6 +79,8 @@ internal fun PlaybackLyricText(
     unsungAlpha: () -> Float = {
         1f - (1f - WordProgressCalculator.UNSUNG_ALPHA) * sweepStrength().coerceIn(0f, 1f)
     },
+    autoSize: TextAutoSize? = null,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     val spans = remember(line.syllables) {
         var offset = 0
@@ -88,7 +92,10 @@ internal fun PlaybackLyricText(
             }
         }
     }
-    PlaybackTimedText(line.text, spans, current, position, color, style, modifier, sweepStrength, unsungAlpha, brighten = true)
+    PlaybackTimedText(
+        line.text, spans, current, position, color, style, modifier, sweepStrength, unsungAlpha,
+        brighten = true, autoSize = autoSize, maxLines = maxLines,
+    )
 }
 
 @Composable
@@ -127,6 +134,8 @@ private fun PlaybackTimedText(
     sweepStrength: () -> Float,
     unsungAlpha: () -> Float,
     brighten: Boolean,
+    autoSize: TextAutoSize? = null,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     val timed = spans.isNotEmpty()
     val needsSweep = rememberUpdatedState(current)
@@ -191,6 +200,9 @@ private fun PlaybackTimedText(
         }),
         style = style,
         color = textColor,
+        autoSize = autoSize,
+        maxLines = maxLines,
+        overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
         onTextLayout = onTextLayout.takeIf { timed },
     )
 }

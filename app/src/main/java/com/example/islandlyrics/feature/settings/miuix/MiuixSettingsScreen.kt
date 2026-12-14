@@ -98,6 +98,7 @@ import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import androidx.core.app.NotificationManagerCompat
@@ -112,8 +113,9 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference as SuperSwitch
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import com.example.islandlyrics.feature.update.miuix.MiuixUpdateDialog
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LauncherAliasManager
@@ -673,8 +675,8 @@ internal fun MiuixSettingsScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = if (showBackButton) {
                     {
-                        IconButton(onClick = { (context as? Activity)?.finish() }, modifier = Modifier.padding(start = 12.dp)) {
-                            MiuixBackIcon(contentDescription = "Back")
+                        MiuixTopBarIconButton(onClick = { (context as? Activity)?.finish() }, legacyModifier = Modifier.padding(start = 12.dp)) {
+                            MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 } else {
@@ -973,7 +975,7 @@ internal fun MiuixSettingsScreen(
                                     )
                                 } else {
                                     Icon(
-                                        imageVector = MiuixIcons.Music,
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                                         contentDescription = null,
                                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                         modifier = Modifier.size(20.dp),
@@ -1725,7 +1727,7 @@ internal fun MiuixBackupImportProgressDialog(
                     ) {
                         when {
                             completed -> Icon(
-                                imageVector = MiuixIcons.Ok,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                                 contentDescription = null,
                                 tint = MiuixTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),

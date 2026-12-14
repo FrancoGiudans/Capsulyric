@@ -46,6 +46,7 @@ import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.lyrics.state.TrackChangeDetector
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.lyrics.source.LyricGetterSource
 import com.example.islandlyrics.lyrics.source.LocalLyricSource
@@ -77,6 +78,7 @@ import kotlinx.coroutines.launch
 
 class LyricService : Service() {
 
+    private val trackChangeDetector = TrackChangeDetector()
     private var lastObservedTrackKey: String? = null
     private var lastObservedMetadata: LyricRepository.MediaInfo? = null
 
@@ -177,7 +179,7 @@ class LyricService : Service() {
             progressSyncController.setDurationIfValid(info.duration)
             val trackKey = "${info.packageName}|${info.title}|${info.artist}"
             val previousTrackKey = lastObservedTrackKey
-            val trackChanged = trackKey != lastObservedTrackKey
+            val trackChanged = trackChangeDetector.didTrackChange(info)
             lastObservedTrackKey = trackKey
             if (BuildConfig.DEBUG) {
                 AppLogger.getInstance().log(

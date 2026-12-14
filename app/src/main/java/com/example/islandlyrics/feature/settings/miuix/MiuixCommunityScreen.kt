@@ -22,6 +22,9 @@
 
 package com.example.islandlyrics.feature.settings.miuix
 
+import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import android.widget.Toast
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +47,7 @@ import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -72,15 +76,17 @@ fun MiuixCommunityScreen(
         }
     }
 
+    val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     MiuixBlurScaffold(
         topBar = {
             MiuixBlurTopAppBar(
+                scrollBehavior = scrollBehavior,
                 title = stringResource(R.string.settings_community_header),
                 largeTitle = stringResource(R.string.settings_community_header),
                 navigationIcon = {
                     if (showBackButton) {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
-                            MiuixBackIcon(contentDescription = "Back")
+                        MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
+                            MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 }
@@ -100,7 +106,7 @@ fun MiuixCommunityScreen(
                 0.dp
             }
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().miuixPageScroll(scrollBehavior),
                 contentPadding = padding.adaptiveContentPadding(
                     layoutDirection = layoutDirection,
                     extraTop = 12.dp,

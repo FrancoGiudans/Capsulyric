@@ -22,29 +22,25 @@
 
 package com.example.islandlyrics.lyrics.state
 
+internal fun LyricRepository.MediaInfo.matchesTrack(other: LyricRepository.MediaInfo): Boolean =
+    packageName == other.packageName && title == other.title && artist == other.artist &&
+        (mediaId.isBlank() || other.mediaId.isBlank() || mediaId == other.mediaId) &&
+        (mediaUri.isBlank() || other.mediaUri.isBlank() || mediaUri == other.mediaUri)
+
 internal class TrackChangeDetector {
-    private var lastTrackId: String? = null
+    private var previous: LyricRepository.MediaInfo? = null
 
-    fun didTrackChange(
-        title: String,
-        artist: String,
-        packageName: String
-    ): Boolean {
-        val currentTrackId = trackId(title, artist, packageName)
-        if (lastTrackId == currentTrackId) return false
-        lastTrackId = currentTrackId
-        return true
+    fun didTrackChange(next: LyricRepository.MediaInfo?): Boolean {
+        val last = previous
+        if (last == null || next == null || !last.matchesTrack(next)) {
+            previous = next
+            return last != null || next != null
+        }
+        // Some players omit identifiers on intermediate metadata callbacks.
+        previous = next.copy(
+            mediaId = next.mediaId.ifBlank { last.mediaId },
+            mediaUri = next.mediaUri.ifBlank { last.mediaUri }
+        )
+        return false
     }
-
-    fun describe(
-        title: String,
-        artist: String,
-        packageName: String
-    ): String = trackId(title, artist, packageName)
-
-    private fun trackId(
-        title: String,
-        artist: String,
-        packageName: String
-    ): String = "$title-$artist-$packageName"
 }

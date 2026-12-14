@@ -73,8 +73,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Music
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -101,7 +102,7 @@ internal fun MiuixLocalRecordMenu(
         minWidth = 48.dp,
         minHeight = 48.dp,
     ) {
-        Icon(MiuixIcons.More, stringResource(R.string.local_listening_record_actions))
+        Icon(rememberSymbolPainter(MiuixIcons.Symbol.More), stringResource(R.string.local_listening_record_actions))
     }
 }
 
@@ -124,7 +125,7 @@ internal fun MiuixLocalRankMenu(
         minWidth = 40.dp,
         minHeight = 40.dp,
     ) {
-        Icon(MiuixIcons.More, stringResource(R.string.local_listening_record_actions))
+        Icon(rememberSymbolPainter(MiuixIcons.Symbol.More), stringResource(R.string.local_listening_record_actions))
     }
 }
 
@@ -185,7 +186,7 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
                                     maxLines = 1,
                                 )
                                 else -> Icon(
-                                    imageVector = MiuixIcons.Music,
+                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                                     contentDescription = null,
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.size(18.dp),
@@ -373,7 +374,7 @@ internal fun MiuixLocalProfileSheet(state: ListeningSyncSettingsState) {
                         maxLines = 1,
                     )
                     else -> Icon(
-                        imageVector = MiuixIcons.Music,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.size(32.dp),

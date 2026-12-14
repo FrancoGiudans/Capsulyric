@@ -91,11 +91,13 @@ import com.example.islandlyrics.feature.cache.filterByCacheQuery
 import com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugActivity
 import com.example.islandlyrics.feature.settings.SettingsActivity
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackHandler
+import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.miuix.search.MiuixLookingForOtherSettings
 import com.example.islandlyrics.ui.miuix.search.OtherSettingLink
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
@@ -117,13 +119,13 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
-import top.yukonga.miuix.kmp.icon.extended.Share
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.SwitchPreference as SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
@@ -221,35 +223,40 @@ fun MiuixCacheManagementScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     if (isSelectionMode) {
-                        IconButton(onClick = { viewModel.exitSelectionMode() }, modifier = Modifier.padding(start = 12.dp)) {
-                            Icon(MiuixIcons.Close, contentDescription = stringResource(R.string.cache_management_deselect), tint = MiuixTheme.colorScheme.onBackground)
+                        MiuixTopBarIconButton(onClick = { viewModel.exitSelectionMode() }, legacyModifier = Modifier.padding(start = 12.dp)) {
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Close1), contentDescription = stringResource(R.string.cache_management_deselect), tint = MiuixTheme.colorScheme.onBackground)
                         }
                     } else if (showBackButton) {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
-                            Icon(MiuixIcons.Back, contentDescription = stringResource(R.string.cache_management_back), tint = MiuixTheme.colorScheme.onBackground)
+                        MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
+                            MiuixBackIcon(contentDescription = stringResource(R.string.cache_management_back))
                         }
                     }
                 },
                 actions = {
                     if (isSelectionMode) {
-                        IconButton(
+                        MiuixTopBarIconButton(
                             onClick = { viewModel.selectAll(filteredLyricEntries.mapTo(mutableSetOf()) { it.id }) },
+                            modifier = Modifier.padding(end = 4.dp),
                             enabled = !busy && filteredLyricEntries.isNotEmpty()
                         ) {
-                            Icon(MiuixIcons.SelectAll, contentDescription = stringResource(R.string.cache_management_select_all), tint = MiuixTheme.colorScheme.onBackground)
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.SelectAll), contentDescription = stringResource(R.string.cache_management_select_all), tint = MiuixTheme.colorScheme.onBackground)
                         }
-                        IconButton(onClick = { viewModel.exportSelected() }, enabled = !busy) {
-                            Icon(MiuixIcons.Share, contentDescription = stringResource(R.string.cache_management_export_selected), tint = MiuixTheme.colorScheme.onBackground)
+                        MiuixTopBarIconButton(
+                            onClick = { viewModel.exportSelected() },
+                            modifier = Modifier.padding(end = 4.dp),
+                            enabled = !busy
+                        ) {
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Share), contentDescription = stringResource(R.string.cache_management_export_selected), tint = MiuixTheme.colorScheme.onBackground)
                         }
-                        IconButton(
+                        MiuixTopBarIconButton(
                             onClick = { if (selectedIds.isNotEmpty()) showDeleteSelectedDialog = true },
                             enabled = selectedIds.isNotEmpty() && !busy
                         ) {
-                            Icon(MiuixIcons.Delete, contentDescription = stringResource(R.string.cache_management_delete_selected), tint = MiuixTheme.colorScheme.error)
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Delete), contentDescription = stringResource(R.string.cache_management_delete_selected), tint = MiuixTheme.colorScheme.error)
                         }
                     } else {
-                        IconButton(onClick = { viewModel.refresh() }) {
-                            Icon(MiuixIcons.Refresh, contentDescription = stringResource(R.string.cache_management_refresh), tint = MiuixTheme.colorScheme.onBackground)
+                        MiuixTopBarIconButton(onClick = { viewModel.refresh() }) {
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Refresh), contentDescription = stringResource(R.string.cache_management_refresh), tint = MiuixTheme.colorScheme.onBackground)
                         }
                     }
                 }
@@ -478,7 +485,7 @@ fun MiuixCacheManagementScreen(
                                         enabled = !busy
                                     ) {
                                         Icon(
-                                            imageVector = MiuixIcons.Share,
+                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Share),
                                             contentDescription = stringResource(R.string.cache_management_export),
                                             tint = MiuixTheme.colorScheme.onBackground
                                         )
@@ -488,7 +495,7 @@ fun MiuixCacheManagementScreen(
                                         enabled = !busy
                                     ) {
                                         Icon(
-                                            imageVector = MiuixIcons.Delete,
+                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
                                             contentDescription = stringResource(R.string.cache_management_delete),
                                             tint = MiuixTheme.colorScheme.error
                                         )

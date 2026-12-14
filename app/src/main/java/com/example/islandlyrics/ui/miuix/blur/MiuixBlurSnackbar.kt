@@ -37,6 +37,8 @@
 
 package com.example.islandlyrics.ui.miuix.blur
 
+import androidx.compose.ui.res.stringResource
+import com.example.islandlyrics.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -55,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -74,8 +77,16 @@ import top.yukonga.miuix.kmp.basic.SnackbarData
 import top.yukonga.miuix.kmp.basic.SnackbarDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Close
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassMaterials
+import top.yukonga.miuix.kmp.material.GlassShadows
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -100,6 +111,8 @@ fun MiuixBlurSnackbar(
     val backdrop = LocalMiuixBlurBackdrop.current
     val blurEnabled = LocalMiuixBlurEnabled.current
     val shouldUseBlur = blurEnabled && backdrop != null && !LocalMiuixBlurSurfaceActive.current
+    val useSoftGlass = shouldUseBlur && isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val surfaceShape = RoundedCornerShape(cornerRadius)
 
     CompositionLocalProvider(
@@ -112,30 +125,46 @@ fun MiuixBlurSnackbar(
                     liveRegion = LiveRegionMode.Polite
                 }
                 .padding(SnackbarDefaults.OuterPadding)
-                .dropShadow(
-                    shape = surfaceShape,
-                    shadow = Shadow(
-                        radius = 10.dp,
-                        color = Color.Black,
-                        alpha = 0.1f,
-                    ),
-                )
                 .then(
-                    if (shouldUseBlur) {
-                        Modifier.miuixSurfaceBlur(
-                            enabled = true,
+                    if (useSoftGlass && backdrop != null) {
+                        Modifier.glassPanel(
                             backdrop = backdrop,
-                            shape = surfaceShape,
-                            fallbackColor = colors.containerColor,
-                            blurRadius = MiuixBlurStyleDefaults.SnackbarBlurRadius,
-                            noiseCoefficient = MiuixBlurStyleDefaults.SnackbarNoiseCoefficient,
-                            colors = miuixDialogBlurColors(surfaceColor = colors.containerColor),
+                            shape = GlassShape(cornerRadius),
+                            style = GlassDefaults.style(isDark),
+                            material = GlassMaterials.puredThinGlass(isDark),
+                            stroke = GlassEdgeStrokes.forTheme(isDark),
+                            shadow = GlassShadows.Float,
+                            shading = true,
                         )
                     } else {
-                        Modifier.squircleBackground(
-                            color = colors.containerColor,
-                            cornerRadius = cornerRadius,
-                        )
+                        Modifier
+                            .dropShadow(
+                                shape = surfaceShape,
+                                shadow = Shadow(
+                                    radius = 10.dp,
+                                    color = Color.Black,
+                                    alpha = 0.1f,
+                                ),
+                            )
+                            .then(
+                                if (shouldUseBlur && backdrop != null) {
+                                    Modifier.miuixSurfaceBlur(
+                                        enabled = true,
+                                        backdrop = backdrop,
+                                        shape = surfaceShape,
+                                        fallbackColor = colors.containerColor,
+                                        blurRadius = MiuixBlurStyleDefaults.SnackbarBlurRadius,
+                                        noiseCoefficient = MiuixBlurStyleDefaults.SnackbarNoiseCoefficient,
+                                        colors = miuixDialogBlurColors(surfaceColor = colors.containerColor),
+                                        edgeSize = MiuixBlurEdgeSize.SMALL,
+                                    )
+                                } else {
+                                    Modifier.squircleBackground(
+                                        color = colors.containerColor,
+                                        cornerRadius = cornerRadius,
+                                    )
+                                }
+                            )
                     }
                 )
                 .pointerInput(Unit) {
@@ -179,8 +208,8 @@ fun MiuixBlurSnackbar(
                 if (visuals.withDismissAction) {
                     val onDismiss by rememberUpdatedState(data::dismiss)
                     Icon(
-                        imageVector = MiuixIcons.Basic.Close,
-                        contentDescription = "Dismiss",
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                        contentDescription = stringResource(R.string.action_dismiss),
                         tint = colors.dismissActionContentColor,
                         modifier = Modifier
                             .padding(start = 8.dp)

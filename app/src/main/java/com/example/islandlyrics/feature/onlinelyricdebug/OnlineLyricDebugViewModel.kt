@@ -787,9 +787,11 @@ class OnlineLyricDebugViewModel internal constructor(
         }.also { job -> job?.invokeOnCompletion { if (ownsPage(id)) syncCurrentSongQuery() } }
     }
 
-    fun rematchLyrics() {
-        val title = _customMatchTitle.value.orEmpty().trim()
-        val artist = _customMatchArtist.value.orEmpty().trim()
+    fun rematchLyrics() = rematchLyrics(_customMatchTitle.value.orEmpty(), _customMatchArtist.value.orEmpty())
+
+    fun rematchLyrics(matchTitle: String, matchArtist: String) {
+        val title = matchTitle.trim()
+        val artist = matchArtist.trim()
         if (title.isBlank() && artist.isBlank()) {
             _error.value = s(R.string.online_lyric_debug_error_empty_override)
             return
@@ -1039,6 +1041,8 @@ class OnlineLyricDebugViewModel internal constructor(
         clearSelectionState()
         _attempts.value = emptyList()
         _availableMain.value = null
+        _customMatchTitle.value = ""
+        _customMatchArtist.value = ""
         _trackIdError.value = null
         _error.value = null
     }

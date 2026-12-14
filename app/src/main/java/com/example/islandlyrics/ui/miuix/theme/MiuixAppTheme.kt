@@ -38,6 +38,7 @@ package com.example.islandlyrics.ui.miuix.theme
 
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEdgeHighlightEnabled
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixMaterialStyle
 import com.example.islandlyrics.ui.adaptive.ProvideAppWindowLayout
 
 import android.app.Activity
@@ -45,6 +46,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
+import com.example.islandlyrics.core.settings.MiuixMaterialStyle
 import com.example.islandlyrics.core.theme.ThemeHelper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
@@ -85,6 +87,7 @@ private const val MIUIX_THEME_COLOR_SOURCE_PREF_KEY = AppPreferences.Keys.MIUIX_
  */
 @Composable
 fun MiuixAppTheme(
+    darkModeOverride: Boolean? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -94,6 +97,7 @@ fun MiuixAppTheme(
     var followSystem by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)) }
     var forceDark by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_DARK_MODE, false)) }
     var cardBlurEnabled by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)) }
+    var miuixMaterialStyle by remember { mutableStateOf(AppPreferences.miuixMaterialStyle(prefs)) }
     var blurEdgeHighlightEnabled by remember {
         mutableStateOf(LabFeatureManager.isMiuixBlurEdgeHighlightEnabled(context))
     }
@@ -120,6 +124,7 @@ fun MiuixAppTheme(
                 AppPreferences.Keys.THEME_FOLLOW_SYSTEM -> followSystem = prefs.getBoolean(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)
                 AppPreferences.Keys.THEME_DARK_MODE -> forceDark = prefs.getBoolean(AppPreferences.Keys.THEME_DARK_MODE, false)
                 AppPreferences.Keys.CARD_BLUR_ENABLED -> cardBlurEnabled = prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)
+                AppPreferences.Keys.MIUIX_MATERIAL_STYLE -> miuixMaterialStyle = AppPreferences.miuixMaterialStyle(prefs)
                 LabFeatureManager.KEY_MIUIX_BLUR_EDGE_HIGHLIGHT_ENABLED -> {
                     blurEdgeHighlightEnabled =
                         LabFeatureManager.isMiuixBlurEdgeHighlightEnabled(prefs)
@@ -144,11 +149,11 @@ fun MiuixAppTheme(
         }
     }
 
-    val isDark = if (followSystem) isSystemInDarkTheme() else forceDark
+    val isDark = darkModeOverride ?: if (followSystem) isSystemInDarkTheme() else forceDark
     val controller = rememberIslandLyricsMiuixThemeController(
         dynamicColor = isDynamicColor,
-        followSystem = followSystem,
-        forceDark = forceDark,
+        followSystem = darkModeOverride == null && followSystem,
+        forceDark = darkModeOverride ?: forceDark,
         customThemeColorArgb = customThemeColorArgb,
         customThemeColorSource = customThemeColorSource,
         customThemeGlobalTintEnabled = customThemeGlobalTintEnabled
@@ -156,9 +161,11 @@ fun MiuixAppTheme(
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        LaunchedEffect(isDark) {
+        LaunchedEffect(isDark, darkModeOverride) {
             val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDark
+            val insetsController = WindowCompat.getInsetsController(window, view)
+            insetsController.isAppearanceLightStatusBars = !isDark
+            if (darkModeOverride != null) insetsController.isAppearanceLightNavigationBars = !isDark
         }
     }
 
@@ -187,6 +194,7 @@ fun MiuixAppTheme(
     androidx.compose.runtime.CompositionLocalProvider(
         LocalNavigationEventDispatcherOwner provides navigationEventDispatcherOwner,
         LocalMiuixBlurEnabled provides cardBlurEnabled,
+        LocalMiuixMaterialStyle provides miuixMaterialStyle,
         LocalMiuixBlurEdgeHighlightEnabled provides blurEdgeHighlightEnabled
     ) {
         MiuixTheme(controller = controller) {

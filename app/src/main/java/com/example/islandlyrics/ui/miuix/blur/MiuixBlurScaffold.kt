@@ -63,11 +63,13 @@ import top.yukonga.miuix.kmp.basic.FabPosition
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * A wrapper for [Scaffold] that provides a [top.yukonga.miuix.kmp.blur.Backdrop]
  * for blur effects in [TopAppBar] and popups.
+ * @param captureBackdropForTopBar Record the backdrop for a progressive top bar even when card blur is disabled.
  */
 @Composable
 fun MiuixBlurScaffold(
@@ -80,6 +82,7 @@ fun MiuixBlurScaffold(
     popupHost: @Composable () -> Unit = { MiuixBlurPopupHost() },
     containerColor: Color = MiuixTheme.colorScheme.surface,
     contentWindowInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+    captureBackdropForTopBar: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val context = LocalContext.current
@@ -89,10 +92,14 @@ fun MiuixBlurScaffold(
     var blurEnabled by remember(prefs) {
         mutableStateOf(prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false))
     }
+    var materialStyle by remember(prefs) {
+        mutableStateOf(AppPreferences.miuixMaterialStyle(prefs))
+    }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == AppPreferences.Keys.CARD_BLUR_ENABLED) {
-                blurEnabled = prefs.getBoolean(key, false)
+            when (key) {
+                AppPreferences.Keys.CARD_BLUR_ENABLED -> blurEnabled = prefs.getBoolean(key, false)
+                AppPreferences.Keys.MIUIX_MATERIAL_STYLE -> materialStyle = AppPreferences.miuixMaterialStyle(prefs)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -103,10 +110,8 @@ fun MiuixBlurScaffold(
     } else {
         MiuixTheme.colorScheme.surface
     }
-    val backdrop = rememberLayerBackdrop {
-        drawRect(backdropBackground)
-        drawContent()
-    }
+    val backdrop = rememberLayerBackdrop(backgroundColor = backdropBackground)
+    val captureBackdrop = blurEnabled || (captureBackdropForTopBar && isRuntimeShaderSupported())
     val hasStartRail = LocalAdaptiveHasStartRail.current
     val effectiveWindowInsets = if (hasStartRail) {
         contentWindowInsets.exclude(
@@ -120,6 +125,7 @@ fun MiuixBlurScaffold(
     CompositionLocalProvider(
         LocalMiuixBlurBackdrop provides backdrop,
         LocalMiuixBlurEnabled provides blurEnabled,
+        LocalMiuixMaterialStyle provides materialStyle,
         LocalMiuixPopupHostAvailable provides true,
     ) {
         Scaffold(
@@ -136,7 +142,7 @@ fun MiuixBlurScaffold(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (blurEnabled) Modifier.layerBackdrop(backdrop) else Modifier)
+                    .then(if (captureBackdrop) Modifier.layerBackdrop(backdrop) else Modifier)
             ) {
                 content(paddingValues)
             }

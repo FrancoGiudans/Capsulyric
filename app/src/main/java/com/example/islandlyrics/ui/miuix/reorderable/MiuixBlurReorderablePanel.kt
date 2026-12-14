@@ -25,6 +25,8 @@
 
 package com.example.islandlyrics.ui.miuix.reorderable
 
+import androidx.compose.ui.res.stringResource
+import com.example.islandlyrics.R
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
@@ -366,7 +368,7 @@ private fun MiuixBlurReorderableRow(
         ) {
             Icon(
                 imageVector = Icons.Default.Menu,
-                contentDescription = "Drag to reorder",
+                contentDescription = stringResource(R.string.action_drag_sort),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                 modifier = Modifier
                     .size(36.dp)

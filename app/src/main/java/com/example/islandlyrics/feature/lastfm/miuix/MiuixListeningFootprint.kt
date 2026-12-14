@@ -453,7 +453,7 @@ private fun MiuixMemories(history: StoredFootprint) {
 }
 
 @Composable
-private fun MiuixFootprintColors() = FootprintColors(
+internal fun MiuixFootprintColors() = FootprintColors(
     empty = MiuixTheme.colorScheme.secondaryVariant,
     active = colorResource(R.color.status_active),
     outline = MiuixTheme.colorScheme.onSurface,

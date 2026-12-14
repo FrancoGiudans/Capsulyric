@@ -95,7 +95,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.FabPosition as MiuixFabPosition
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.shader.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 
 val LocalMaterialBlurEnabled = compositionLocalOf { false }
 val LocalMaterialBlurRadius = compositionLocalOf { 20.dp }
@@ -196,10 +196,7 @@ fun MaterialBlurScaffold(
     }
 
     if (blurEnabled) {
-        val blurBackdrop = rememberLayerBackdrop {
-            drawRect(containerColor)
-            drawContent()
-        }
+        val blurBackdrop = rememberLayerBackdrop(backgroundColor = containerColor)
         CompositionLocalProvider(
             LocalMiuixBlurBackdrop provides blurBackdrop,
             LocalMiuixBlurEnabled provides blurEnabled

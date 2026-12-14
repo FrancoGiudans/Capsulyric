@@ -28,6 +28,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
+import com.example.islandlyrics.core.settings.MiuixMaterialStyle
 import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.core.platform.XmsfBypassMode
 import com.example.islandlyrics.feature.main.HomeLyricPreviewDisplay
@@ -154,6 +155,8 @@ class CustomSettingsViewModel(application: Application) : AndroidViewModel(appli
                 prefs.edit { putBoolean(AppPreferences.Keys.UI_USE_MIUIX, action.value) }
             is CustomSettingsAction.SetMiuixNavigationBarStyle ->
                 AppPreferences.setMiuixNavigationBarStyle(prefs, action.value)
+            is CustomSettingsAction.SetMiuixMaterialStyle ->
+                AppPreferences.setMiuixMaterialStyle(prefs, action.value)
             is CustomSettingsAction.SetMiuixThemeColorSource ->
                 prefs.edit { putString(AppPreferences.Keys.MIUIX_THEME_COLOR_SOURCE, action.value) }
             is CustomSettingsAction.SetMiuixThemeCustomColor ->
@@ -239,6 +242,7 @@ class CustomSettingsViewModel(application: Application) : AndroidViewModel(appli
             superIslandShareFormat = AppPreferences.superIslandShareFormat(prefs),
             miuixEnabled = prefs.getBoolean(AppPreferences.Keys.UI_USE_MIUIX, true),
             miuixNavigationBarStyle = AppPreferences.miuixNavigationBarStyle(prefs),
+            miuixMaterialStyle = AppPreferences.miuixMaterialStyle(prefs),
             predictiveBackEnabled = prefs.getBoolean(PREF_PREDICTIVE_BACK_ENABLED, true),
             predictiveBackAnimationMode = PredictiveBackAnimationMode.read(prefs),
             predictiveBackAnimationStyle = PredictiveBackAnimationStyle.read(prefs),

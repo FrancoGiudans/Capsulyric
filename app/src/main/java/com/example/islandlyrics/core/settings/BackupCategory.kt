@@ -157,6 +157,7 @@ object BackupCategories {
         keyPatterns = listOf(
             "theme_*", "card_blur_enabled", "ui_use_miuix",
             AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE,
+            AppPreferences.Keys.MIUIX_MATERIAL_STYLE,
             "home_lyric_preview_display_modes", "home_lyric_preview_secondary_modes",
             "fullscreen_playback_*",
             AppPreferences.Keys.MIUIX_THEME_COLOR_SOURCE, "material_theme_*",
@@ -169,6 +170,7 @@ object BackupCategories {
             )),
             SubGroup("appearance_blur", listOf(
                 "card_blur_enabled",
+                AppPreferences.Keys.MIUIX_MATERIAL_STYLE,
                 AppPreferences.Keys.MATERIAL_BLUR_RADIUS_DP
             )),
             SubGroup("appearance_ui_style", listOf(

@@ -336,6 +336,7 @@ class MediaMonitorService : NotificationListenerService() {
                 activeControllers.clear()
             }
             LyricRepository.getInstance().updatePlaybackStatus(false)
+            _primarySessionPlayback.value = null
             FloatingLyricsVisibility.updatePlayback(FloatingLyricsPlayback.INACTIVE)
             return
         }
@@ -490,6 +491,9 @@ class MediaMonitorService : NotificationListenerService() {
         val isWhitelisted = allowedPackages.contains(primary?.packageName)
         val playbackState = primary?.playbackState
         val state = playbackState?.state
+        _primarySessionPlayback.value = primary?.takeIf { isWhitelisted }?.let {
+            PrimarySessionPlayback(it.sessionToken, state == PlaybackState.STATE_PLAYING)
+        }
         val isPlaying = isWhitelisted && (
             state == PlaybackState.STATE_PLAYING ||
             state == PlaybackState.STATE_BUFFERING ||
@@ -940,11 +944,18 @@ class MediaMonitorService : NotificationListenerService() {
             return monitor.getPrimaryController()?.takeIf { it.packageName in monitor.allowedPackages }
         }
 
+        internal data class PrimarySessionPlayback(val token: MediaSession.Token, val isPlaying: Boolean)
+
+        private val _primarySessionPlayback = kotlinx.coroutines.flow.MutableStateFlow<PrimarySessionPlayback?>(null)
+        internal val primarySessionPlayback: kotlinx.coroutines.flow.StateFlow<PrimarySessionPlayback?>
+            get() = _primarySessionPlayback
+
         // 初始阶段属于“连接中”，不能把尚未完成首次绑定误报为“已断开”。
         private val _connectionStateFlow = kotlinx.coroutines.flow.MutableStateFlow(ConnectionState.CONNECTING)
         val connectionStateFlow: kotlinx.coroutines.flow.StateFlow<ConnectionState> get() = _connectionStateFlow
 
         private fun updateConnectionState(state: ConnectionState) {
+            if (state != ConnectionState.CONNECTED) _primarySessionPlayback.value = null
             _connectionStateFlow.value = state
         }
 

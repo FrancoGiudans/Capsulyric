@@ -31,6 +31,7 @@ import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
+import com.example.islandlyrics.core.settings.MiuixMaterialStyle
 import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
 import com.example.islandlyrics.feature.parserrule.ParserRuleEditorActivity
 import com.example.islandlyrics.lyrics.state.LyricRepository
@@ -436,13 +437,31 @@ object SettingsSearchRegistry {
             )
         ),
         SettingsSearchItem(
+            id = "pref_miuix_material_style",
+            titleRes = R.string.settings_visual_style_title,
+            summaryRes = R.string.settings_visual_style_desc,
+            breadcrumbResList = listOf(R.string.page_title_personalization, R.string.tab_app_ui),
+            keywords = listOf("视觉风格", "材质风格", "柔光玻璃", "磨砂玻璃", "液态玻璃", "Soft glass", "Frosted glass", "visual style", "glass"),
+            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            isVisible = { AppPreferences.of(it).getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false) },
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.APP_UI,
+                tab = CustomSettingsTab.APP_UI,
+                targetItemKey = "key_miuix_material_style"
+            )
+        ),
+        SettingsSearchItem(
             id = "pref_edge_highlight_texture",
             titleRes = R.string.settings_edge_highlight_texture_title,
             summaryRes = R.string.settings_edge_highlight_texture_desc,
             breadcrumbResList = listOf(R.string.page_title_personalization, R.string.tab_app_ui),
             keywords = listOf("边缘高光", "高光纹理", "质感高光", "边缘反光"),
             supportedVariants = setOf(SettingsUiVariant.MIUIX),
-            isVisible = { AppPreferences.of(it).getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false) },
+            isVisible = {
+                val p = AppPreferences.of(it)
+                p.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false) &&
+                    AppPreferences.miuixMaterialStyle(p) == MiuixMaterialStyle.FROSTED_GLASS
+            },
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.APP_UI,
                 tab = CustomSettingsTab.APP_UI,
@@ -456,6 +475,11 @@ object SettingsSearchRegistry {
             breadcrumbResList = listOf(R.string.page_title_personalization, R.string.tab_app_ui),
             keywords = listOf("导航栏样式", "浮动药丸", "药丸导航栏", "悬浮导航", "水滴导航"),
             supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            isVisible = {
+                val p = AppPreferences.of(it)
+                !(p.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false) &&
+                    AppPreferences.miuixMaterialStyle(p) == MiuixMaterialStyle.SOFT_GLASS)
+            },
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.APP_UI,
                 tab = CustomSettingsTab.APP_UI,

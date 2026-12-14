@@ -25,6 +25,10 @@ package com.example.islandlyrics.feature.customsettings.miuix
 import com.example.islandlyrics.ui.miuix.theme.rememberIslandLyricsMiuixThemeController
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
+import com.example.islandlyrics.ui.miuix.blur.MiuixVisualStyleSelector
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
+import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
@@ -48,6 +52,7 @@ import com.example.islandlyrics.R
 import com.example.islandlyrics.core.platform.XmsfBypassMode
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
+import com.example.islandlyrics.core.settings.MiuixMaterialStyle
 import com.example.islandlyrics.core.settings.MiuixNavigationBarStyle
 import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.core.platform.RomUtils
@@ -76,7 +81,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
@@ -91,6 +95,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -102,9 +107,13 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import com.example.islandlyrics.ui.miuix.preference.BlurOverlayDropdownPreference as SuperDropdown
 import top.yukonga.miuix.kmp.preference.SwitchPreference as SuperSwitch
@@ -336,6 +345,9 @@ fun MiuixCustomSettingsScreen(
         )
     }
     var cardBlurEnabled by remember(uiState.cardBlurEnabled) { mutableStateOf(uiState.cardBlurEnabled) }
+    var miuixMaterialStyle by remember(uiState.miuixMaterialStyle) {
+        mutableStateOf(uiState.miuixMaterialStyle)
+    }
     var scrollEndHapticEnabled by remember {
         mutableStateOf(LabFeatureManager.isScrollEndHapticEnabled(context))
     }
@@ -471,11 +483,11 @@ fun MiuixCustomSettingsScreen(
                     scrollBehavior = scrollBehavior,
                     navigationIcon = if (showBackButton) {
                         {
-                            androidx.compose.material3.IconButton(
+                            MiuixTopBarIconButton(
                                 onClick = onBack,
-                                modifier = Modifier.padding(start = 12.dp)
+                                legacyModifier = Modifier.padding(start = 12.dp)
                             ) {
-                                MiuixBackIcon(contentDescription = "Back")
+                                MiuixBackIcon(contentDescription = stringResource(R.string.action_back))
                             }
                         }
                     } else {
@@ -483,25 +495,43 @@ fun MiuixCustomSettingsScreen(
                     },
                     bottomContent = {
                         if (tabLabels.size > 1) {
+                            val backdrop = LocalMiuixBlurBackdrop.current
+                            val useSoftGlass = isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()
+                            val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
                             Column(modifier = Modifier.windowInsetsPadding(tabCutoutInsets)) {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                TabRowWithContour(
-                                    tabs = tabLabels,
-                                    selectedTabIndex = pagerState.currentPage,
-                                    onTabSelected = { index ->
-                                        scope.launch { pagerState.animateScrollToPage(index) }
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp),
-                                    colors = TabRowDefaults.tabRowColors(
-                                        backgroundColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                        contentColor = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                        selectedBackgroundColor = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.12f),
-                                        selectedContentColor = MiuixTheme.colorScheme.onBackground
-                                    ),
-                                    maxWidth = tabMaxWidth
-                                )
+                                if (useSoftGlass && backdrop != null) {
+                                    GlassSegmentedTabRow(
+                                        tabs = tabLabels,
+                                        selectedIndex = pagerState.currentPage,
+                                        onSelect = { index ->
+                                            scope.launch { pagerState.animateScrollToPage(index) }
+                                        },
+                                        backdrop = backdrop,
+                                        style = GlassDefaults.style(isDark),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp),
+                                    )
+                                } else {
+                                    TabRowWithContour(
+                                        tabs = tabLabels,
+                                        selectedTabIndex = pagerState.currentPage,
+                                        onTabSelected = { index ->
+                                            scope.launch { pagerState.animateScrollToPage(index) }
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp),
+                                        colors = TabRowDefaults.tabRowColors(
+                                            backgroundColor = MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                            contentColor = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                            selectedBackgroundColor = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.12f),
+                                            selectedContentColor = MiuixTheme.colorScheme.onBackground
+                                        ),
+                                        maxWidth = tabMaxWidth
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
                         }
@@ -540,7 +570,8 @@ fun MiuixCustomSettingsScreen(
                                 "key_app_ui_style", "key_theme_follow_system", "key_theme_dark_mode",
                                 "key_theme_dynamic_color", "key_theme_color_source", "key_theme_custom_color",
                                 "key_theme_custom_color_global_tint" -> 0
-                                "key_card_blur", "key_edge_highlight_texture", "key_navigation_bar_style" -> 2
+                                "key_card_blur", "key_miuix_material_style",
+                                "key_edge_highlight_texture", "key_navigation_bar_style" -> 2
                                 "key_predictive_back", "key_predictive_back_animation_mode",
                                 "key_predictive_back_animation", "key_edge_scroll_haptic" -> 4
                                 "key_home_lyric_preview" -> 6
@@ -1683,25 +1714,34 @@ fun MiuixCustomSettingsScreen(
                                         }
                                     )
                                     if (miuixEnabled && cardBlurEnabled) {
-                                        SuperSwitch(
-                                            title = stringResource(R.string.settings_edge_highlight_texture_title),
-                                            summary = stringResource(R.string.settings_edge_highlight_texture_desc),
-                                            checked = blurEdgeHighlightEnabled,
-                                            modifier = settingModifier("key_edge_highlight_texture"),
-                                            onCheckedChange = {
-                                                blurEdgeHighlightEnabled = it
-                                                LabFeatureManager.setMiuixBlurEdgeHighlightEnabled(context, it)
-                                            }
+                                        MiuixVisualStyleSelector(
+                                            selectedStyle = miuixMaterialStyle,
+                                            onSelectStyle = { style ->
+                                                miuixMaterialStyle = style
+                                                viewModel.dispatch(CustomSettingsAction.SetMiuixMaterialStyle(style))
+                                            },
+                                            modifier = settingModifier("key_miuix_material_style")
                                         )
+                                        if (miuixMaterialStyle == MiuixMaterialStyle.FROSTED_GLASS) {
+                                            SuperSwitch(
+                                                title = stringResource(R.string.settings_edge_highlight_texture_title),
+                                                summary = stringResource(R.string.settings_edge_highlight_texture_desc),
+                                                checked = blurEdgeHighlightEnabled,
+                                                modifier = settingModifier("key_edge_highlight_texture"),
+                                                onCheckedChange = {
+                                                    blurEdgeHighlightEnabled = it
+                                                    LabFeatureManager.setMiuixBlurEdgeHighlightEnabled(context, it)
+                                                }
+                                            )
+                                        }
                                     }
-                                    if (miuixEnabled) {
+                                    if (miuixEnabled && !(cardBlurEnabled && miuixMaterialStyle == MiuixMaterialStyle.SOFT_GLASS)) {
                                         val navigationBarStyles = MiuixNavigationBarStyle.entries
                                         val navigationBarStyleLabels = navigationBarStyles.map { style ->
                                             stringResource(
                                                 when (style) {
                                                     MiuixNavigationBarStyle.NORMAL -> R.string.settings_navigation_bar_style_normal
                                                     MiuixNavigationBarStyle.FLOATING -> R.string.settings_navigation_bar_style_floating
-                                                    MiuixNavigationBarStyle.LIQUID -> R.string.settings_navigation_bar_style_liquid
                                                 }
                                             )
                                         }
@@ -2045,7 +2085,7 @@ private fun MiuixHomeLyricSecondaryTextModeBottomSheet(
         startAction = {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                     contentDescription = stringResource(R.string.backup_dialog_cancel),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                 )
@@ -2062,7 +2102,7 @@ private fun MiuixHomeLyricSecondaryTextModeBottomSheet(
                 }
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Ok,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                     contentDescription = stringResource(R.string.backup_dialog_confirm),
                     tint = MiuixTheme.colorScheme.primary
                 )
@@ -2119,7 +2159,7 @@ private fun MiuixSecondaryTextModeBottomSheet(
         startAction = {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                     contentDescription = stringResource(R.string.backup_dialog_cancel),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                 )
@@ -2136,7 +2176,7 @@ private fun MiuixSecondaryTextModeBottomSheet(
                 }
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Ok,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                     contentDescription = stringResource(R.string.backup_dialog_confirm),
                     tint = MiuixTheme.colorScheme.primary
                 )
@@ -2192,7 +2232,7 @@ private fun MiuixTemplate18TextModeBottomSheet(
         startAction = {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    imageVector = MiuixIcons.Close,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                     contentDescription = stringResource(R.string.backup_dialog_cancel),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                 )
@@ -2210,7 +2250,7 @@ private fun MiuixTemplate18TextModeBottomSheet(
                 }
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Ok,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                     contentDescription = stringResource(R.string.backup_dialog_confirm),
                     tint = MiuixTheme.colorScheme.primary
                 )

@@ -41,7 +41,7 @@ import com.example.islandlyrics.R
 import com.example.islandlyrics.BuildConfig
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.feature.logviewer.LogViewerActivity
-import androidx.compose.ui.unit.sp
+import com.example.islandlyrics.feature.oobe.OobeActivity
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -51,6 +51,7 @@ import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
+import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import java.text.SimpleDateFormat
@@ -75,7 +76,7 @@ fun MiuixDiagnosticsScreen(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     if (showBackButton) {
-                        IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
+                        MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {
                             MiuixBackIcon(contentDescription = stringResource(R.string.online_lyric_debug_back))
                         }
                     }
@@ -129,6 +130,18 @@ fun MiuixDiagnosticsScreen(
                         summary = stringResource(R.string.summary_view_logs),
                         onClick = {
                             onOpenLogViewer?.invoke() ?: LogViewerActivity.start(context)
+                        }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
+                    SuperArrow(
+                        title = stringResource(R.string.diag_reopen_oobe_title),
+                        summary = stringResource(R.string.diag_reopen_oobe_desc),
+                        onClick = {
+                            context.startActivity(
+                                android.content.Intent(context, OobeActivity::class.java).apply {
+                                    putExtra(OobeActivity.EXTRA_FROM_DIAGNOSTICS, true)
+                                }
+                            )
                         }
                     )
                 }
@@ -190,7 +203,7 @@ fun MiuixDiagnosticsScreen(
                                 .align(Alignment.CenterEnd)
                                 .padding(end = 12.dp)
                         ) {
-                            androidx.compose.material3.Icon(
+                            Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = stringResource(R.string.diag_btn_refresh),
                                 tint = MiuixTheme.colorScheme.primary
@@ -229,19 +242,12 @@ fun MiuixDiagnosticsScreen(
             item { Spacer(modifier = Modifier.height(24.dp)) }
 
             item {
-                androidx.compose.material3.TextButton(
+                TextButton(
+                    text = stringResource(R.string.btn_disable_diagnostics),
                     onClick = { showDisableDialog.value = true },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                        contentColor = MiuixTheme.colorScheme.error
-                    )
-                ) {
-                    androidx.compose.material3.Text(
-                        text = stringResource(R.string.btn_disable_diagnostics),
-                        fontSize = 15.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
-                    )
-                }
+                    colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
+                )
             }
         }
         }

@@ -326,11 +326,9 @@ class LyricRepository private constructor() {
         )
         if (liveMetadata.value == newInfo) return newInfo
 
-        // Detect song change to clear old lyrics
-        // FIX: Only clear if Title/Artist/Pkg actually changed significantly (not just tiny metadata ping)
-        if (trackChangeDetector.didTrackChange(title, artist, packageName)) {
+        if (trackChangeDetector.didTrackChange(newInfo)) {
             lyricSourceArbiter.resetForTrack()
-            val trackId = trackChangeDetector.describe(title, artist, packageName)
+            val trackId = "$title-$artist-$packageName"
             AppLogger.getInstance().log("Repo", "📝 Song changed ($trackId), clearing old lyric")
             postOrSet(liveLyric, LyricInfo("", packageName, "System"))
             postOrSet(liveParsedLyrics, null)
