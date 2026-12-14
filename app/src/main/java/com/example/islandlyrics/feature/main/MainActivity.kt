@@ -1078,13 +1078,22 @@ class MainActivity : BaseActivity() {
 
                                     if (hasBottomBar) {
                                         if (useGlassNavBar) {
+                                            // GlassNavigationBar settles on release, before currentPage crosses the midpoint.
+                                            var pendingDestination by remember(pagerState) {
+                                                mutableStateOf<TopLevelDestination?>(null)
+                                            }
+                                            LaunchedEffect(pagerState, pendingDestination) {
+                                                val target = pendingDestination ?: return@LaunchedEffect
+                                                try {
+                                                    pagerState.animateScrollToPage(target.ordinal)
+                                                } finally {
+                                                    if (pendingDestination == target) pendingDestination = null
+                                                }
+                                            }
                                             MiuixTopLevelGlassNavigationBar(
-                                                currentDestination = TopLevelDestination.entries[pagerState.currentPage],
-                                                onNavigate = { destination ->
-                                                    scope.launch {
-                                                        pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
-                                                    }
-                                                },
+                                                currentDestination = pendingDestination
+                                                    ?: TopLevelDestination.entries[pagerState.currentPage],
+                                                onNavigate = { pendingDestination = it },
                                                 backdrop = if (recordMainBackdrop) backdrop else null,
                                                 visible = targetBottomBarVisible,
                                                 modifier = Modifier.align(Alignment.BottomCenter),

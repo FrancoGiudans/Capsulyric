@@ -54,8 +54,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -89,6 +87,9 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurSurfaceActive
 import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.DrawerListHandle
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -367,7 +368,7 @@ private fun MiuixBlurReorderableRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Default.Menu,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.DrawerListHandle),
                 contentDescription = stringResource(R.string.action_drag_sort),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                 modifier = Modifier

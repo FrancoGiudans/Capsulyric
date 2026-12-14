@@ -174,6 +174,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialogDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.edgeStroke
@@ -700,7 +701,7 @@ fun MiuixMediaControlDialog(
                                         minHeight = 36.dp,
                                     ) {
                                         Icon(
-                                            painter = painterResource(R.drawable.ic_info),
+                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Info),
                                             contentDescription = stringResource(R.string.media_status),
                                             tint = MiuixTheme.colorScheme.onSurfaceSecondary,
                                             modifier = Modifier.size(18.dp),

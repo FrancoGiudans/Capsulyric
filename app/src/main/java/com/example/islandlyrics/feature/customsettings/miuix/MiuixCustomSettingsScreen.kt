@@ -142,7 +142,6 @@ fun MiuixCustomSettingsScreen(
     val prefs = remember { context.getSharedPreferences("IslandLyricsPrefs", Context.MODE_PRIVATE) }
     val uiState by viewModel.uiState.collectAsState()
     val scope = rememberCoroutineScope()
-    val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val orderedTabs = buildList {
         if (CustomSettingsTab.CAPSULE in tabs) add(CustomSettingsTab.CAPSULE)
         if (CustomSettingsTab.NOTIFICATION in tabs) add(CustomSettingsTab.NOTIFICATION)
@@ -170,6 +169,25 @@ fun MiuixCustomSettingsScreen(
         initialPage = initialPageIndex,
         pageCount = { orderedTabs.size }
     )
+    // Glass follows each list's own content offset, even when the pager disposes a page.
+    val tabScrollBehaviors = orderedTabs.map { tab ->
+        key(tab) { MiuixScrollBehavior(rememberTopAppBarState()) }
+    }
+    var topBarPage by remember(pagerState, orderedTabs) { mutableIntStateOf(pagerState.settledPage) }
+    LaunchedEffect(pagerState, tabScrollBehaviors) {
+        // Wait for a completed swipe so a cancelled gesture cannot change the other tab.
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (page == topBarPage) return@collect
+            val previous = tabScrollBehaviors[topBarPage].state
+            val target = tabScrollBehaviors[page].state
+            if (previous.collapsedFraction >= 1f) {
+                // The shared title has the same measured height on a newly opened tab.
+                target.heightOffsetLimit = previous.heightOffsetLimit
+                target.heightOffset = previous.heightOffsetLimit
+            }
+            topBarPage = page
+        }
+    }
 
     LaunchedEffect(initialTab) {
         if (initialTab != null) {
@@ -480,7 +498,7 @@ fun MiuixCustomSettingsScreen(
                 MiuixBlurTopAppBar(
                     title = title,
                     largeTitle = title,
-                    scrollBehavior = scrollBehavior,
+                    scrollBehavior = tabScrollBehaviors[topBarPage],
                     navigationIcon = if (showBackButton) {
                         {
                             MiuixTopBarIconButton(
@@ -541,10 +559,12 @@ fun MiuixCustomSettingsScreen(
         ) { padding ->
             HorizontalPager(
                 state = pagerState,
+                key = { orderedTabs[it] },
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 val listState = rememberLazyListState()
                 val currentTab = orderedTabs[page]
+                val scrollBehavior = tabScrollBehaviors[page]
                 val targetBringIntoViewRequester = remember { BringIntoViewRequester() }
                 val scrollOffsetAdjustment = if (twoPanePreview) 2 else 0
 

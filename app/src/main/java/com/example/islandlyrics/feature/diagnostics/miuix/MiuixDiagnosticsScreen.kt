@@ -25,8 +25,6 @@ package com.example.islandlyrics.feature.diagnostics.miuix
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import com.example.islandlyrics.lyrics.state.LyricRepository
@@ -42,6 +40,9 @@ import com.example.islandlyrics.BuildConfig
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.feature.logviewer.LogViewerActivity
 import com.example.islandlyrics.feature.oobe.OobeActivity
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -204,7 +205,7 @@ fun MiuixDiagnosticsScreen(
                                 .padding(end = 12.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Refresh,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                                 contentDescription = stringResource(R.string.diag_btn_refresh),
                                 tint = MiuixTheme.colorScheme.primary
                             )

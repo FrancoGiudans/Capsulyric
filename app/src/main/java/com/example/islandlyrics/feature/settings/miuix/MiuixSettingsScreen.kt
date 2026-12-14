@@ -258,7 +258,7 @@ internal fun MiuixSettingsScreen(
     }
 
     // Backup category selection states
-    var showExportCategoryDialog by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
     var selectedExportCategories by remember {
         mutableStateOf(BackupCategories.ALL_CATEGORIES.flatMap { c ->
             if (c.subGroups.isNotEmpty()) c.subGroups.map { it.id } else listOf(c.id)
@@ -637,7 +637,7 @@ internal fun MiuixSettingsScreen(
                             showHideLauncherDialog.value = true
                         }
                     }
-                    MainSettingsDialogType.BACKUP_EXPORT -> showExportCategoryDialog = true
+                    MainSettingsDialogType.BACKUP_EXPORT -> showExportSheet = true
                     MainSettingsDialogType.BACKUP_IMPORT -> {
                         importSettingsLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
                     }
@@ -1122,7 +1122,7 @@ internal fun MiuixSettingsScreen(
                         title = stringResource(R.string.settings_backup_export),
                         summary = stringResource(R.string.settings_backup_export_desc),
                         onClick = {
-                            if (!thirdPartyImporter.importing) showExportCategoryDialog = true
+                            if (!thirdPartyImporter.importing) showExportSheet = true
                         }
                     )
                     SuperArrow(
@@ -1388,40 +1388,13 @@ internal fun MiuixSettingsScreen(
             )
         }
 
-        val exportPublicCategories = if (showExportCategoryDialog) {
-            BackupCategories.ALL_CATEGORIES.map { cat ->
-                if (cat.id == "parser_rules") cat.copy(subGroups = BackupCategories.parserAppSubGroups(context))
-                else cat
-            }
-        } else {
-            emptyList()
-        }
-        val exportCategories = if (showExportCategoryDialog) {
-            exportPublicCategories + BackupCategories.LOCAL_LISTENING + listOfNotNull(
-                SettingsBackupManager.sensitiveExportCategory(context)
-            )
-        } else {
-            emptyList()
-        }
-        val defaultExportLeafIds = if (showExportCategoryDialog) {
-            exportPublicCategories.flatMap { category ->
-                if (category.subGroups.isNotEmpty()) category.subGroups.map { it.id } else listOf(category.id)
-            }.toSet()
-        } else {
-            emptySet()
-        }
-
-        // Backup category export dialog
-        MiuixBackupCategoryDialog(
-            show = showExportCategoryDialog,
-            titleRes = R.string.backup_dialog_export_title,
-            categories = exportCategories,
-            initialSelected = if (showExportCategoryDialog) defaultExportLeafIds else emptySet(),
+        MiuixBackupExportSheet(
+            show = showExportSheet,
             onConfirm = { selected ->
                 val sensitiveItemIds = SettingsBackupManager.selectedSensitiveItemIds(selected)
                 selectedExportCategories = selected - sensitiveItemIds
                 selectedSensitiveExportItems = sensitiveItemIds
-                showExportCategoryDialog = false
+                showExportSheet = false
                 if (sensitiveItemIds.isEmpty()) {
                     exportSettingsLauncher.launch(SettingsBackupManager.buildExportFileName())
                 } else {
@@ -1430,7 +1403,7 @@ internal fun MiuixSettingsScreen(
             },
             onDismiss = {
                 selectedSensitiveExportItems = emptySet()
-                showExportCategoryDialog = false
+                showExportSheet = false
             }
         )
 

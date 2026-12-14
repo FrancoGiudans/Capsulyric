@@ -27,9 +27,6 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FolderSpecial
-import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +51,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Save
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
@@ -108,7 +109,7 @@ fun MiuixLocalLyricDirectoryScreen(
                         modifier = Modifier.padding(end = 4.dp)
                     ) {
                         Icon(
-                            Icons.Default.FolderSpecial,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
                             contentDescription = stringResource(R.string.local_lyric_set_export_dir),
                             tint = MiuixTheme.colorScheme.onBackground
                         )
@@ -121,7 +122,7 @@ fun MiuixLocalLyricDirectoryScreen(
                         }
                     }) {
                         Icon(
-                            Icons.Default.SaveAlt,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Save),
                             contentDescription = stringResource(R.string.export_lyric_button),
                             tint = MiuixTheme.colorScheme.onBackground
                         )

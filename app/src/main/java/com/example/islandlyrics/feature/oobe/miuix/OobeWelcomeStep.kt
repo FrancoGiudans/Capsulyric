@@ -23,7 +23,6 @@
 package com.example.islandlyrics.feature.oobe.miuix
 
 import android.graphics.Bitmap
-import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -75,20 +74,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.islandlyrics.R
+import com.example.islandlyrics.feature.privacy.MiuixPrivacyNoticeDialog
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.WindowSizeTier
-import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.effects.MiuixAuroraBackground
 import kotlinx.coroutines.delay
@@ -98,8 +93,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-private const val PRIVACY_POLICY_URL = "https://github.com/FrancoGiudans/Capsulyric/blob/main/docs/PRIVACY.md"
 
 @Composable
 internal fun OobeWelcomeStep(
@@ -215,7 +208,7 @@ internal fun OobeWelcomeStep(
                 }
             }
 
-            WelcomePrivacyNoticeDialog(
+            MiuixPrivacyNoticeDialog(
                 show = showPrivacyNotice,
                 onDismiss = { showPrivacyNotice = false }
             )
@@ -441,56 +434,4 @@ private fun WelcomeActionButtons(
             textColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
         )
     )
-}
-
-@Composable
-private fun WelcomePrivacyNoticeDialog(show: Boolean, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    val openLinkFailed = stringResource(R.string.community_dialog_open_failed)
-
-    MiuixBlurDialog(
-        show = show,
-        title = stringResource(R.string.oobe_privacy_title),
-        onDismissRequest = onDismiss
-    ) {
-        val noticeHtml = stringResource(R.string.oobe_privacy_summary)
-        val notice = remember(noticeHtml) { AnnotatedString.fromHtml(noticeHtml) }
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Text(
-                    text = notice,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    style = MiuixTheme.textStyles.body2
-                )
-                TextButton(
-                    text = stringResource(R.string.oobe_privacy_full_policy),
-                    onClick = {
-                        try {
-                            uriHandler.openUri(PRIVACY_POLICY_URL)
-                        } catch (_: IllegalArgumentException) {
-                            Toast.makeText(context, openLinkFailed, Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    minHeight = 48.dp,
-                    colors = ButtonDefaults.textButtonColors(
-                        color = Color.Transparent,
-                        textColor = MiuixTheme.colorScheme.primary
-                    )
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            TextButton(
-                text = stringResource(R.string.oobe_privacy_close),
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-                minHeight = 48.dp
-            )
-        }
-    }
 }

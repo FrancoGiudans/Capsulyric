@@ -204,6 +204,7 @@
     <string name="community_about_title">Community &amp; About</string>
     <string name="settings_about_capsulyric">About Capsulyric</string>
     <string name="settings_community_header">Community</string>
+    <string name="about_privacy_licenses">Privacy and licenses</string>
     <string name="open_source_licenses_header">Open Source</string>
     <string name="open_source_licenses_title">Open Source Licenses</string>
     <string name="open_source_licenses_summary">View third-party libraries and licenses</string>
@@ -876,93 +877,43 @@
     <string name="faq_cat_guide">Setup Guide</string>
     <string name="faq_cat_online">Online Lyrics &amp; Cache</string>
     <string name="faq_q_add_rule">Q: How to add parser rules for my music app?</string>
-    <string name="faq_a_add_rule">Follow these steps to add a rule:\n\n
-1. <b>Enable App Settings</b>: Ensure features like "Notification Lyrics", "Media Notification Lyrics", or "Car Bluetooth Lyrics" are enabled in your music app.\n\n
-2. <b>Add Parser Rule</b>: Go to the Parser Rules page and select "Add Music App".\n
-   • Fill in the app name and package name.\n
-   • If "Recommend current playing app" is enabled, click the button to auto-fill.\n\n
-3. <b>Configure Parsing</b>:\n
-   • Enable "Media Notification Lyrics".\n
-   • Select the "Separator" and "Order" based on how the notification looks.\n\n
-4. <b>Restart to Apply</b>: Save the rule, remove the music app from recents, and restart it.\n\n
-<b>Note</b>: If the app lacks these features, try the SuperLyric/Lyric Getter options or "Online Lyrics" as a backup.</string>
+    <string name="faq_a_add_rule">A: Open <b>Rules → Add Music App</b>. Check the package name, enable the source your player uses and save. For notification lyrics, also enable them in the player and match the separator and field order to its notification.</string>
+    <string name="faq_q_local">Q: How do I use local LRC files?</string>
+    <string name="faq_a_local">A: Go to <b>Settings → Lyrics &amp; Sources → Local Lyrics → Add Directory</b> and allow access to the folder containing your .lrc files. Enable <b>Local LRC Files</b> in the player rule.</string>
+    <string name="faq_q_privacy">Q: Where can I read the privacy notice again?</string>
+    <string name="faq_a_privacy">A: Open <b>Settings → About Capsulyric → Privacy notice</b>. The summary works offline. The full policy opens in your browser.</string>
     <string name="faq_q_island_modes">Q: Supported Dynamic Island Solutions and Requirements?</string>
-    <string name="faq_a_island_modes">A: This application provides two distinct lyric display solutions:\n\n
-<b>1. Native Live Update</b>\n
-- <b>Prerequisites</b>: Android 16+ or HyperOS 3.0.300+.\n
-- <b>Implementation</b>: Utilizes native system APIs. The system automatically maintains a capsule state in the status bar while the app is in the background, ensuring high efficiency.\n\n
-<b>2. Xiaomi Super Island</b>\n
-- <b>Prerequisites</b>: All HyperOS versions.\n
-- <b>Implementation</b>: Employs proprietary protocols of Xiaomi Music. Must be manually enabled via "Send Xiaomi Super Island Notification" in Settings → Capsule &amp; Notification.\n
-- <b>Whitelist Bypass Methods</b>:\n
-  • <b>Root Access</b>: Recommended to use modules such as HyperCeiler to eliminate system-level application restrictions.\n
-  • <b>Non-Root</b>: Requires Shizuku authorization and enabling the "Bypass Xiaomi Super Island Whitelist" feature. (Note: This may result in intermittent increases in power consumption or notification latency.)</string>
+    <string name="faq_a_island_modes">A: <b>Live Update</b> requires Android 16 or later. HyperOS devices also need HyperOS 3.0.300 or later.\n\n<b>Xiaomi Super Island</b> requires a compatible HyperOS device. When both modes are available, switch under <b>Settings → Capsule &amp; Notifications → Capsule Mode</b>. Check system notification permissions and any app restrictions.</string>
     <string name="faq_q_config_online_lyrics">Q: How do I configure online lyrics?</string>
-    <string name="faq_a_config_online_lyrics">A: Online lyrics are useful when notification lyrics are unavailable, incomplete, or when you need more accurate timed lyrics.\n\n
-1. Open the current music app rule on the Parser Rules page.\n\n
-2. Enable <b>"Use Online Lyrics API"</b>.\n\n
-3. If the player reports more accurate song title and artist data, enable <b>"Use Raw Metadata for Online Matching"</b>.\n\n
-4. It is recommended to keep <b>"Smart Fetch"</b> enabled so the app can choose a better result automatically. If you prefer manual control, disable Smart Fetch and adjust <b>"Online Lyrics Priority"</b> yourself.\n\n
-5. If one song keeps matching incorrectly, open <b>"Online Lyrics Debug"</b>, fill in a custom match title or artist for the current song, then run <b>"Ignore Cache and Force Refresh"</b>.</string>
+    <string name="faq_a_config_online_lyrics">A: Disable <b>Full Offline Mode</b>. In the player rule, turn on <b>Use Online Lyrics API</b>. If prompted, choose <b>Turn off notification lyrics</b>. Choosing Keep current setting cancels the change. Open the arrow next to the source to configure Smart lyric selection or provider order.</string>
     <string name="faq_q_online_match_wrong">Q: Why are the online lyric search results incorrect?</string>
-    <string name="faq_a_online_match_wrong">A: Online lyrics rely on the current track matching information. If the player reports incomplete title or artist data, or if the title contains extra tags such as Live, Remix, cover, show names, or bracketed suffixes, the match may be wrong.\n\nTry the following:\n\n1. Open <b>"Online Lyrics Debug"</b> and check the actual match title and artist currently in use.\n\n2. Manually fill in a custom match title or artist for the current song.\n\n3. Save it, then run <b>"Ignore Cache and Force Refresh"</b> once.\n\n4. If the result is still wrong, check whether <b>"Use Raw Metadata for Online Matching"</b> should be enabled.</string>
+    <string name="faq_a_online_match_wrong">A: Check for missing artist names or version labels such as Live or Remix. While the song plays, open <b>Settings → Lyrics &amp; Sources → Online Lyrics Rematch</b>. Edit the title or artist and tap <b>Rematch</b>. In Miuix, tap the title or artist on the current track card to edit it.</string>
     <string name="faq_q_online_match_no_change">Q: Why did the lyrics not change after I edited the custom match info?</string>
-    <string name="faq_a_online_match_no_change">A: Custom match information affects future online searches and cache hits, but it does not automatically replace results that are already being displayed.\n\nIf nothing changes after editing it, follow this order:\n\n1. Save the custom match information for the current song first.\n\n2. In <b>"Online Lyrics Debug"</b>, run <b>"Ignore Cache and Force Refresh"</b> once.\n\n3. If the result still does not change, the displayed lyric may still be coming from old cache data.\n\n4. In that case, clear the lyric cache entry for this song and fetch it again.\n\n<b>Note</b>: Custom matching supports partial override. If only the title or only the artist is filled in, the blank field will be completed automatically using the original playback information.</string>
+    <string name="faq_a_online_match_no_change">A: Editing alone does not start a search. Tap <b>Rematch</b> to search online again. Check other sources if the result is still wrong. For translation or romanization only, use <b>Match Translation/Romanization</b>.</string>
     <string name="faq_q_clear_online_cache">Q: How do I clear the online lyric cache?</string>
-    <string name="faq_a_clear_online_cache">A: The app provides a dedicated <b>"Cache Management"</b> page for viewing and clearing online lyric cache entries.\n\n
-Available actions include:\n\n
-1. View the number of cached lyric entries, their total size, and the last update time.\n\n
-2. Delete a single lyric cache entry.\n\n
-3. Clear all lyric cache.\n\n
-4. Clear image cache as well if needed.\n\n
-If online lyric results never update, or if you already corrected the match information but still see the old result, it is recommended to delete the cache entry for that song first and fetch it again.</string>
-    <string name="faq_q_access_diagnostics">Q: How to access Cache Management and Lyric Debugging?</string>
-    <string name="faq_a_access_diagnostics">A: <b>Cache Management</b> and <b>Online Lyric Rematch</b> (debugging) are available directly in the <b>Lyric Tools</b> section of Settings, where <b>custom matching</b> is inside the "Online Lyric Rematch" page. Repeatedly tapping the header image on the <b>About</b> page unlocks the <b>Debug Tools</b> section at the bottom of App Settings, which contains the <b>Diagnostics Tool</b> and <b>Lab</b> features.</string>
+    <string name="faq_a_clear_online_cache">A: Open <b>Settings → Data &amp; Backup → Cache Management</b>. Long-press a song, select any others and tap delete or export. Use <b>Clear Lyric Cache</b> to remove all cached lyrics. Images are managed separately.</string>
+    <string name="faq_q_access_diagnostics">Q: Where are rematching and cache management?</string>
+    <string name="faq_a_access_diagnostics">A: <b>Settings → Lyrics &amp; Sources → Online Lyrics Rematch</b> is hidden in Full Offline Mode.\n\n<b>Settings → Data &amp; Backup → Cache Management</b> is also available offline.</string>
     <string name="faq_q_offline_mode_online_lyrics">Q: Does Full Offline Mode affect online lyrics?</string>
     <string name="faq_a_offline_mode_online_lyrics">A: Yes. After <b>"Full Offline Mode"</b> is enabled, all online lyric requests are disabled. Update checks and other network-dependent content are also blocked.\n\n
 If you want to use online lyrics, please turn off Full Offline Mode first.\n\nOn-device listening history can still record and be viewed in Full Offline Mode after you enable it and allow a player.</string>
     <string name="faq_cat_func">Troubleshooting</string>
     <string name="faq_q_no_lyrics">Q: Troubleshooting: Lyrics/Island Not Displayed After Configuration?</string>
-    <string name="faq_a_no_lyrics">A: Please perform the following standardized diagnostic steps:\n\n
-1. <b>Credential Verification</b>: Ensure "Notification Access" is granted. It is recommended to lock the application in the recents menu and enable autostart to prevent process termination.\n\n
-2. <b>Playback Source Mechanism</b>:\n
-   - <b>Mainstream Music Apps (QQ/Netease/Xiaomi, etc.)</b>: Verify "Car/Bluetooth Lyrics" is enabled. Some versions only broadcast data when a Bluetooth or wired headset is connected.\n
-   - <b>Apple Music</b>: Due to its closed-source nature, the SuperLyric module within the LSPosed environment is required for data relay.\n\n
-3. <b>Compatibility Verification</b>:\n
-   - <b>Live Update Mode</b>: Systems below HyperOS 3.0.300 lack the necessary underlying APIs for native capsule display.\n
-   - <b>Super Island Mode</b>: Without proper Root patches or Shizuku authorization bypass, the system will intercept dynamic notifications from unauthorized applications.\n\n
-4. <b>Data Integrity</b>: Online lyric scraping may fail to display content due to API latency or copyright restrictions.\n\n
-<b>If the issue persists, please export a diagnostic ZIP via the tool and submit a ticket via the feedback page.</b></string>
+    <string name="faq_a_no_lyrics">A: <b>No song on the home screen?</b> Check notification access and the player rule.\n\n<b>Song but no lyrics?</b> Check the active source. Notification lyrics require player support. Online lyrics need a connection and a matching result.\n\n<b>Lyrics in the app only?</b> Check permission to post notifications, background restrictions and the selected mode in Capsule &amp; Notifications.</string>
 
-    <string name="faq_q_service_error">Q: Why does the home page say "Cannot connect to service"?</string>
-    <string name="faq_a_service_error">A: This is usually because the system automatically revoked permissions.\n\n
-<b>Reason</b>: Some systems limit the duration of "Notification Access" authorization.\n
-<b>Solution</b>: Please go to system settings and re-grant Notification Access to this app.</string>
+    <string name="faq_q_service_error">Q: What if the home screen says the service is disconnected?</string>
+    <string name="faq_a_service_error">A: Tap the status on the home screen to reconnect. If that fails, check notification access for Capsulyric in system settings. If disconnections recur, check background restrictions.</string>
     
     <string name="faq_q_how_to_diagnostics">Q: How to open the Diagnostics Tool?</string>
-    <string name="faq_a_how_to_diagnostics">A: Go to the <b>Settings → About</b> page and tap the page header image 7 times. This unlocks the <b>Debug Tools</b> section at the bottom of <b>App Settings</b>; open <b>"Diagnostics Tool"</b> from there.\n\nThe Debug Tools section contains <b>Diagnostics Tool</b>, <b>Lab</b> experimental features, and more (Cache Management and Online Lyric Rematch are available under Lyric Tools).</string>
+    <string name="faq_a_how_to_diagnostics">A: Open <b>Settings → About Capsulyric</b> and tap the header seven times. Return to Settings and open <b>Debug Tools → Diagnostics Tool</b>. Laboratory is in the same section.</string>
     <string name="faq_q_island_camera_overlap">Q: Super Island lyrics overlap with the camera cutout?</string>
-    <string name="faq_a_island_camera_overlap">A: This can happen when the lyric text is too long on devices with a centered punch-hole camera. To resolve this:\n\n
-<b>1. Open the Diagnostics Tool</b>\n
-Follow the steps above to unlock and enter the Diagnostics Tool.\n\n
-<b>2. Navigate to Lab</b>\n
-Find and enter the <b>Lab</b> page within the Diagnostics Tool.\n\n
-<b>3. Enable the adjustment</b>\n
-Turn on <b>"Super Island Word Count Limit Adjustment"</b>.\n\n
-<b>4. Fine-tune in Capsule &amp; Notification</b>\n
-Go back to <b>Settings → Capsule &amp; Notification</b>. You will now see the <b>"Word Count Limit"</b> options for both the <b>left</b> and <b>right</b> sides. Adjust these values based on your actual usage — reducing the word count on the camera-cutout side will prevent overlap.\n\n
-Experiment with different values until the lyrics fit comfortably around the camera area.</string>
+    <string name="faq_a_island_camera_overlap">A: For clipped right-side lyrics, start with <b>Settings → Capsule &amp; Notifications → Right-side lyric calibration</b>. Follow the test prompts.\n\nFor camera overlap, enable <b>Super Island Text Limits</b> under Debug Tools → Laboratory. Return to Capsule &amp; Notifications and reduce the limit on the affected side.</string>
     <string name="faq_cat_feedback">Feedback &amp; Logs</string>
     <string name="faq_q_unresolved">Q: None of the above solved my problem. What should I do?</string>
-    <string name="faq_a_unresolved">A: Please submit an Issue on the feedback page.   - <b>Recommended</b>: GitHub Issues (Highest efficiency).  - <b>Alternative</b>: WPS Form (May require login).   <b>Important</b>: When submitting feedback, please attach <b>Logs</b> to help us troubleshoot.</string>
+    <string name="faq_a_unresolved">A: Open <b>Settings → About Capsulyric → Feedback</b> and choose a channel. Include your system and app versions, player, steps to reproduce and what you saw. Check logs and screenshots for private information before attaching them.</string>
 
     <string name="faq_q_get_log">Q: Log Retrieval and Export Procedure?</string>
-    <string name="faq_a_get_log">A: Please follow the standardized procedure:\n\n
-<b>1. Activate Diagnostics Tool</b>\n
-- <b>Debug Version</b>: Direct access available via the Log Console on the main screen.\n
-- <b>Release Version</b>: Go to Settings → About and tap the page header image 7 times to unlock the Debug Tools section at the bottom of App Settings, then open Diagnostics Tool from there.\n\n
-<b>2. Export ZIP Package</b>\n
-Within the log interface, select the share/export icon. You can specify a timeframe for data capture. The application will aggregate environment context and system logs into a ZIP file. Please ensure this file is attached when submitting a GitHub Issue or feedback form.</string>
+    <string name="faq_a_get_log">A: Reproduce the problem, then open <b>Settings → Debug Tools → Diagnostics Tool → Log</b>. Tap <b>Export</b> and select the time range covering the problem. Review the ZIP for private information before sharing.</string>
 
 
     <string name="faq_q_hide_launcher_entry">Q: After hiding the app icon, how can I reopen Capsulyric?</string>

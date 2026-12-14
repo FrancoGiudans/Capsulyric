@@ -35,8 +35,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.runtime.*
 import androidx.core.content.edit
 import androidx.compose.ui.Alignment
@@ -57,7 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Share
@@ -201,7 +199,7 @@ fun MiuixLogViewerScreen(
                 modifier = Modifier.padding(bottom = 16.dp, end = 8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown, 
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ArrowDown),
                     contentDescription = stringResource(R.string.log_viewer_scroll_bottom),
                     tint = MiuixTheme.colorScheme.onPrimary
                 )

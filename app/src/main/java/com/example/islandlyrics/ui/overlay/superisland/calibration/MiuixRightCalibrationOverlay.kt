@@ -25,7 +25,7 @@ import com.example.islandlyrics.R
 import com.example.islandlyrics.ui.miuix.theme.MiuixAppTheme
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Pause
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -123,7 +123,7 @@ internal class MiuixRightCalibrationOverlay(
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
                         }
                         IconButton(onClick = pause) {
-                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Close1), stringResource(R.string.wizard_pause),
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Pause), stringResource(R.string.wizard_pause),
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
                         }
                     }

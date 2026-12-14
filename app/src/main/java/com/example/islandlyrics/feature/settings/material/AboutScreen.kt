@@ -77,6 +77,7 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +91,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.example.islandlyrics.R
+import com.example.islandlyrics.feature.privacy.privacyNoticeText
+import com.example.islandlyrics.feature.privacy.privacyPolicyAction
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.core.update.UpdateChecker
@@ -128,6 +131,7 @@ fun AboutScreen(
     var experimentUpdatesEnabled by remember { mutableStateOf(LabFeatureManager.isExperimentUpdatesEnabled(context)) }
     var updateSourcePriority by remember { mutableStateOf(LabFeatureManager.getUpdateSourcePriority(context)) }
     var showUpdateSourceDropdown by remember { mutableStateOf(false) }
+    var showPrivacyNotice by rememberSaveable { mutableStateOf(false) }
     var devStepCount by remember { mutableIntStateOf(0) }
 
     val versionInfoText = "$updateVersionText\n$updateCodenameText\n$updateBuildText"
@@ -308,9 +312,15 @@ fun AboutScreen(
                 }
             }
 
-            item { SettingsSectionHeader(text = stringResource(R.string.open_source_licenses_header)) }
+            item { SettingsSectionHeader(text = stringResource(R.string.about_privacy_licenses)) }
             item {
                 SettingsCard {
+                    SettingsActionItem(
+                        title = stringResource(R.string.oobe_privacy_notice),
+                        summary = stringResource(R.string.oobe_privacy_title),
+                        icon = Icons.Filled.Info,
+                        onClick = { showPrivacyNotice = true }
+                    )
                     SettingsActionItem(
                         title = stringResource(R.string.open_source_licenses_title),
                         summary = stringResource(R.string.open_source_licenses_summary),
@@ -392,6 +402,26 @@ fun AboutScreen(
                     aboutCards()
                 }
             }
+        }
+
+        if (showPrivacyNotice) {
+            MaterialBlurAlertDialog(
+                onDismissRequest = { showPrivacyNotice = false },
+                title = { Text(stringResource(R.string.oobe_privacy_title)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(privacyNoticeText())
+                        TextButton(onClick = privacyPolicyAction()) {
+                            Text(stringResource(R.string.oobe_privacy_full_policy))
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showPrivacyNotice = false }) {
+                        Text(stringResource(R.string.oobe_privacy_close))
+                    }
+                }
+            )
         }
 
         if (showFeedbackDialog) {
