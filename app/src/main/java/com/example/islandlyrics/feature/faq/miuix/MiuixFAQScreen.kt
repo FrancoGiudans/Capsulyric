@@ -22,22 +22,17 @@
 
 package com.example.islandlyrics.feature.faq.miuix
 
-import android.text.method.LinkMovementMethod
 import com.example.islandlyrics.feature.faq.material.FormattedText
 import com.example.islandlyrics.R
-import com.example.islandlyrics.feature.faq.material.FAQScreen
-import android.widget.TextView
 import androidx.compose.ui.platform.LocalConfiguration
 import com.example.islandlyrics.feature.faq.faqCategories
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,8 +45,12 @@ import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.CollapseList
+import top.yukonga.miuix.kmp.icon.symbol.ExpandList
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -143,12 +142,13 @@ private fun MiuixFAQItem(question: CharSequence, answer: CharSequence) {
                 fontSize = 15.sp,
                 color = MiuixTheme.colorScheme.onSurface
             )
-            val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "arrow")
-            Text(
-                text = "▼",
-                fontSize = 12.sp,
-                modifier = Modifier.rotate(rotation),
-                color = MiuixTheme.colorScheme.onSurfaceVariantActions
+            Icon(
+                painter = rememberSymbolPainter(
+                    if (expanded) MiuixIcons.Symbol.CollapseList else MiuixIcons.Symbol.ExpandList
+                ),
+                contentDescription = null,
+                modifier = Modifier.padding(start = 8.dp).size(20.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
             )
         }
 

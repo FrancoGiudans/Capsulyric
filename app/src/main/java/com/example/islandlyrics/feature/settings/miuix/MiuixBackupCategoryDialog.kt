@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
@@ -48,7 +47,6 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.CollapseList
 import top.yukonga.miuix.kmp.icon.symbol.ExpandList
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
@@ -93,7 +91,7 @@ internal fun MiuixBackupExportSheet(
         val context = LocalContext.current
         val selection = remember(context) { createExportSelection(context) }
         val listHeight = LocalWindowInfo.current.containerDpSize.height * 0.5f
-        BackupCategoryContent(selection, listHeight, onConfirm, onDismiss, useListIcons = true)
+        BackupCategoryContent(selection, listHeight, onConfirm, onDismiss)
     }
 }
 
@@ -105,7 +103,6 @@ private fun BackupCategoryContent(
     onDismiss: () -> Unit,
     listeningMode: ListeningImportMode? = null,
     onListeningModeChange: (ListeningImportMode) -> Unit = {},
-    useListIcons: Boolean = false,
 ) {
     val expanded = remember { mutableStateMapOf(BackupCategories.LISTENING_CATEGORY_ID to true) }
     Column(Modifier.fillMaxWidth()) {
@@ -128,18 +125,14 @@ private fun BackupCategoryContent(
                         onCheckedChange = { selection.setCategory(category, it) },
                         endActions = if (hasChildren) {{
                             IconButton(onClick = { expanded[category.id] = !isExpanded }) {
-                                val icon = when {
-                                    !useListIcons -> MiuixIcons.Symbol.ExpandMore1
-                                    isExpanded -> MiuixIcons.Symbol.CollapseList
-                                    else -> MiuixIcons.Symbol.ExpandList
-                                }
                                 Icon(
-                                    painter = rememberSymbolPainter(icon),
+                                    painter = rememberSymbolPainter(
+                                        if (isExpanded) MiuixIcons.Symbol.CollapseList else MiuixIcons.Symbol.ExpandList
+                                    ),
                                     contentDescription = stringResource(
                                         if (isExpanded) R.string.backup_dialog_collapse_category
                                         else R.string.backup_dialog_expand_category
                                     ),
-                                    modifier = if (!useListIcons && isExpanded) Modifier.rotate(180f) else Modifier,
                                 )
                             }
                         }} else null,

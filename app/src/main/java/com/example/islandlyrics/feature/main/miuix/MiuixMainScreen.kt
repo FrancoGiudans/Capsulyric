@@ -65,8 +65,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -112,7 +110,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.Maintenance
+import top.yukonga.miuix.kmp.icon.symbol.FullScreen
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -419,7 +418,7 @@ internal fun MiuixMainScreen(
                     if (isDebugBuild) {
                         MiuixTopBarIconButton(onClick = onOpenDebug, legacyModifier = Modifier.padding(end = 12.dp)) {
                             Icon(
-                                imageVector = Icons.Filled.BugReport,
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Maintenance),
                                 contentDescription = stringResource(R.string.main_debug_center_cd),
                                 tint = MiuixTheme.colorScheme.onBackground
                             )
@@ -1440,11 +1439,10 @@ private fun MiuixMediaSessionCard(
                     modifier = Modifier.align(Alignment.CenterEnd)
                 ) {
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.FullScreen),
                         contentDescription = stringResource(R.string.lyrics_playback_open),
                         tint = MiuixTheme.colorScheme.onSurface,
-                        // Match the 16 dp path inside the 32 dp skip icon.
-                        modifier = Modifier.size(if (compactLandscape) 17.dp else 19.2.dp),
+                        modifier = Modifier.size(if (compactLandscape) 18.dp else 22.dp),
                     )
                 }
             }

@@ -182,7 +182,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
+import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Translate
 import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -2087,7 +2087,7 @@ private fun PlaybackActions(
         }
         IconButton(onClick = onOpenSettings, modifier = Modifier.weight(1f), minHeight = buttonSize) {
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.MoreCircle),
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Settings),
                 contentDescription = stringResource(R.string.settings_fullscreen_playback),
                 modifier = Modifier.size(30.dp),
             )
