@@ -289,7 +289,7 @@ fun MaterialBlurDropdownMenu(
     offset: DpOffset = DpOffset.Zero,
     scrollState: ScrollState = rememberScrollState(),
     properties: PopupProperties = PopupProperties(focusable = true),
-    shape: Shape = MaterialTheme.shapes.extraSmall,
+    shape: Shape = MaterialTheme.shapes.large,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     tonalElevation: Dp = 3.dp,
     shadowElevation: Dp = 3.dp,

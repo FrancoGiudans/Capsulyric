@@ -29,6 +29,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import com.example.islandlyrics.ui.theme.material.LocalMaterialExpressiveActive
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +57,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.islandlyrics.core.settings.AppPreferences
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> PageStackHost(
     stack: List<T>,
@@ -82,6 +86,12 @@ fun <T> PageStackHost(
     val predictiveBackEnabled = rememberPredictiveBackEnabledState(prefs)
     val animationMode = rememberPredictiveBackAnimationModeState(prefs)
     val animationStyle = rememberPredictiveBackAnimationStyleState(prefs)
+    val useExpressiveMotion = LocalMaterialExpressiveActive.current
+    val spatialMotionSpec = if (useExpressiveMotion) {
+        MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    } else {
+        null
+    }
 
     if (useMiuixNavForDefault && predictiveBackEnabled && animationMode == PredictiveBackAnimationMode.PageSpecific) {
         MiuixNavPageStackHost(
@@ -115,14 +125,14 @@ fun <T> PageStackHost(
                 transitionProgress.snapTo(0f)
                 transitionProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = pageStackTween(durationMillis = 430)
+                    animationSpec = spatialMotionSpec ?: pageStackTween(durationMillis = 430)
                 )
             }
             stack.size < displayedStack.size -> {
                 transitionProgress.stop()
                 transitionProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = pageStackTween(durationMillis = 380)
+                    animationSpec = spatialMotionSpec ?: pageStackTween(durationMillis = 380)
                 )
                 while (displayedStack.size > stack.size) {
                     displayedStack.removeAt(displayedStack.lastIndex)
