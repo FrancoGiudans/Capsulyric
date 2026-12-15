@@ -42,9 +42,8 @@ import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
 import com.example.islandlyrics.lyrics.local.LocalLyricDirectoryManager
 import com.example.islandlyrics.feature.locallyrics.LocalLyricDirectoryActivity
-import com.example.islandlyrics.feature.settings.material.SettingsCard
-import com.example.islandlyrics.feature.settings.material.SettingsCardDivider
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 
 @Composable
@@ -72,19 +71,25 @@ fun LocalLyricDirectoriesSection(
         }
     }
 
-    val content: @Composable () -> Unit = {
+    if (showHeader) {
+        SettingsSectionHeader(text = stringResource(R.string.settings_local_lyrics_title))
+    }
+    MaterialExpressiveGroup {
         if (directories.isEmpty()) {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_local_lyrics_empty)) },
-                leadingContent = {
-                    Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { dirPickerLauncher.launch(null) }
-            )
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_local_lyrics_empty)) },
+                    leadingContent = {
+                        Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable { dirPickerLauncher.launch(null) }
+                )
+            }
         } else {
             directories.forEachIndexed { index, entry ->
-                ListItem(
+                item {
+                    ListItem(
                     headlineContent = { Text(entry.displayName) },
                     supportingContent = { Text(stringResource(R.string.settings_local_lyrics_directories)) },
                     leadingContent = {
@@ -103,26 +108,20 @@ fun LocalLyricDirectoriesSection(
                                 putExtra(LocalLyricDirectoryActivity.EXTRA_DIRECTORY_NAME, entry.displayName)
                             })
                     }
-                )
-                if (index < directories.size - 1) SettingsCardDivider()
+                    )
+                }
             }
-            SettingsCardDivider()
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_local_lyrics_add)) },
-                leadingContent = {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { dirPickerLauncher.launch(null) }
-            )
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_local_lyrics_add)) },
+                    leadingContent = {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable { dirPickerLauncher.launch(null) }
+                )
+            }
         }
-    }
-
-    if (showHeader) {
-        SettingsSectionHeader(text = stringResource(R.string.settings_local_lyrics_title))
-    }
-    SettingsCard {
-        content()
     }
 
     if (showRemoveDialog != null) {

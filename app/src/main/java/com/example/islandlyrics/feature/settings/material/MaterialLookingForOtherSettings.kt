@@ -6,6 +6,8 @@
 
 package com.example.islandlyrics.feature.settings.material
 
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
+
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,14 +36,15 @@ fun MaterialLookingForOtherSettings(
 
     Column(modifier = modifier) {
         SettingsSectionHeader(text = stringResource(R.string.settings_looking_for_other))
-        SettingsCard {
-            links.forEachIndexed { index, link ->
-                if (index > 0) SettingsCardDivider()
-                SettingsActionItem(
-                    title = stringResource(link.titleRes),
-                    icon = Icons.AutoMirrored.Filled.ArrowForward,
-                    onClick = { onNavigate(link.action) }
-                )
+        MaterialExpressiveGroup {
+            links.forEach { link ->
+                item {
+                    SettingsActionItem(
+                        title = stringResource(link.titleRes),
+                        icon = Icons.AutoMirrored.Filled.ArrowForward,
+                        onClick = { onNavigate(link.action) }
+                    )
+                }
             }
         }
     }

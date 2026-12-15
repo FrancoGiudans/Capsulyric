@@ -26,7 +26,6 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -61,20 +60,21 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,12 +88,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -114,9 +116,11 @@ import com.example.islandlyrics.feature.parserrule.toRule
 import com.example.islandlyrics.feature.parserrule.withSourceSettingsFrom
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import com.example.islandlyrics.ui.navigation.PageStackHost
-import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
+import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveSwitch
+import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -207,7 +211,9 @@ fun ParserRuleEditorScreen(
     }
 
     val editorContent: @Composable () -> Unit = {
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = {
@@ -257,6 +263,7 @@ fun ParserRuleEditorScreen(
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -513,7 +520,10 @@ fun ParserRuleSourceConfigScreen(
         onStateChange(next)
     }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = {
@@ -531,6 +541,7 @@ fun ParserRuleSourceConfigScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -549,50 +560,77 @@ fun ParserRuleSourceConfigScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MaterialNotificationSourceConfigPage(
     state: ParserRuleEditorState,
     onStateChange: (ParserRuleEditorState) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val separators = listOf("-", " - ", " | ")
+    val orders = listOf(FieldOrder.ARTIST_TITLE, FieldOrder.TITLE_ARTIST)
     Column(modifier = modifier) {
         Spacer(modifier = Modifier.height(8.dp))
         SourceCard {
             Text(stringResource(R.string.parser_separator_label), color = MaterialTheme.colorScheme.primary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("-", " - ", " | ").forEach { separator ->
-                    FilterChip(
-                        selected = state.separator == separator,
-                        onClick = { onStateChange(state.copy(separator = separator)) },
-                        label = {
-                            Text(
-                                when (separator) {
-                                    "-" -> stringResource(R.string.parser_separator_tight)
-                                    " - " -> stringResource(R.string.parser_separator_spaced)
-                                    else -> stringResource(R.string.parser_separator_pipe)
-                                }
-                            )
-                        }
-                    )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                separators.forEachIndexed { index, separator ->
+                    val shapes = when (index) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        separators.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    }
+                    ToggleButton(
+                        checked = state.separator == separator,
+                        onCheckedChange = { onStateChange(state.copy(separator = separator)) },
+                        modifier = Modifier.weight(1f),
+                        shapes = shapes,
+                    ) {
+                        Text(
+                            text = when (separator) {
+                                "-" -> stringResource(R.string.parser_separator_tight)
+                                " - " -> stringResource(R.string.parser_separator_spaced)
+                                else -> stringResource(R.string.parser_separator_pipe)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Text(stringResource(R.string.parser_field_order_label), color = MaterialTheme.colorScheme.primary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(FieldOrder.ARTIST_TITLE, FieldOrder.TITLE_ARTIST).forEach { order ->
-                    FilterChip(
-                        selected = state.fieldOrder == order,
-                        onClick = { onStateChange(state.copy(fieldOrder = order)) },
-                        label = {
-                            Text(
-                                if (order == FieldOrder.ARTIST_TITLE) {
-                                    stringResource(R.string.parser_order_artist_title)
-                                } else {
-                                    stringResource(R.string.parser_order_title_artist)
-                                }
-                            )
-                        }
-                    )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                orders.forEachIndexed { index, order ->
+                    val shapes = if (index == 0) {
+                        ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    } else {
+                        ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    }
+                    ToggleButton(
+                        checked = state.fieldOrder == order,
+                        onCheckedChange = { onStateChange(state.copy(fieldOrder = order)) },
+                        modifier = Modifier.weight(1f),
+                        shapes = shapes,
+                    ) {
+                        Text(
+                            text = if (order == FieldOrder.ARTIST_TITLE) {
+                                stringResource(R.string.parser_order_artist_title)
+                            } else {
+                                stringResource(R.string.parser_order_title_artist)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -724,7 +762,9 @@ fun MaterialLyriconSourceConfigPage(
 private fun SourceCard(content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        elevation = CardDefaults.cardElevation(0.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             content()
@@ -763,7 +803,7 @@ private fun SwitchArrowRow(
         IconButton(onClick = onArrowClick, enabled = enabled) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        MaterialExpressiveSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
@@ -839,6 +879,7 @@ private fun OnlineProviderOrderEditor(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DraggableProviderRow(
     label: String,
@@ -858,7 +899,7 @@ private fun DraggableProviderRow(
     val rowHeightPx = with(LocalDensity.current) { rowHeight.toPx() }
     val animatedY by animateDpAsState(
         targetValue = rowHeight * index,
-        animationSpec = spring(stiffness = 650f, dampingRatio = 0.85f),
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "providerReorderY"
     )
     val baseY = if (isDragging) rowHeight * index else animatedY
@@ -882,8 +923,8 @@ private fun DraggableProviderRow(
                 if (isDragging) {
                     Modifier
                         .background(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.92f),
-                            shape = RoundedCornerShape(8.dp)
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = MaterialTheme.shapes.medium
                         )
                         .padding(horizontal = 12.dp)
                 } else {
@@ -1063,7 +1104,7 @@ private fun AppleOverrideDropdown(
         IconButton(onClick = { expanded = true }) {
             Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        MaterialBlurDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (optionValue, labelRes) ->
                 DropdownMenuItem(
                     text = { Text(stringResource(labelRes)) },

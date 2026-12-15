@@ -51,14 +51,16 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -66,6 +68,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -73,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -103,7 +107,7 @@ import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 
 private val MERGE_KIND_ORDER = listOf(LocalMergeKind.SONG, LocalMergeKind.ARTIST, LocalMergeKind.ALBUM)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun MaterialLocalListeningMergeScreen(
     merge: LocalListeningMergeState,
@@ -113,7 +117,9 @@ internal fun MaterialLocalListeningMergeScreen(
         if (merge.hasActiveDialog) merge.dismissDialogs() else onBack()
     }
     val overview = merge.overview?.takeIf { it.kind == merge.kind }
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
         containerColor = materialPageContainerColor(),
         topBar = {
@@ -126,10 +132,11 @@ internal fun MaterialLocalListeningMergeScreen(
                 },
                 actions = {
                     IconButton(onClick = merge::refreshOverview, enabled = !merge.loadingOverview && !merge.busy) {
-                        if (merge.loadingOverview) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        if (merge.loadingOverview) LoadingIndicator(Modifier.size(20.dp))
                         else Icon(Icons.Default.Refresh, stringResource(R.string.local_merge_rescan))
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
     ) { padding ->
@@ -176,7 +183,7 @@ internal fun MaterialLocalListeningMergeScreen(
                 if (overview == null && merge.loadingOverview) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
+                            ContainedLoadingIndicator()
                         }
                     }
                 } else if (overview != null) {
@@ -484,7 +491,7 @@ private fun MaterialExclusionCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun MaterialLocalMergeModals(merge: LocalListeningMergeState) {
     merge.picker?.let { picker ->
@@ -514,7 +521,7 @@ internal fun MaterialLocalMergeModals(merge: LocalListeningMergeState) {
                 )
                 Box(Modifier.weight(1f, fill = false).fillMaxWidth().height(320.dp)) {
                     when {
-                        picker.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        picker.loading -> ContainedLoadingIndicator(Modifier.align(Alignment.Center))
                         picker.candidates.isEmpty() -> Text(
                             stringResource(R.string.local_merge_picker_empty),
                             style = MaterialTheme.typography.bodyMedium,

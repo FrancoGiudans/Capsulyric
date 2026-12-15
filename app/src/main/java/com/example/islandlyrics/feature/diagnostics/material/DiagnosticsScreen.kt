@@ -44,6 +44,7 @@ import androidx.compose.runtime.livedata.observeAsState
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -54,10 +55,10 @@ import com.example.islandlyrics.BuildConfig
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.feature.logviewer.LogViewerActivity
 import com.example.islandlyrics.feature.settings.material.SettingsActionItem
-import com.example.islandlyrics.feature.settings.material.SettingsCard
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import java.text.SimpleDateFormat
 import java.util.*
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,7 +71,10 @@ fun DiagnosticsScreen(
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val diagnostics by LyricRepository.getInstance().liveDiagnostics.observeAsState()
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.title_diagnostics)) },
@@ -81,6 +85,7 @@ fun DiagnosticsScreen(
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -108,47 +113,53 @@ fun DiagnosticsScreen(
             if (BuildConfig.DEBUG) {
                 item { SettingsSectionHeader(text = stringResource(R.string.diag_header_debug_tools)) }
                 item {
-                    SettingsCard {
-                        SettingsActionItem(
-                            title = stringResource(R.string.diag_qq_roman_debug_title),
-                            icon = Icons.Default.Terminal,
-                            onClick = { launchQqRomanDebug(context) }
-                        )
+                    MaterialExpressiveGroup {
+                        item {
+                            SettingsActionItem(
+                                title = stringResource(R.string.diag_qq_roman_debug_title),
+                                icon = Icons.Default.Terminal,
+                                onClick = { launchQqRomanDebug(context) }
+                            )
+                        }
                     }
                 }
             }
 
             item { SettingsSectionHeader(text = stringResource(R.string.diag_header_maintenance_tools)) }
             item {
-                SettingsCard {
-                    SettingsActionItem(
-                        title = stringResource(R.string.summary_view_logs),
-                        icon = Icons.Default.Info,
-                        onClick = {
-                            onOpenLogViewer?.invoke() ?: LogViewerActivity.start(context)
-                        }
-                    )
+                MaterialExpressiveGroup {
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.summary_view_logs),
+                            icon = Icons.Default.Info,
+                            onClick = {
+                                onOpenLogViewer?.invoke() ?: LogViewerActivity.start(context)
+                            }
+                        )
+                    }
                 }
             }
 
             // ── Service status ────────────────────────────────────────────────
             item { SettingsSectionHeader(text = stringResource(R.string.diag_header_service)) }
             item {
-                SettingsCard {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        if (diagnostics == null) {
-                            Text(stringResource(R.string.diag_waiting_data), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else {
-                            InfoRow(stringResource(R.string.diag_label_connection), if (diagnostics?.isConnected == true) stringResource(R.string.diag_status_connected) else stringResource(R.string.diag_status_disconnected))
-                            InfoRow(stringResource(R.string.diag_label_controllers), diagnostics?.totalControllers?.toString() ?: "0")
-                            InfoRow(stringResource(R.string.diag_label_whitelisted), diagnostics?.whitelistedControllers?.toString() ?: "0")
-                            InfoRow(stringResource(R.string.diag_label_primary_pkg), diagnostics?.primaryPackage ?: stringResource(R.string.diag_none))
-                            InfoRow(stringResource(R.string.diag_label_whitelist_size), diagnostics?.whitelistSize?.toString() ?: "0")
-                            InfoRow(stringResource(R.string.diag_label_last_params), diagnostics?.lastUpdateParams ?: stringResource(R.string.diag_none))
-                            val timestampText = remember(diagnostics?.timestamp, locale) {
-                                SimpleDateFormat("HH:mm:ss", locale).format(Date(diagnostics?.timestamp ?: 0))
+                MaterialExpressiveGroup {
+                    item {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            if (diagnostics == null) {
+                                Text(stringResource(R.string.diag_waiting_data), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                InfoRow(stringResource(R.string.diag_label_connection), if (diagnostics?.isConnected == true) stringResource(R.string.diag_status_connected) else stringResource(R.string.diag_status_disconnected))
+                                InfoRow(stringResource(R.string.diag_label_controllers), diagnostics?.totalControllers?.toString() ?: "0")
+                                InfoRow(stringResource(R.string.diag_label_whitelisted), diagnostics?.whitelistedControllers?.toString() ?: "0")
+                                InfoRow(stringResource(R.string.diag_label_primary_pkg), diagnostics?.primaryPackage ?: stringResource(R.string.diag_none))
+                                InfoRow(stringResource(R.string.diag_label_whitelist_size), diagnostics?.whitelistSize?.toString() ?: "0")
+                                InfoRow(stringResource(R.string.diag_label_last_params), diagnostics?.lastUpdateParams ?: stringResource(R.string.diag_none))
+                                val timestampText = remember(diagnostics?.timestamp, locale) {
+                                    SimpleDateFormat("HH:mm:ss", locale).format(Date(diagnostics?.timestamp ?: 0))
+                                }
+                                InfoRow(stringResource(R.string.diag_label_last_update), timestampText)
                             }
-                            InfoRow(stringResource(R.string.diag_label_last_update), timestampText)
                         }
                     }
                 }
@@ -157,15 +168,17 @@ fun DiagnosticsScreen(
             // ── System ────────────────────────────────────────────────────────
             item { SettingsSectionHeader(text = stringResource(R.string.diag_header_system)) }
             item {
-                SettingsCard {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        InfoRow(stringResource(R.string.diag_label_android_ver), "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-                        val romInfo = remember { RomUtils.getRomInfo() }
-                        if (romInfo.isNotEmpty()) InfoRow(stringResource(R.string.diag_label_rom_ver), romInfo)
-                        InfoRow(stringResource(R.string.diag_label_rom_type), RomUtils.getRomType())
-                        InfoRow(stringResource(R.string.diag_label_device), "${Build.MANUFACTURER} ${Build.MODEL}")
-                        InfoRow(stringResource(R.string.diag_label_arch), Build.SUPPORTED_ABIS.joinToString(", "))
-                        InfoRow(stringResource(R.string.diag_label_build_id), Build.DISPLAY)
+                MaterialExpressiveGroup {
+                    item {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            InfoRow(stringResource(R.string.diag_label_android_ver), "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                            val romInfo = remember { RomUtils.getRomInfo() }
+                            if (romInfo.isNotEmpty()) InfoRow(stringResource(R.string.diag_label_rom_ver), romInfo)
+                            InfoRow(stringResource(R.string.diag_label_rom_type), RomUtils.getRomType())
+                            InfoRow(stringResource(R.string.diag_label_device), "${Build.MANUFACTURER} ${Build.MODEL}")
+                            InfoRow(stringResource(R.string.diag_label_arch), Build.SUPPORTED_ABIS.joinToString(", "))
+                            InfoRow(stringResource(R.string.diag_label_build_id), Build.DISPLAY)
+                        }
                     }
                 }
             }
@@ -180,32 +193,36 @@ fun DiagnosticsScreen(
                     )
                 }
                 item {
-                    SettingsCard {
-                        Row(
-                            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Spacer(modifier = Modifier.weight(1f))
-                            IconButton(onClick = { LyricRepository.getInstance().refreshAdvancedDiagnostics(context) }) {
-                                Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.diag_btn_refresh), tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                            if (diagnostics == null) {
-                                Text(stringResource(R.string.diag_waiting_data), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                if (isAndroid16) {
-                                    Text(stringResource(R.string.diag_section_android16), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    InfoRow(stringResource(R.string.diag_label_can_post_promoted), if (diagnostics?.canPostPromoted == true) stringResource(R.string.diag_enabled) else stringResource(R.string.diag_disabled))
-                                    InfoRow(stringResource(R.string.diag_label_has_promoted_char), if (diagnostics?.hasPromotableChar == true) stringResource(R.string.diag_yes) else stringResource(R.string.diag_no))
-                                    InfoRow(stringResource(R.string.diag_label_is_promoted), if (diagnostics?.isCurrentlyPromoted == true) stringResource(R.string.diag_yes) else stringResource(R.string.diag_no))
-                                    if (isXiaomi) Spacer(modifier = Modifier.height(8.dp))
+                    MaterialExpressiveGroup {
+                        item {
+                            Column {
+                                Row(
+                                    modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    IconButton(onClick = { LyricRepository.getInstance().refreshAdvancedDiagnostics(context) }) {
+                                        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.diag_btn_refresh), tint = MaterialTheme.colorScheme.primary)
+                                    }
                                 }
-                                if (isXiaomi) {
-                                    Text(stringResource(R.string.diag_section_xiaomi), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    InfoRow(stringResource(R.string.diag_label_island_support), if (diagnostics?.isIslandSupported == true) stringResource(R.string.diag_supported) else stringResource(R.string.diag_unsupported))
-                                    InfoRow(stringResource(R.string.diag_label_focus_version), diagnostics?.islandVersion?.toString() ?: "0")
-                                    InfoRow(stringResource(R.string.diag_label_focus_perm), if (diagnostics?.hasFocusPermission == true) stringResource(R.string.diag_enabled) else stringResource(R.string.diag_disabled))
+                                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                    if (diagnostics == null) {
+                                        Text(stringResource(R.string.diag_waiting_data), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } else {
+                                        if (isAndroid16) {
+                                            Text(stringResource(R.string.diag_section_android16), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                            InfoRow(stringResource(R.string.diag_label_can_post_promoted), if (diagnostics?.canPostPromoted == true) stringResource(R.string.diag_enabled) else stringResource(R.string.diag_disabled))
+                                            InfoRow(stringResource(R.string.diag_label_has_promoted_char), if (diagnostics?.hasPromotableChar == true) stringResource(R.string.diag_yes) else stringResource(R.string.diag_no))
+                                            InfoRow(stringResource(R.string.diag_label_is_promoted), if (diagnostics?.isCurrentlyPromoted == true) stringResource(R.string.diag_yes) else stringResource(R.string.diag_no))
+                                            if (isXiaomi) Spacer(modifier = Modifier.height(8.dp))
+                                        }
+                                        if (isXiaomi) {
+                                            Text(stringResource(R.string.diag_section_xiaomi), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                            InfoRow(stringResource(R.string.diag_label_island_support), if (diagnostics?.isIslandSupported == true) stringResource(R.string.diag_supported) else stringResource(R.string.diag_unsupported))
+                                            InfoRow(stringResource(R.string.diag_label_focus_version), diagnostics?.islandVersion?.toString() ?: "0")
+                                            InfoRow(stringResource(R.string.diag_label_focus_perm), if (diagnostics?.hasFocusPermission == true) stringResource(R.string.diag_enabled) else stringResource(R.string.diag_disabled))
+                                        }
+                                    }
                                 }
                             }
                         }
