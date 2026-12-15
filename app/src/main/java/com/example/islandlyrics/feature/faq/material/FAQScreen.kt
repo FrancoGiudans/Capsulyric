@@ -30,6 +30,7 @@ import android.text.method.LinkMovementMethod
 import com.example.islandlyrics.R
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import android.widget.TextView
+import androidx.core.text.HtmlCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
@@ -96,7 +97,13 @@ fun FAQScreen(
                     QAItem(context.resources.getText(R.string.faq_q_how_to_diagnostics), context.resources.getText(R.string.faq_a_how_to_diagnostics)),
                     QAItem(context.resources.getText(R.string.faq_q_island_camera_overlap), context.resources.getText(R.string.faq_a_island_camera_overlap)),
                     QAItem(context.resources.getText(R.string.faq_q_no_pinyin_translation), context.resources.getText(R.string.faq_a_no_pinyin_translation)),
-                    QAItem(context.resources.getText(R.string.faq_q_lyricon_core_service), context.resources.getText(R.string.faq_a_lyricon_core_service))
+                    QAItem(
+                        context.resources.getText(R.string.faq_q_lyricon_core_service),
+                        HtmlCompat.fromHtml(
+                            context.getString(R.string.faq_a_lyricon_core_service),
+                            HtmlCompat.FROM_HTML_MODE_COMPACT
+                        )
+                    )
                 )
             ),
             FAQCategory(

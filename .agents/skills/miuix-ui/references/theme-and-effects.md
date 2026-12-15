@@ -1,61 +1,34 @@
-# Theme, Text, Blur, And Effects
+# Theme and effects
 
-## Theme
+## Theme and typography
 
-- Root Miuix composition uses `MiuixAppTheme`; it bridges app preferences to upstream `ThemeController`, dynamic/custom colors, and light/dark schemes.
-- Access values only through:
-  - `MiuixTheme.colorScheme.<token>`
-  - `MiuixTheme.textStyles.<style>`
-- Do not hardcode `Color.White`, raw grays, `MaterialTheme.colorScheme`, or ad-hoc font sizes.
-- When a component needs a derived alpha/overlay, derive it from a semantic token and remember the derivation with meaningful inputs.
-- New semantic needs belong in the project theme layer only if reused; otherwise compose existing tokens locally.
+Use `MiuixAppTheme` and `rememberIslandLyricsMiuixThemeController` for the app’s color modes and preferences. Use `MiuixTheme.colorScheme` or component Defaults for ordinary colors. Pair containers with the corresponding `on*` roles and retain disabled-state colors. Use `MiuixTheme.textStyles` for explicit UI text and the relevant localized resources, including `values-zh`. Preserve lyrics-specific typography and media art.
 
-## Text
+## Surfaces and ownership
 
-- Titles/body/summary/button text use matching `MiuixTheme.textStyles` values.
-- Summary/secondary text generally uses the corresponding variant-summary/on-surface token, not an arbitrary translucent black/white.
-- Preserve bilingual resource strings; add both default and `values-zh` resources when introducing user-facing text.
+The wrappers below live under `ui/miuix`.
 
-## Blur Stack
-
-Project blur surfaces live in `app/src/main/java/com/example/islandlyrics/ui/miuix/blur`.
-
-Preferred mapping:
-
-| Surface | Component |
+| Surface | Existing owner |
 | --- | --- |
-| Screen scaffold | `MiuixBlurScaffold` |
-| Top bar | `MiuixBlurTopAppBar` / `MiuixBlurSmallTopAppBar` |
-| Dialog | `MiuixBlurDialog` |
-| Bottom sheet | `MiuixBlurBottomSheet` |
-| Navigation bar | `MiuixBlurNavigationBar` |
-| Snackbar | `MiuixBlurSnackbar` |
-| Dropdown row | `BlurOverlayDropdownPreference` |
+| Page content and popup host | `blur/MiuixBlurScaffold.kt`, `blur/MiuixBlurPopupHost.kt` |
+| Standard / compact top bar | `blur/MiuixBlurTopAppBar.kt`, with `MiuixBlurTopAppBar` / `MiuixBlurSmallTopAppBar` |
+| Dialog / sheet | `blur/MiuixBlurDialog.kt` / `blur/MiuixBlurBottomSheet.kt` |
+| Navigation bar / Snackbar | `blur/MiuixBlurNavigationBar.kt` / `blur/MiuixBlurSnackbar.kt` |
+| Dropdown / icon menu | `preference/BlurOverlayDropdownPreference.kt` / `blur/BlurOverlayIconDropdownMenu.kt` |
+| Backdrop, blur policy, highlights | `blur/BlurBackdrop.kt` / `blur/MiuixBlurStyle.kt` |
+| Aurora and scroll effects | `effects/MiuixAuroraBackground.kt` / `effects/MiuixScrollEffects.kt` |
 
-Rules:
+- Record background content at its owner. Position the sampling bar, panel, or popup above that layer and outside its own backdrop. A root overlay can use `LocalMiuixRootBackdrop` across adaptive panes. A local overlay reads `LocalMiuixBlurBackdrop` from its enclosing surface.
+- `miuixSurfaceBlur` is the shared path for panels that call it. It checks enablement, backdrop availability, and RenderEffect support, with a solid color fallback. Keep the separate capability check for runtime shaders. Align fills, masks, edges, and corners.
+- Treat rc05 `miuix-glass` as an opt-in design choice with its own components and fallback. Use the [upgrade inventory](miuix-0.9.5-rc05.md) for changed shader and edge APIs.
 
-- Capture backdrop at the intended background container; blur only panels intended to sample it.
-- Never create recursive capture: a blurred child must not be part of the same backdrop being sampled by itself.
-- Keep fallback behavior intact when runtime shader support is unavailable.
-- Do not introduce Haze into Miuix surfaces; use the existing miuix-blur-based stack.
-- Edge highlight follows project lab/preference gating; do not force-enable globally.
+## Surface-specific rendering
 
-## Interaction Effects
+| Surface | Current rendering contract |
+| --- | --- |
+| Top bars and navigation bar | The bar wrappers call `textureBlur` directly with a rectangular mask, `25f` radius, and the resolved surface color at `0.8f` alpha. The inner bar is transparent during blur. In the solid path, the top-bar wrapper can paint the rail-aware background while the navigation bar uses its resolved fill. [Top bar](../../../../app/src/main/java/com/example/islandlyrics/ui/miuix/blur/MiuixBlurTopAppBar.kt#L217) · [Navigation bar](../../../../app/src/main/java/com/example/islandlyrics/ui/miuix/blur/MiuixBlurNavigationBar.kt#L56) |
+| `MiuixBlurDialog` | Clips the panel to a fixed **28.dp** corner radius and uses `miuixSurfaceBlur` with dialog colors. For a light panel it darkens `secondaryVariant` by blending the panel color **8%** toward black and sets `disabledSecondaryVariant` to that result at **0.72f** alpha. The sheet also uses this light-panel palette adjustment. [Dialog shape and palette](../../../../app/src/main/java/com/example/islandlyrics/ui/miuix/blur/MiuixBlurDialog.kt#L106) · [Sheet palette](../../../../app/src/main/java/com/example/islandlyrics/ui/miuix/blur/MiuixBlurBottomSheet.kt#L210) |
+| `MiuixBlurBottomSheet` | Uses the shared blur path with `showEdgeHighlight = false` and draws a **1.dp** vertical-gradient border on the top-rounded shape. The gradient keeps the side edge continuous where `BloomStroke` would show a corner transition seam. The highlight preference and effects support still select the border alpha, with a base outline in the solid path. [Sheet shape and border](../../../../app/src/main/java/com/example/islandlyrics/ui/miuix/blur/MiuixBlurBottomSheet.kt#L797) |
+| Reorder panel and Snackbar | These read `LocalMiuixBlurSurfaceActive` when nested in a styled panel. The reorder panel drops its outer fill and border and performs no independent backdrop sampling in any host. The Snackbar uses its squircle fallback when nested instead of adding blur. Install it as the Miuix host’s custom `content` to use the app wrapper. [Reorder panel](../../../../app/src/main/java/com/example/islandlyrics/ui/miuix/reorderable/MiuixBlurReorderablePanel.kt#L110) · [Snackbar](../../../../app/src/main/java/com/example/islandlyrics/ui/miuix/blur/MiuixBlurSnackbar.kt#L91) |
 
-- Overscroll/haptics already integrate through Miuix theme/factory where available.
-- Use `Modifier.scrollEndHaptic()` only where boundary feedback is desired.
-- Pressable sink/tilt feedback should match nearby controls; do not add competing indication systems.
-- Mixed-height end actions need explicit center alignment so switches/icons/buttons line up.
-
-## Visual Verification
-
-Compile is mandatory; device checks are required for visual claims:
-
-```powershell
-.\gradlew.bat :app:compileDebugKotlin --console=plain -q
-```
-
-For UI-sensitive changes, inspect actual screenshots/UIAutomator output on emulator or device. Report separately:
-1. Code inference
-2. Compile evidence
-3. Device/visual evidence
+Check light/dark, effects-off, insets, and layering after modifying these surfaces. See [review and verification](code-review.md).

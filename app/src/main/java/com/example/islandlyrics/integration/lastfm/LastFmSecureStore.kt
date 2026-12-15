@@ -23,10 +23,10 @@
 package com.example.islandlyrics.integration.lastfm
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import androidx.core.content.edit
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -37,8 +37,8 @@ class LastFmSecureStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun getCredentials(): LastFmCredentials {
-        return LastFmCredentials(
+    fun getCredentials(): LastFmCredentials = synchronized(lock) {
+        LastFmCredentials(
             apiKey = readEncrypted(KEY_API_KEY).orEmpty(),
             apiSecret = readEncrypted(KEY_API_SECRET).orEmpty(),
             sessionKey = readEncrypted(KEY_SESSION_KEY),
@@ -50,51 +50,93 @@ class LastFmSecureStore(context: Context) {
         return prefs.contains(KEY_API_KEY) && prefs.contains(KEY_API_SECRET)
     }
 
-    fun saveApiCredentials(apiKey: String, apiSecret: String) {
-        prefs.edit {
-            putEncrypted(this, KEY_API_KEY, apiKey.trim())
-            putEncrypted(this, KEY_API_SECRET, apiSecret.trim())
-            remove(KEY_SESSION_KEY)
-            remove(KEY_USERNAME)
+    internal fun registerChangeListener(
+        listener: SharedPreferences.OnSharedPreferenceChangeListener,
+    ): () -> Unit {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    internal fun saveApiCredentials(credentials: LastFmCredentials, expected: LastFmCredentials) = synchronized(lock) {
+        check(getCredentials() == expected)
+        commit {
+            putCredentials(credentials)
+            removePending()
         }
     }
 
-    fun saveSession(sessionKey: String, username: String?) {
-        prefs.edit {
-            putEncrypted(this, KEY_SESSION_KEY, sessionKey.trim())
-            putEncrypted(this, KEY_USERNAME, username.orEmpty().trim())
-            remove(KEY_PENDING_TOKEN)
+    internal fun saveSession(
+        session: LastFmApiClient.Session,
+        authorization: PendingAuthorization,
+        expected: LastFmCredentials,
+    ) = synchronized(lock) {
+        check(getCredentials() == expected && getPendingAuthorization() == authorization)
+        commit {
+            putCredentials(authorization.credentials.copy(sessionKey = session.key, username = session.username))
+            removePending()
         }
     }
 
-    internal fun restoreFromBackup(credentials: LastFmCredentials) {
+    internal fun restoreFromBackup(credentials: LastFmCredentials) = synchronized(lock) {
         require(credentials.hasApiCredentials) { "Last.fm API credentials are required" }
-
-        prefs.edit {
-            putEncrypted(this, KEY_API_KEY, credentials.apiKey.trim())
-            putEncrypted(this, KEY_API_SECRET, credentials.apiSecret.trim())
-            putEncrypted(this, KEY_SESSION_KEY, credentials.sessionKey.orEmpty().trim())
-            putEncrypted(this, KEY_USERNAME, credentials.username.orEmpty().trim())
-            remove(KEY_PENDING_TOKEN)
+        commit {
+            putCredentials(credentials)
+            removePending()
         }
     }
 
-    fun savePendingToken(token: String) {
-        prefs.edit { putEncrypted(this, KEY_PENDING_TOKEN, token.trim()) }
+    internal data class PendingAuthorization(val credentials: LastFmCredentials, val token: String) {
+        override fun toString(): String = "Last.fm pending authorization"
     }
 
-    fun getPendingToken(): String? = readEncrypted(KEY_PENDING_TOKEN)
+    internal fun getPendingAuthorization(): PendingAuthorization? = synchronized(lock) {
+        val token = readEncrypted(KEY_PENDING_TOKEN) ?: return@synchronized null
+        val active = getCredentials()
+        val apiKey = readEncrypted(KEY_PENDING_API_KEY) ?: active.apiKey
+        val apiSecret = readEncrypted(KEY_PENDING_API_SECRET) ?: active.apiSecret
+        PendingAuthorization(LastFmCredentials(apiKey, apiSecret), token)
+            .takeIf { it.credentials.hasApiCredentials }
+    }
 
-    fun clearSession() {
-        prefs.edit {
-            remove(KEY_SESSION_KEY)
-            remove(KEY_USERNAME)
-            remove(KEY_PENDING_TOKEN)
+    internal fun savePendingAuthorization(
+        authorization: PendingAuthorization,
+        expectedCredentials: LastFmCredentials,
+        expectedAuthorization: PendingAuthorization?,
+    ) = synchronized(lock) {
+        check(getCredentials() == expectedCredentials && getPendingAuthorization() == expectedAuthorization)
+        commit {
+            putEncrypted(this, KEY_PENDING_TOKEN, authorization.token)
+            putEncrypted(this, KEY_PENDING_API_KEY, authorization.credentials.apiKey)
+            putEncrypted(this, KEY_PENDING_API_SECRET, authorization.credentials.apiSecret)
         }
     }
 
-    fun clearAll() {
-        prefs.edit { clear() }
+    internal fun clearAll(expected: LastFmCredentials) = synchronized(lock) {
+        check(getCredentials() == expected)
+        commit { clear() }
+    }
+
+    private fun android.content.SharedPreferences.Editor.putCredentials(credentials: LastFmCredentials) {
+        putEncrypted(this, KEY_API_KEY, credentials.apiKey.trim())
+        putEncrypted(this, KEY_API_SECRET, credentials.apiSecret.trim())
+        putEncrypted(this, KEY_SESSION_KEY, credentials.sessionKey.orEmpty().trim())
+        putEncrypted(this, KEY_USERNAME, credentials.username.orEmpty().trim())
+    }
+
+    private fun android.content.SharedPreferences.Editor.removePending() {
+        remove(KEY_PENDING_TOKEN)
+        remove(KEY_PENDING_API_KEY)
+        remove(KEY_PENDING_API_SECRET)
+    }
+
+    private fun commit(update: android.content.SharedPreferences.Editor.() -> Unit) {
+        val previous = prefs.all
+        if (!prefs.edit().apply(update).commit()) {
+            prefs.edit().clear().apply {
+                previous.forEach { (key, value) -> putString(key, value as? String) }
+            }.commit()
+            error("Could not save Last.fm credentials")
+        }
     }
 
     private fun putEncrypted(
@@ -150,6 +192,7 @@ class LastFmSecureStore(context: Context) {
     }
 
     private companion object {
+        val lock = Any()
         private const val PREFS_NAME = "LastFmSecurePrefs"
         private const val KEY_ALIAS = "capsulyric_lastfm_credentials"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -162,5 +205,7 @@ class LastFmSecureStore(context: Context) {
         private const val KEY_SESSION_KEY = "session_key"
         private const val KEY_USERNAME = "username"
         private const val KEY_PENDING_TOKEN = "pending_token"
+        private const val KEY_PENDING_API_KEY = "pending_api_key"
+        private const val KEY_PENDING_API_SECRET = "pending_api_secret"
     }
 }

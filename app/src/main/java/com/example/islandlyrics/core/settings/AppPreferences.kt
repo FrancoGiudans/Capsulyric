@@ -39,6 +39,7 @@ enum class MiuixNavigationBarStyle(val preferenceValue: String) {
 
 object AppPreferences {
     const val NAME = "IslandLyricsPrefs"
+    private const val LOCAL_LISTENING_NAME = "LocalListeningPrefs"
 
     object Keys {
         const val NOTIFICATION_ACTIONS_STYLE = "notification_actions_style"
@@ -149,6 +150,15 @@ object AppPreferences {
         const val NEW_PLAYING_APP_ALERT_ALERTED_PACKAGES = "new_playing_app_alert_alerted_packages"
         const val NEW_PLAYING_APP_ALERT_LAST_NOTIFY_TIME = "new_playing_app_alert_last_notify_time"
         const val LASTFM_ENABLED = "lastfm_enabled"
+        const val LISTENING_SYNC_ENABLED = "listening_sync_enabled"
+        const val LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
+        const val LOCAL_LISTENING_ENABLED = "local_listening_enabled"
+        const val LOCAL_LISTENING_AUTO_NORMALIZE = "local_listening_auto_normalize"
+        const val LOCAL_LISTENING_SPLIT_ARTISTS = "local_listening_split_artists"
+        const val LOCAL_LISTENING_USERNAME = "local_listening_username"
+        const val LOCAL_LISTENING_AVATAR_REV = "local_listening_avatar_rev"
+        const val LOCAL_LISTENING_MERGE_SUMMARY_FP = "local_listening_merge_summary_fp"
+        const val LOCAL_LISTENING_MERGE_SUGGESTION_COUNT = "local_listening_merge_suggestion_count"
         const val APPLE_MUSIC_STOREFRONT = "apple_music_storefront"
         const val APPLE_MUSIC_LANGUAGE = "apple_music_language"
         const val NOTIFICATION_LOCK_SCREEN_HIDDEN = "notification_lock_screen_hidden"
@@ -292,6 +302,55 @@ object AppPreferences {
 
     fun isLastFmEnabled(prefs: SharedPreferences): Boolean =
         prefs.getBoolean(Keys.LASTFM_ENABLED, false)
+
+    fun isListeningSyncEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.LISTENING_SYNC_ENABLED, isLastFmEnabled(prefs))
+
+    fun isListenBrainzEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.LISTENBRAINZ_ENABLED, false)
+
+    fun localListening(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(LOCAL_LISTENING_NAME, Context.MODE_PRIVATE)
+
+    fun isLocalListeningEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.LOCAL_LISTENING_ENABLED, false)
+
+    fun isLocalListeningAutoNormalizeEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.LOCAL_LISTENING_AUTO_NORMALIZE, true)
+
+    fun isLocalListeningSplitArtistsEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.LOCAL_LISTENING_SPLIT_ARTISTS, true)
+
+    fun localListeningUserName(prefs: SharedPreferences): String? =
+        com.example.islandlyrics.integration.scrobble.normalizeLocalProfileName(
+            prefs.getString(Keys.LOCAL_LISTENING_USERNAME, null)
+        )
+
+    fun localListeningAvatarRevision(prefs: SharedPreferences): Long =
+        prefs.getLong(Keys.LOCAL_LISTENING_AVATAR_REV, 0L)
+
+    fun cachedLocalMergeSuggestionCount(prefs: SharedPreferences, fingerprint: String): Int? =
+        prefs.getString(Keys.LOCAL_LISTENING_MERGE_SUMMARY_FP, null)?.takeIf { it == fingerprint }?.let {
+            prefs.getInt(Keys.LOCAL_LISTENING_MERGE_SUGGESTION_COUNT, -1).takeIf { count -> count >= 0 }
+        }
+
+    fun saveCachedLocalMergeSuggestionCount(
+        prefs: SharedPreferences,
+        fingerprint: String,
+        suggestionCount: Int,
+    ) {
+        prefs.edit {
+            putString(Keys.LOCAL_LISTENING_MERGE_SUMMARY_FP, fingerprint)
+            putInt(Keys.LOCAL_LISTENING_MERGE_SUGGESTION_COUNT, suggestionCount.coerceAtLeast(0))
+        }
+    }
+
+    fun setListeningSyncTarget(prefs: SharedPreferences, key: String, enabled: Boolean) {
+        prefs.edit()
+            .putBoolean(Keys.LISTENING_SYNC_ENABLED, isListeningSyncEnabled(prefs))
+            .putBoolean(key, enabled)
+            .apply()
+    }
 
     fun appleMusicStorefront(prefs: SharedPreferences): String =
         prefs.getString(Keys.APPLE_MUSIC_STOREFRONT, "cn") ?: "cn"

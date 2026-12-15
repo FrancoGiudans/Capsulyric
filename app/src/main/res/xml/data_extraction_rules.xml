@@ -5,6 +5,8 @@
         <exclude
             domain="sharedpref"
             path="LastFmSecurePrefs.xml" />
+        <exclude domain="sharedpref" path="ListenBrainzSecurePrefs.xml" />
+        <exclude domain="sharedpref" path="LocalListeningPrefs.xml" />
         <exclude
             domain="sharedpref"
             path="AppleMusicSecurePrefs.xml" />
@@ -14,6 +16,8 @@
         <exclude
             domain="sharedpref"
             path="LastFmSecurePrefs.xml" />
+        <exclude domain="sharedpref" path="ListenBrainzSecurePrefs.xml" />
+        <exclude domain="sharedpref" path="LocalListeningPrefs.xml" />
         <exclude
             domain="sharedpref"
             path="AppleMusicSecurePrefs.xml" />

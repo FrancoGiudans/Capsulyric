@@ -295,6 +295,45 @@ class OnlineLyricCacheStore(context: Context) {
         )
     }
 
+    data class PassiveTrackIdentity(
+        val isrc: String?,
+        val providerId: String?,
+        val providerTrackId: String?,
+        val matchedTitle: String?,
+        val matchedAlbum: String?,
+        val matchedDurationMs: Long?,
+    )
+
+    /** Read-only identity peek without touching entry timestamps or writing disk. */
+    fun peekTrackIdentity(
+        packageName: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+    ): PassiveTrackIdentity? = synchronized(lock) {
+        if (!indexFile.exists()) return null
+        val index = readIndex()
+        val id = sha256(listOf(packageName.trim().lowercase(), normalizeKey(title), normalizeKey(artist)).joinToString("|"))
+        val legacyId = sha256(listOf(packageName.trim().lowercase(), normalizeKey(title), normalizeKey(artist), durationMs.toString()).joinToString("|"))
+        val matchId = when {
+            index.containsKey(id) -> id
+            index.containsKey(legacyId) -> legacyId
+            else -> return null
+        }
+        val entry = readEntryFile(matchId) ?: return null
+        if (entry.isrc.isNullOrBlank() && (entry.providerId.isNullOrBlank() || entry.providerTrackId.isNullOrBlank())) {
+            return null
+        }
+        PassiveTrackIdentity(
+            isrc = entry.isrc,
+            providerId = entry.providerId,
+            providerTrackId = entry.providerTrackId,
+            matchedTitle = entry.matchedTitle,
+            matchedAlbum = entry.matchedAlbum,
+            matchedDurationMs = entry.matchedDurationMs,
+        )
+    }
+
     fun getCachedLyric(
         mediaInfo: LyricRepository.MediaInfo,
         queryTitle: String,

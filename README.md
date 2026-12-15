@@ -166,6 +166,10 @@ Capsulyric 是一款 Android 歌词应用，通过**实况通知（Android 16+�
 > **EN:** Go to Settings → Backup & Restore. Supports granular category selection (Capsule, Notifications, Appearance, General, Parser Rules, Advanced, etc.) for export/import. Sensitive data such as Last.fm credentials can be included only through an optional password-encrypted backup entry.
 >
 > **CN:** 前往 设置 → 备份与恢复，支持按类别（胶囊、通知、外观、通用、解析规则、高级等）选择导出或导入。Last.fm 等敏感凭据只有在主动选择并设置备份口令后，才会写入加密备份项。
+>
+> **EN:** On-device listening history and album thumbnails are separate optional ZIP items, both unchecked by default. Import can merge or replace the selected data. Anyone with the exported ZIP can read the selected history and images.
+>
+> **CN:** 本机听歌记录与专辑缩略图是可独立选择的 ZIP 备份项，默认均不勾选。导入可合并或覆盖所选数据。持有导出 ZIP 的人可以读取所选的记录和图片。
 </details>
 
 <details>
@@ -195,9 +199,9 @@ Capsulyric 是一款 Android 歌词应用，通过**实况通知（Android 16+�
 ## Privacy (隐私说明)
 
 - Reads only media playback notifications: album art, artist, song title, album name, and the playing app's package name. / 仅读取媒体播放通知：专辑图、歌手、歌名、专辑名与播放应用包名。
-- Used solely for: playback display, lyric extraction, online lyric matching, Last.fm scrobbles, and diagnostics. / 仅用于：播放信息显示、歌词提取、在线匹配、Last.fm 记录与应用自身日志。
+- Used for playback display, lyric extraction and matching, optional on-device history, enabled listening services, and diagnostics. / 用于播放信息显示、歌词提取与匹配、可选的本机记录、已开启的听歌服务以及应用自身日志。
 - Never reads chat messages, verification codes, emails, or other non-media notifications. / 不读取聊天消息、验证码、邮件等非媒体通知。
-- On-device processing by default; network requests only for features you explicitly enable (Online Lyrics, Last.fm). / 默认本机处理；仅在明确开启在线歌词或 Last.fm 时联网。
+- On-device history works fully offline. On-device history and shared album thumbnails stay on the device and are excluded from Android automatic backup and device transfer. / 本机听歌记录完全离线可用。本机记录和共享专辑缩略图保存在本机，排除在 Android 自动备份和设备迁移之外。
 - Last.fm credentials: encrypted with Android Keystore-backed AES-GCM and excluded from Android backup/device-transfer rules. Normal exports omit them; an optional, password-encrypted manual backup entry can include them. / Last.fm 凭据：Android Keystore AES-GCM 加密，并排除在 Android 备份/设备迁移之外。常规导出不会包含这些数据；只有主动选择并设置备份口令时，才会写入加密的手动备份项。
 - Apple Music lyrics require an optional login token (media-user-token); it is encrypted on-device with Android Keystore AES-GCM, excluded from normal exports, and may be included only in a password-encrypted sensitive backup. / Apple Music 歌词需要可选的登录凭据（media-user-token）；该凭据以 Android Keystore AES-GCM 加密存储于本机，不随常规设置导出，仅在密码加密的敏感备份中可选包含。
 
@@ -223,6 +227,8 @@ The Android app is organized by responsibility. Main package groups:
 Build configuration is split between `app/build.gradle` and reusable scripts under `gradle/scripts/`, keeping versioning, signing, and Android app options separate. / 构建配置由 `app/build.gradle` 与 `gradle/scripts/` 下的脚本共同维护，用于拆分版本号、签名和 Android 应用配置。
 
 For package boundaries and runtime data flow, see [Architecture](docs/ARCHITECTURE.md). / 更详细的包边界与运行时数据流见 [Architecture](docs/ARCHITECTURE.md)。
+
+When working on Miuix UI, start with the [Miuix UI skill](.agents/skills/miuix-ui/SKILL.md). Follow the [reference setup](.agents/skills/miuix-ui/references/source-lookup.md#prepare-local-reference-sources) to prepare the upstream version needed in a fresh clone. / 维护 Miuix UI 时先阅读技能说明，新工作区可按参考源码指南准备当前任务所需的上游版本。
 
 ---
 
@@ -260,6 +266,8 @@ Third-party license texts are collected in [LICENSES/](LICENSES/); the full inve
 - [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) (Apache-2.0)
   - The self-wrapped controls under `app/src/main/java/com/example/islandlyrics/ui/miuix/` and `ui/material/` (e.g. `MiuixBlurDialog`, `MiuixBlurBottomSheet`, `BlurOverlayDropdownPreference`, `MaterialBlur*`) are modified from or built on miuix components (`OverlayDialog`, `OverlayBottomSheet`, `OverlayDropdownPreference`, `TopAppBar`/`Scaffold`, `MiuixPopupUtils`) and `miuix-blur`. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). 
   - 自封装控件（如 `MiuixBlurDialog`、`MiuixBlurBottomSheet`、`BlurOverlayDropdownPreference`、`MaterialBlur*`）修改自或基于 miuix 组件与 `miuix-blur`，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- [limczhh/miuix-skill](https://github.com/limczhh/miuix-skill) (MIT)
+  - Reference for the structure and UI design guidelines of our Miuix skill. / 本项目 Miuix 技能的组织方式与 UI 设计规范参考了该项目。
 - [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (`io.github.kyant0:backdrop`, Apache-2.0) — provides the Liquid Glass effects used by the app. / 为本应用提供液态玻璃效果。
 - [xzakota/HyperNotification](https://github.com/xzakota/HyperNotification) (Apache-2.0)
 - Ported/adapted source embeddings (Lyricify-Lyrics-Helper online lyric providers, InstallerX Revived Shizuku helpers, AOSP hidden API stubs) and the full direct-dependency list are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

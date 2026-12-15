@@ -27,91 +27,72 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.islandlyrics.R
+import com.example.islandlyrics.core.settings.BackupCategories
 import com.example.islandlyrics.core.settings.SettingsBackupManager
 import com.example.islandlyrics.core.settings.SettingsBackupManager.ImportProgress
 import com.example.islandlyrics.core.settings.SettingsBackupManager.ImportResult
 import com.example.islandlyrics.core.settings.SettingsBackupManager.ImportStage
 import com.example.islandlyrics.core.settings.SettingsBackupManager.PreviewResult
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.File
-import java.util.zip.ZipInputStream
 
-object ParserBackupPreviewReader {
-    fun readBlocking(context: Context, uri: Uri): String {
-        return runBlocking { read(context, uri) }
+internal class BackupCategorySelection(
+    categories: List<BackupCategories.Category>,
+    initialSelected: Set<String>,
+) {
+    private val selectable = categories.flatMap(::leaves).toSet()
+    private val bulk = selectable - BackupCategories.LISTENING_LEAVES
+    var selected by mutableStateOf(initialSelected.intersect(selectable))
+        private set
+
+    val totalCount get() = selectable.size
+    val allBulkSelected get() = bulk.isNotEmpty() && selected.containsAll(bulk)
+    val anyBulkSelected get() = selected.any { it in bulk }
+    val hasListening get() = selected.any { it in BackupCategories.LISTENING_LEAVES }
+
+    fun toggleAll() {
+        selected = if (allBulkSelected) emptySet() else selected + bulk
     }
 
-    suspend fun read(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-        try {
-            val header = ByteArray(4)
-            val isZip = context.contentResolver.openInputStream(uri)?.use { input ->
-                if (input.read(header) == 4) {
-                    header[0] == 0x50.toByte() && header[1] == 0x4B.toByte() &&
-                        header[2] == 0x03.toByte() && header[3] == 0x04.toByte()
-                } else {
-                    false
-                }
-            } ?: false
-
-            if (isZip) {
-                readFromZip(context, uri)
-            } else {
-                val text = context.contentResolver.openInputStream(uri)
-                    ?.bufferedReader(Charsets.UTF_8)
-                    ?.readText()
-                    ?: return@withContext "[]"
-                extractParserJson(text)
-            }
-        } catch (_: Exception) {
-            "[]"
-        }
+    fun setLeaf(id: String, checked: Boolean) {
+        if (id in selectable) selected = if (checked) selected + id else selected - id
     }
 
-    private fun readFromZip(context: Context, uri: Uri): String {
-        val tempDir = File(context.cacheDir, "parser_preview_${System.currentTimeMillis()}")
-        tempDir.mkdirs()
-        try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                ZipInputStream(input).use { zip ->
-                    var entry = zip.nextEntry
-                    while (entry != null) {
-                        if (entry.name == "settings.json" && !entry.isDirectory) {
-                            val targetFile = File(tempDir, "settings.json")
-                            targetFile.outputStream().use { fileOut -> zip.copyTo(fileOut) }
-                            break
-                        }
-                        zip.closeEntry()
-                        entry = zip.nextEntry
-                    }
-                }
-            }
-            val settingsFile = File(tempDir, "settings.json")
-            if (settingsFile.exists()) {
-                return extractParserJson(settingsFile.readText(Charsets.UTF_8))
-            }
-            return "[]"
-        } finally {
-            tempDir.deleteRecursively()
-        }
+    fun all(category: BackupCategories.Category): Boolean {
+        val leaves = leaves(category)
+        return leaves.isNotEmpty() && selected.containsAll(leaves)
     }
 
-    private fun extractParserJson(text: String): String {
-        val root = JSONObject(text)
-        val schemaVersion = root.optInt("schema_version", 1)
-        val rawValue = if (schemaVersion >= 2 && root.has("categories")) {
-            val catObj = root.optJSONObject("categories")
-            val parserBlock = catObj?.optJSONObject("parser_rules")
-            parserBlock?.optJSONArray("parsers")
-                ?: parserBlock?.optJSONObject("preferences")?.opt("parser_rules_json")
-        } else {
-            val prefsJson = root.optJSONObject("preferences") ?: root
-            prefsJson.opt("parser_rules_json")
-        }
-        return SettingsBackupManager.parserRulesJsonFromBackupValue(rawValue) ?: "[]"
+    fun any(category: BackupCategories.Category) = leaves(category).any { it in selected }
+
+    fun setCategory(category: BackupCategories.Category, checked: Boolean) {
+        val leaves = leaves(category)
+        selected = if (checked) selected + leaves else selected - leaves.toSet()
     }
+
+    private fun leaves(category: BackupCategories.Category): List<String> =
+        if (category.subGroups.isEmpty()) listOf(category.id)
+        else category.subGroups.filterNot { it.requiresUpgrade }.map { it.id }
+}
+
+internal fun SettingsBackupManager.ListeningImportError.messageRes(): Int = when (this) {
+    SettingsBackupManager.ListeningImportError.INVALID_DATABASE -> R.string.backup_listening_invalid
+    SettingsBackupManager.ListeningImportError.REQUIRES_UPGRADE -> R.string.backup_listening_upgrade
+    SettingsBackupManager.ListeningImportError.HISTORY_RESTORE -> R.string.backup_listening_history_failed
+    SettingsBackupManager.ListeningImportError.COVER_RESTORE -> R.string.backup_listening_covers_failed
+}
+
+internal fun ImportResult.listeningMessages(context: Context): List<String> = buildList {
+    listeningHistoryCount?.let { add(context.getString(R.string.backup_listening_history_restored, it)) }
+    listeningCoverCount?.let { add(context.getString(R.string.backup_listening_covers_restored, it)) }
+    listeningErrors.forEach { add(context.getString(it.messageRes())) }
+}
+
+internal fun SettingsBackupManager.ExportResult.listeningMessages(context: Context): List<String> = buildList {
+    listeningHistoryCount?.let { add(context.getString(R.string.backup_listening_history_exported, it)) }
+    listeningCoverCount?.let { add(context.getString(R.string.backup_listening_covers_exported, it)) }
 }
 
 /** The two user-visible operations that can report backup progress. */
@@ -127,6 +108,7 @@ data class BackupImportStatus(
     val selectedLeafIds: Set<String> = emptySet(),
     val selectedSensitiveItemIds: Set<String> = emptySet(),
     val progress: ImportProgress,
+    val migratedListening: Boolean = false,
 )
 
 /** Shared progress/lifecycle façade around [SettingsBackupManager]. */
@@ -155,6 +137,7 @@ class BackupImportCoordinator(context: Context) {
         selectedSensitiveItemIds: Set<String> = emptySet(),
         sensitivePassword: CharArray? = null,
         parserImportMode: SettingsBackupManager.ParserImportMode = SettingsBackupManager.ParserImportMode.Merge,
+        listeningImportMode: SettingsBackupManager.ListeningImportMode = SettingsBackupManager.ListeningImportMode.Merge,
     ): ImportResult {
         return runOperation(
             operation = BackupImportOperation.IMPORT,
@@ -171,6 +154,7 @@ class BackupImportCoordinator(context: Context) {
                     sensitivePassword,
                     onProgress,
                     parserImportMode,
+                    listeningImportMode,
                 )
             } else {
                 SettingsBackupManager.importSelected(
@@ -192,6 +176,7 @@ class BackupImportCoordinator(context: Context) {
         block: suspend (suspend (ImportProgress) -> Unit) -> T,
     ): T {
         var archiveDetected = isZip
+        var migratedListening = false
         publishStatus(
             BackupImportStatus(
                 operation = operation,
@@ -206,6 +191,7 @@ class BackupImportCoordinator(context: Context) {
             if (progress.stage == ImportStage.EXTRACTING_ARCHIVE) {
                 archiveDetected = true
             }
+            if (progress.stage == ImportStage.MIGRATING_LISTENING_DATABASES) migratedListening = true
             publishStatus(
                 BackupImportStatus(
                     operation = operation,
@@ -213,6 +199,7 @@ class BackupImportCoordinator(context: Context) {
                     selectedLeafIds = selectedLeafIds,
                     selectedSensitiveItemIds = selectedSensitiveItemIds,
                     progress = progress,
+                    migratedListening = migratedListening,
                 )
             )
         }
@@ -220,7 +207,7 @@ class BackupImportCoordinator(context: Context) {
         return try {
             block(onProgress)
         } finally {
-            publishStatus(null)
+            withContext(NonCancellable) { publishStatus(null) }
         }
     }
 
@@ -251,6 +238,10 @@ fun BackupImportStatus.visibleStages(): List<ImportStage> {
         if (isZip || progress.stage == ImportStage.EXTRACTING_ARCHIVE) {
             add(ImportStage.EXTRACTING_ARCHIVE)
         }
+        if (selectedLeafIds.any { it in BackupCategories.LISTENING_LEAVES }) {
+            add(ImportStage.VERIFYING_LISTENING_DATABASES)
+            if (migratedListening) add(ImportStage.MIGRATING_LISTENING_DATABASES)
+        }
         add(ImportStage.IMPORTING_SETTINGS)
         if (
             selectedLeafIds.any { it.startsWith("parser_") } ||
@@ -270,5 +261,7 @@ fun BackupImportStatus.visibleStages(): List<ImportStage> {
         ) {
             add(ImportStage.RESTORING_SENSITIVE_DATA)
         }
+        if (BackupCategories.LISTENING_HISTORY_LEAF_ID in selectedLeafIds) add(ImportStage.RESTORING_LISTENING_HISTORY)
+        if (BackupCategories.LISTENING_COVERS_LEAF_ID in selectedLeafIds) add(ImportStage.RESTORING_LISTENING_COVERS)
     }
 }

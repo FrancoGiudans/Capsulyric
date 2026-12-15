@@ -41,7 +41,8 @@ class ProgressSyncController(
     private val repo: LyricRepository,
     private val appNameProvider: (String) -> String,
     private val mediaSessionManagerProvider: () -> MediaSessionManager?,
-    private val mediaComponentProvider: () -> ComponentName?
+    private val mediaComponentProvider: () -> ComponentName?,
+    private val onMediaSessionPoll: ((LyricRepository.MediaInfo?, List<MediaController>) -> Unit)? = null,
 ) {
     private var isRunning = false
     private var currentPosition = 0L
@@ -216,6 +217,14 @@ class ProgressSyncController(
 
             val currentMetadata = repo.liveMetadata.value
             val activeController = resolveActiveController(controllers, currentMetadata, shouldLog)
+            onMediaSessionPoll?.let { observer ->
+                try {
+                    observer(currentMetadata, controllers)
+                } catch (e: Exception) {
+                    observer(null, emptyList())
+                    Log.w(TAG, "Listening sync sample unavailable", e)
+                }
+            }
 
             if (activeController != null) {
                 consecutiveResolveMisses = 0

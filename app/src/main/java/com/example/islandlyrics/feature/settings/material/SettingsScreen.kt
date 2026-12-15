@@ -42,6 +42,10 @@ import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.feature.faq.FAQActivity
 import com.example.islandlyrics.feature.lastfm.LastFmSettingsActivity
+import com.example.islandlyrics.feature.lastfm.ListeningProfileTone
+import com.example.islandlyrics.feature.lastfm.rememberListeningProfileSummary
+import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
+import com.example.islandlyrics.feature.lastfm.resolveSubtitleText
 import com.example.islandlyrics.feature.settings.AboutActivity
 import com.example.islandlyrics.feature.settings.BackupImportCoordinator
 import com.example.islandlyrics.feature.settings.ThirdPartyImportUiState
@@ -50,7 +54,8 @@ import com.example.islandlyrics.feature.settings.BackupImportStatus
 import com.example.islandlyrics.feature.settings.visibleStages
 import com.example.islandlyrics.feature.settings.CommunityDialogState
 import com.example.islandlyrics.feature.settings.CommunityMarkdownBody
-import com.example.islandlyrics.feature.settings.ParserBackupPreviewReader
+import com.example.islandlyrics.feature.settings.listeningMessages
+import com.example.islandlyrics.feature.settings.messageRes
 import com.example.islandlyrics.feature.settings.buildCommunityMarkdown
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -60,6 +65,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -84,13 +90,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
@@ -203,6 +213,8 @@ internal fun SettingsScreen(
     val sensitivePasswordInvalidText = stringResource(R.string.backup_sensitive_password_invalid)
     val devModeEnabled by LyricRepository.getInstance().devModeEnabled.observeAsState(false)
     val offlineModeEnabled = OfflineModeManager.isEnabled(context)
+    val listeningProfile = rememberListeningProfileSummary()
+    val listeningProfileSubtitle = listeningProfile.resolveSubtitleText()
     val mainSettingBringIntoViewRequester = remember { BringIntoViewRequester() }
     var mainSettingHighlightKey by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
@@ -250,9 +262,9 @@ internal fun SettingsScreen(
         val key = mainSettingHighlightKey
         if (key != null) {
             val cardIndex = when (key) {
-                "key_filter_online_lyric_info_lines" -> 3
-                "key_recommend_media_app", "key_new_playing_app_alert" -> 5
-                "key_language", "key_hide_recents", "key_hide_launcher" -> 11
+                "key_filter_online_lyric_info_lines" -> 4
+                "key_recommend_media_app", "key_new_playing_app_alert" -> 6
+                "key_language", "key_hide_recents", "key_hide_launcher" -> 12
                 else -> null
             }
             if (cardIndex != null) {
@@ -275,6 +287,7 @@ internal fun SettingsScreen(
     var showSensitiveExportPasswordDialog by remember { mutableStateOf(false) }
     var showImportPreviewDialog by remember { mutableStateOf(false) }
     var importPreviewResult by remember { mutableStateOf<PreviewResult?>(null) }
+    var listeningImportMode by remember { mutableStateOf(SettingsBackupManager.ListeningImportMode.Merge) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var selectedImportCategories by remember { mutableStateOf(setOf<String>()) }
     var selectedSensitiveImportItems by remember { mutableStateOf(emptySet<String>()) }
@@ -285,7 +298,7 @@ internal fun SettingsScreen(
     var showParserConflictDialog by remember { mutableStateOf(false) }
     var showHideLauncherDialog by remember { mutableStateOf(false) }
     var parserConflicts by remember { mutableStateOf<List<ParserConflict>>(emptyList()) }
-    var pendingConflictImportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingConflictRules by remember { mutableStateOf<String?>(null) }
     var pendingConflictSelections by remember { mutableStateOf(setOf<String>()) }
     var conflictKeepExisting by remember { mutableStateOf(setOf<String>()) }
 
@@ -320,7 +333,7 @@ internal fun SettingsScreen(
         }
         // If the selection includes parser rules and no mode was chosen yet,
         // ask the user whether to merge with or replace the existing rules.
-        if (parserImportMode == null && selectedLeafIds.any { it.startsWith("parser_") }) {
+        if (parserImportMode == null && BackupCategories.hasParserRuleSelection(selectedLeafIds)) {
             pendingModeImportUri = uri
             pendingModeImportPreview = preview
             pendingModeImportLeafIds = selectedLeafIds
@@ -338,22 +351,28 @@ internal fun SettingsScreen(
                     selectedSensitiveItemIds = selectedSensitiveItemIds,
                     sensitivePassword = sensitivePassword,
                     parserImportMode = parserImportMode ?: SettingsBackupManager.ParserImportMode.Merge,
+                    listeningImportMode = listeningImportMode,
                 )
             } finally {
                 if (!preview.isZip) sensitivePassword?.fill('\u0000')
             }
-            if (result.success && result.parserConflicts.isNotEmpty()) {
+            if (result.parserConflicts.isNotEmpty()) {
                 parserConflicts = result.parserConflicts
-                pendingConflictImportUri = uri
+                pendingConflictRules = result.pendingParserRules
                 pendingConflictSelections = selectedLeafIds
                 conflictKeepExisting = emptySet()
                 showParserConflictDialog = true
+                val listeningMessages = result.listeningMessages(context)
+                if (listeningMessages.isNotEmpty()) snackbarHostState.showSnackbar(listeningMessages.joinToString("\n"))
             } else {
-                val sensitiveImportFailed = !result.success && selectedSensitiveItemIds.isNotEmpty()
+                val sensitiveImportFailed = !result.success && selectedSensitiveItemIds.isNotEmpty() && result.listeningErrors.isEmpty()
                 if (sensitiveImportFailed) {
                     showSensitiveImportPasswordDialog = true
                 }
-                val message = if (result.success) {
+                val listeningMessages = result.listeningMessages(context)
+                val message = if (result.listeningErrors.isNotEmpty()) {
+                    listeningMessages.joinToString("\n")
+                } else if (result.success) {
                     if (result.sensitiveItemCount > 0) {
                         String.format(
                             Locale.getDefault(),
@@ -379,9 +398,12 @@ internal fun SettingsScreen(
                         backupImportFailedText
                     }
                 }
-                snackbarHostState.showSnackbar(message)
+                val details = if (result.success) (listOfNotNull(message.takeIf { result.importedCount > 0 ||
+                    result.lyricCacheCount > 0 || result.sensitiveItemCount > 0 || listeningMessages.isEmpty() }) +
+                    listeningMessages).joinToString("\n") else message
+                snackbarHostState.showSnackbar(details)
             }
-            if (result.success || selectedSensitiveItemIds.isEmpty()) {
+            if (result.success || selectedSensitiveItemIds.isEmpty() || result.listeningErrors.isNotEmpty()) {
                 selectedSensitiveImportItems = emptySet()
                 pendingImportUri = null
                 importPreviewResult = null
@@ -448,7 +470,11 @@ internal fun SettingsScreen(
             } else {
                 backupExportFailedText
             }
-            snackbarHostState.showSnackbar(message)
+            val listeningMessages = result.listeningMessages(context)
+            val details = if (result.success) (listOfNotNull(message.takeIf { result.exportedCount > 0 ||
+                result.lyricCacheCount > 0 || result.sensitiveItemCount > 0 || listeningMessages.isEmpty() }) +
+                listeningMessages).joinToString("\n") else message
+            snackbarHostState.showSnackbar(details)
         }
     }
     val importSettingsLauncher = rememberLauncherForActivityResult(
@@ -460,13 +486,14 @@ internal fun SettingsScreen(
             val preview = backupImportCoordinator.preview(uri)
             if (preview.success) {
                 importPreviewResult = preview
+                listeningImportMode = SettingsBackupManager.ListeningImportMode.Merge
                 pendingImportUri = uri
                 // Build dynamic categories list (including parser rules from backup file)
-                val parserJson = ParserBackupPreviewReader.read(context, uri)
+                val parserJson = preview.parserRulesJson
                 val dynamicCategoriesList = BackupCategories.ALL_CATEGORIES.map { cat ->
                     when (cat.id) {
                         "parser_rules" -> cat.copy(
-                            subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson)
+                            subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson, preview.hasParserTemplate)
                         )
                         else -> cat
                     }
@@ -486,7 +513,8 @@ internal fun SettingsScreen(
                 }
                 showImportPreviewDialog = true
             } else {
-                snackbarHostState.showSnackbar(backupImportFailedText)
+                snackbarHostState.showSnackbar(preview.listeningError?.let { context.getString(it.messageRes()) }
+                    ?: backupImportFailedText)
             }
         }
     }
@@ -554,7 +582,11 @@ internal fun SettingsScreen(
                         SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> onOpenLocalLyricDirectories()
                         SettingsNavigationTarget.CACHE_MANAGEMENT -> onOpenCacheManagement?.invoke() ?: Unit
                         SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> onOpenOnlineLyricRematch?.invoke() ?: Unit
-                        SettingsNavigationTarget.LAST_FM -> onOpenLastFm?.invoke() ?: Unit
+                        SettingsNavigationTarget.LAST_FM -> {
+                            if (action.targetItemKey == null && onOpenLastFm != null) onOpenLastFm()
+                            else context.startActivity(Intent(context, LastFmSettingsActivity::class.java)
+                                .putExtra(LastFmSettingsActivity.EXTRA_TARGET_ITEM_KEY, action.targetItemKey))
+                        }
                         SettingsNavigationTarget.APPLE_MUSIC -> context.startActivity(
                             Intent(context, com.example.islandlyrics.feature.applemusic.AppleMusicSettingsActivity::class.java)
                         )
@@ -853,7 +885,106 @@ internal fun SettingsScreen(
                     }
                 }
             } else {
-            // ═══ 1. Display & Appearance ═══ (index 0, 1)
+            // ═══ 0. Listening Profile ═══ (index 0)
+            item {
+                val avatarInitial = listeningProfile.avatarInitial
+                val localAvatar = rememberLocalProfileAvatar(listeningProfile.localAvatarRevision)
+                val statusDotColor = when (listeningProfile.tone) {
+                    ListeningProfileTone.ACTIVE -> colorResource(R.color.status_active)
+                    ListeningProfileTone.WARNING -> MaterialTheme.colorScheme.tertiary
+                    ListeningProfileTone.MUTED -> MaterialTheme.colorScheme.outline
+                    ListeningProfileTone.NONE -> null
+                }
+                val profileSelected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LAST_FM
+                Spacer(modifier = Modifier.height(4.dp))
+                SettingsCard {
+                    ListItem(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (profileSelected) {
+                                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable {
+                                onOpenLastFm?.invoke()
+                                    ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
+                            },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (avatarInitial != null) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (localAvatar != null) {
+                                    Image(
+                                        bitmap = localAvatar,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else if (avatarInitial != null) {
+                                    Text(
+                                        text = avatarInitial,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.MusicNote,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        },
+                        headlineContent = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = listeningProfile.accountName ?: stringResource(R.string.lastfm_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (statusDotColor != null) {
+                                    Badge(containerColor = statusDotColor)
+                                }
+                            }
+                        },
+                        supportingContent = {
+                            Text(
+                                text = listeningProfileSubtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+
+            // ═══ 1. Display & Appearance ═══ (index 1, 2)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_display_appearance_header)) }
             item {
                 SettingsCard {
@@ -882,7 +1013,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            // ═══ 2. Lyrics & Sources ═══ (index 2, 3)
+            // ═══ 2. Lyrics & Sources ═══ (index 3, 4)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_lyrics_sources_header)) }
             item {
                 SettingsCard {
@@ -932,7 +1063,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            // ═══ 3. Players & Services ═══ (index 4, 5)
+            // ═══ 3. Players ═══ (index 5, 6)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_players_services_header)) }
             item {
                 SettingsCard {
@@ -966,23 +1097,10 @@ internal fun SettingsScreen(
                         },
                         icon = Icons.Filled.NotificationsActive
                     )
-                    if (!offlineModeEnabled) {
-                        SettingsCardDivider()
-                        SettingsActionItem(
-                            title = stringResource(R.string.lastfm_title),
-                            summary = stringResource(R.string.lastfm_settings_summary),
-                            icon = Icons.Filled.Link,
-                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LAST_FM,
-                            onClick = {
-                                onOpenLastFm?.invoke()
-                                    ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
-                            }
-                        )
-                    }
                 }
             }
 
-            // ═══ 4. Data & Backup ═══ (index 6, 7)
+            // ═══ 4. Data & Backup ═══ (index 7, 8)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_data_backup_header)) }
             item {
                 SettingsCard {
@@ -1024,7 +1142,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            // ═══ 5. Permissions ═══ (index 8, 9)
+            // ═══ 5. Permissions ═══ (index 9, 10)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_permissions_header)) }
             item {
                 SettingsCard {
@@ -1082,7 +1200,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            // ═══ 6. General ═══ (index 10, 11)
+            // ═══ 6. General ═══ (index 11, 12)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_general_header)) }
             item {
                 SettingsCard {
@@ -1150,7 +1268,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            // ═══ 7. Help & About ═══ (index 12, 13)
+            // ═══ 7. Help & Feedback ═══ (index 13, 14)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_help_about_header)) }
             item {
                 SettingsCard {
@@ -1164,8 +1282,8 @@ internal fun SettingsScreen(
                                 ?: context.startActivity(Intent(context, FAQActivity::class.java))
                         }
                     )
-                    SettingsCardDivider()
                     if (!offlineModeEnabled) {
+                        SettingsCardDivider()
                         SettingsActionItem(
                             title = stringResource(R.string.settings_community_header),
                             icon = Icons.Filled.Info,
@@ -1174,11 +1292,10 @@ internal fun SettingsScreen(
                                 onOpenCommunity?.invoke()
                             }
                         )
-                        SettingsCardDivider()
                     }
+                    SettingsCardDivider()
                     SettingsActionItem(
-                        title = stringResource(R.string.about_title),
-                        summary = stringResource(R.string.settings_about_capsulyric),
+                        title = stringResource(R.string.settings_about_capsulyric),
                         icon = Icons.Filled.Info,
                         selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.ABOUT,
                         onClick = {
@@ -1271,7 +1388,7 @@ internal fun SettingsScreen(
                     cat.copy(subGroups = BackupCategories.parserAppSubGroups(context))
                 } else cat
             }
-            val categories = publicCategories + listOfNotNull(
+            val categories = publicCategories + BackupCategories.LOCAL_LISTENING + listOfNotNull(
                 SettingsBackupManager.sensitiveExportCategory(context)
             )
             val allLeafIds = publicCategories.flatMap { c ->
@@ -1305,23 +1422,23 @@ internal fun SettingsScreen(
             val publicCategories = BackupCategories.ALL_CATEGORIES.map { cat ->
                 when (cat.id) {
                     "parser_rules" -> {
-                        val uri = pendingImportUri
-                        val parserJson = if (uri != null) {
-                            remember(uri) { ParserBackupPreviewReader.readBlocking(context, uri) }
-                        } else null
-                        cat.copy(subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson))
+                        val parserJson = preview.parserRulesJson
+                        cat.copy(subGroups = BackupCategories.parserAppSubGroupsFromJson(parserJson, preview.hasParserTemplate))
                     }
                     else -> cat
                 }
             }
             val categories = publicCategories + listOfNotNull(
-                SettingsBackupManager.sensitiveImportCategory(preview)
+                SettingsBackupManager.sensitiveImportCategory(preview),
+                SettingsBackupManager.listeningImportCategory(preview),
             )
             BackupCategoryDialog(
                 titleRes = R.string.backup_dialog_import_title,
                 categories = categories,
                 categoryKeyCounts = preview.categoryCounts,
                 initialSelected = selectedImportCategories,
+                listeningMode = listeningImportMode,
+                onListeningModeChange = { listeningImportMode = it },
                 onConfirm = { selected ->
                     val sensitiveItemIds = SettingsBackupManager.selectedSensitiveItemIds(selected)
                     val selectedLeafIds = selected - sensitiveItemIds
@@ -1442,7 +1559,10 @@ internal fun SettingsScreen(
         // Parser conflict resolution dialog
         if (showParserConflictDialog && parserConflicts.isNotEmpty()) {
             MaterialBlurAlertDialog(
-                onDismissRequest = { showParserConflictDialog = false },
+                onDismissRequest = {
+                    showParserConflictDialog = false
+                    pendingConflictRules = null
+                },
                 title = { Text(stringResource(R.string.backup_conflict_title)) },
                 text = {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1489,16 +1609,15 @@ internal fun SettingsScreen(
                 confirmButton = {
                     TextButton(onClick = {
                         showParserConflictDialog = false
-                        val uri = pendingConflictImportUri ?: return@TextButton
+                        val parserJson = pendingConflictRules ?: return@TextButton
                         coroutineScope.launch {
-                            val parserJson = ParserBackupPreviewReader.read(context, uri)
                             val allConflictPkgs = parserConflicts.map { it.packageName }.toSet()
                             val packagesToKeep = allConflictPkgs - conflictKeepExisting
                             SettingsBackupManager.resolveParserConflicts(context, parserJson, packagesToKeep)
                             snackbarHostState.showSnackbar(
                                 String.format(Locale.getDefault(), backupImportSuccessFormat,
                                     pendingConflictSelections.size))
-                            pendingConflictImportUri = null
+                            pendingConflictRules = null
                             pendingConflictSelections = emptySet()
                         }
                     }) { Text(stringResource(R.string.backup_conflict_apply)) }
@@ -1506,7 +1625,7 @@ internal fun SettingsScreen(
                 dismissButton = {
                     TextButton(onClick = {
                         showParserConflictDialog = false
-                        pendingConflictImportUri = null
+                        pendingConflictRules = null
                     }) { Text(stringResource(R.string.backup_dialog_cancel)) }
                 }
             )
@@ -1632,6 +1751,10 @@ private fun backupProgressStageLabel(stage: SettingsBackupManager.ImportStage): 
             SettingsBackupManager.ImportStage.READING_BACKUP -> R.string.backup_progress_reading
             SettingsBackupManager.ImportStage.VERIFYING_SENSITIVE_DATA -> R.string.backup_progress_verifying
             SettingsBackupManager.ImportStage.EXTRACTING_ARCHIVE -> R.string.backup_progress_extracting
+            SettingsBackupManager.ImportStage.VERIFYING_LISTENING_DATABASES -> R.string.backup_progress_listening_validate
+            SettingsBackupManager.ImportStage.MIGRATING_LISTENING_DATABASES -> R.string.backup_progress_listening_migrate
+            SettingsBackupManager.ImportStage.RESTORING_LISTENING_HISTORY -> R.string.backup_progress_listening_history
+            SettingsBackupManager.ImportStage.RESTORING_LISTENING_COVERS -> R.string.backup_progress_listening_covers
             SettingsBackupManager.ImportStage.IMPORTING_SETTINGS -> R.string.backup_progress_settings
             SettingsBackupManager.ImportStage.IMPORTING_PARSER_RULES -> R.string.backup_progress_parser_rules
             SettingsBackupManager.ImportStage.IMPORTING_LYRIC_CACHE -> R.string.backup_progress_lyric_cache

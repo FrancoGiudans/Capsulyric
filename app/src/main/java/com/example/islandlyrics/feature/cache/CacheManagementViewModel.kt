@@ -34,6 +34,9 @@ import com.example.islandlyrics.core.cache.AppImageCacheManager
 import com.example.islandlyrics.lyrics.export.LyricExporter
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.feature.lyric.toUserMessage
+import com.example.islandlyrics.integration.scrobble.ListeningCoverStats
+import com.example.islandlyrics.integration.scrobble.ListeningCoverStore
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,6 +44,7 @@ import kotlinx.coroutines.withContext
 class CacheManagementViewModel(application: Application) : AndroidViewModel(application) {
 
     private val lyricCacheStore = OnlineLyricCacheStore(application)
+    private val listeningCovers = ListeningCoverStore.of(application)
 
     private val _lyricStats = MutableLiveData(OnlineLyricCacheStore.LyricCacheStats())
     val lyricStats: LiveData<OnlineLyricCacheStore.LyricCacheStats> = _lyricStats
@@ -53,6 +57,8 @@ class CacheManagementViewModel(application: Application) : AndroidViewModel(appl
 
     private val _imageStats = MutableLiveData(AppImageCacheManager.ImageCacheStats())
     val imageStats: LiveData<AppImageCacheManager.ImageCacheStats> = _imageStats
+    private val _coverStats = MutableLiveData(ListeningCoverStats())
+    internal val coverStats: LiveData<ListeningCoverStats> = _coverStats
 
     private val _busy = MutableLiveData(false)
     val busy: LiveData<Boolean> = _busy
@@ -70,6 +76,11 @@ class CacheManagementViewModel(application: Application) : AndroidViewModel(appl
 
     init {
         refresh()
+        viewModelScope.launch {
+            listeningCovers.revision.drop(1).collect {
+                _coverStats.value = withContext(Dispatchers.IO) { listeningCovers.statistics() }
+            }
+        }
     }
 
     fun refresh() {
@@ -91,6 +102,7 @@ class CacheManagementViewModel(application: Application) : AndroidViewModel(appl
         _lyricStats.value = lyricStats
         _lyricEntries.value = lyricEntries
         _imageStats.value = imageStats
+        _coverStats.value = withContext(Dispatchers.IO) { listeningCovers.statistics() }
     }
 
     fun enterSelectionMode(firstId: String) {
@@ -218,19 +230,36 @@ class CacheManagementViewModel(application: Application) : AndroidViewModel(appl
 
     fun clearAllCaches() = clearCaches(includeImages = true)
 
+    internal fun clearListeningCovers() {
+        viewModelScope.launch {
+            _busy.value = true
+            try {
+                val cleared = withContext(Dispatchers.IO) { runCatching { listeningCovers.clear() }.isSuccess }
+                _coverStats.value = withContext(Dispatchers.IO) { listeningCovers.statistics() }
+                _statusMessage.value = s(if (cleared) R.string.listening_covers_cleared else R.string.listening_covers_clear_failed)
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
     private fun clearCaches(includeImages: Boolean) {
         viewModelScope.launch {
             _busy.value = true
             try {
-                withContext(Dispatchers.IO) {
+                val coversCleared = withContext(Dispatchers.IO) {
                     lyricCacheStore.clearLyricCache()
-                    if (includeImages) AppImageCacheManager.clear(getApplication())
+                    if (includeImages) {
+                        AppImageCacheManager.clear(getApplication())
+                        runCatching { listeningCovers.clear() }.isSuccess
+                    } else true
                 }
                 refreshCacheState()
                 exitSelectionMode()
                 _lyricCacheClearVersion.value = (_lyricCacheClearVersion.value ?: 0) + 1
                 _statusMessage.value = s(
-                    if (includeImages) R.string.cache_management_status_all_cleared
+                    if (!coversCleared) R.string.listening_covers_clear_failed
+                    else if (includeImages) R.string.cache_management_status_all_cleared
                     else R.string.cache_management_status_lyrics_cleared
                 )
             } finally {

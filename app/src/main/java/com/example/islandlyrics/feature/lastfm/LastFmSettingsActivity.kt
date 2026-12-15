@@ -35,20 +35,25 @@ import com.example.islandlyrics.ui.theme.material.AppTheme
 class LastFmSettingsActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val targetItemKey = intent.getStringExtra(EXTRA_TARGET_ITEM_KEY)
         setContent {
             if (isMiuixEnabled(this)) {
                 MiuixAppTheme {
                     PredictiveBackActivity {
-                        MiuixLastFmSettingsScreen(onBack = { finish() })
+                        MiuixLastFmSettingsScreen(onBack = { finish() }, targetItemKey = targetItemKey)
                     }
                 }
             } else {
                 AppTheme {
                     PredictiveBackActivity {
-                        LastFmSettingsScreen(onBack = { finish() })
+                        LastFmSettingsScreen(onBack = { finish() }, targetItemKey = targetItemKey)
                     }
                 }
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_TARGET_ITEM_KEY = "listening_sync_target_item"
     }
 }

@@ -24,7 +24,9 @@ package com.example.islandlyrics.core.settings
 
 import android.content.Context
 import androidx.core.content.edit
+import com.example.islandlyrics.rules.ParserRuleHelper
 import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Defines all backup-able data categories with their key patterns.
@@ -46,14 +48,26 @@ object BackupCategories {
         val id: String,
         val keyPatterns: List<String>,
         /** Optional display label override for dynamic sub-groups (e.g. parser rules per-app). */
-        val labelOverride: String? = null
+        val labelOverride: String? = null,
+        val itemCount: Long? = null,
+        val requiresUpgrade: Boolean = false,
     )
 
     /** All keys excluded from backup/restore (applied after category matching). */
-    val EXCLUDED_KEYS = setOf("is_setup_complete")
+    val EXCLUDED_KEYS = setOf("is_setup_complete", AppPreferences.Keys.LOCAL_LISTENING_ENABLED)
+
+    internal const val LISTENING_CATEGORY_ID = "local_listening"
+    internal const val LISTENING_HISTORY_LEAF_ID = "local_listening_history"
+    internal const val LISTENING_COVERS_LEAF_ID = "local_listening_covers"
+    internal val LISTENING_LEAVES = setOf(LISTENING_HISTORY_LEAF_ID, LISTENING_COVERS_LEAF_ID)
+    internal val LOCAL_LISTENING = Category(LISTENING_CATEGORY_ID, emptyList(), listOf(
+        SubGroup(LISTENING_HISTORY_LEAF_ID, emptyList()),
+        SubGroup(LISTENING_COVERS_LEAF_ID, emptyList()),
+    ))
 
     internal const val FLOATING_LYRICS_LEAF_ID = "notif_floating"
     internal const val LAB_LEAF_ID = "advanced_lab"
+    internal const val PARSER_TEMPLATE_LEAF_ID = "parser_template"
     // New exports group these settings with floating lyrics. The original keys still match flat backups.
     internal val FLOATING_LYRICS_LAB_KEYS = setOf(
         LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED,
@@ -181,6 +195,8 @@ object BackupCategories {
             "lyric_text_display_mode", "disable_lyric_scrolling",
             AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES,
             AppPreferences.Keys.LASTFM_ENABLED,
+            AppPreferences.Keys.LISTENING_SYNC_ENABLED,
+            AppPreferences.Keys.LISTENBRAINZ_ENABLED,
             AppPreferences.Keys.APPLE_MUSIC_STOREFRONT,
             AppPreferences.Keys.APPLE_MUSIC_LANGUAGE
         ),
@@ -195,7 +211,11 @@ object BackupCategories {
                 "lyric_text_display_mode", "disable_lyric_scrolling",
                 AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES
             )),
-            SubGroup("general_lastfm", listOf(AppPreferences.Keys.LASTFM_ENABLED)),
+            SubGroup("general_lastfm", listOf(
+                AppPreferences.Keys.LASTFM_ENABLED,
+                AppPreferences.Keys.LISTENING_SYNC_ENABLED,
+                AppPreferences.Keys.LISTENBRAINZ_ENABLED
+            )),
             SubGroup("general_apple_music", listOf(
                 AppPreferences.Keys.APPLE_MUSIC_STOREFRONT,
                 AppPreferences.Keys.APPLE_MUSIC_LANGUAGE
@@ -211,7 +231,8 @@ object BackupCategories {
         id = "parser_rules",
         keyPatterns = listOf("parser_rules_json", "parser_rule_template_json"),
         subGroups = listOf(
-            SubGroup("parser_all", listOf("parser_rules_json", "parser_rule_template_json"))
+            SubGroup("parser_all", listOf("parser_rules_json")),
+            SubGroup(PARSER_TEMPLATE_LEAF_ID, listOf("parser_rule_template_json")),
         )
     )
 
@@ -325,6 +346,11 @@ object BackupCategories {
     fun patternsForLeafIds(leafIds: Set<String>): List<String> {
         val result = mutableListOf<String>()
         for (cat in ALL_CATEGORIES) {
+            if (cat == PARSER_RULES) {
+                if (hasParserRuleSelection(leafIds)) result.add(PREF_PARSER_RULES)
+                if (PARSER_TEMPLATE_LEAF_ID in leafIds) result.add(PREF_PARSER_RULE_TEMPLATE)
+                continue
+            }
             if (cat.subGroups.isNotEmpty()) {
                 val selectedSubs = cat.subGroups.filter { it.id in leafIds }
                 if (selectedSubs.size == cat.subGroups.size) {
@@ -332,12 +358,6 @@ object BackupCategories {
                 }
                 for (sub in selectedSubs) {
                     result.addAll(sub.keyPatterns)
-                }
-
-                // Special handling for parser_rules: dynamic parser IDs (parser_com_xxx)
-                // should also include parser_rules_json and the default template.
-                if (cat.id == "parser_rules" && leafIds.any { it.startsWith("parser_") }) {
-                    result.addAll(cat.keyPatterns)
                 }
             } else if (cat.id in leafIds) {
                 result.addAll(cat.keyPatterns)
@@ -396,49 +416,31 @@ object BackupCategories {
      */
     fun parserAppSubGroups(context: Context): List<SubGroup> {
         val prefs = AppPreferences.of(context)
-        val json = prefs.getString(PREF_PARSER_RULES, null) ?: return listOf(
-            SubGroup("parser_all", listOf(PREF_PARSER_RULES, PREF_PARSER_RULE_TEMPLATE))
+        return parserAppSubGroupsFromJson(
+            prefs.getString(PREF_PARSER_RULES, null),
+            prefs.contains(PREF_PARSER_RULE_TEMPLATE),
         )
-        return try {
-            val array = JSONArray(json)
-            if (array.length() == 0) {
-                return listOf(SubGroup("parser_all", listOf(PREF_PARSER_RULES, PREF_PARSER_RULE_TEMPLATE)))
-            }
-            (0 until array.length()).map { i ->
-                val obj = array.getJSONObject(i)
-                val pkg = obj.getString("pkg")
-                val name = if (obj.has("name") && !obj.isNull("name")) obj.getString("name") else pkg
-                val subId = parserSubGroupId(pkg)
-                SubGroup(subId, listOf(PREF_PARSER_RULES, PREF_PARSER_RULE_TEMPLATE), labelOverride = name)
-            }
-        } catch (_: Exception) {
-            listOf(SubGroup("parser_all", listOf(PREF_PARSER_RULES, PREF_PARSER_RULE_TEMPLATE)))
-        }
     }
 
     /**
      * Parse parser rules from a JSON string and return one SubGroup per app.
      * Used for import preview to show apps in the backup file, not just device apps.
      */
-    fun parserAppSubGroupsFromJson(jsonString: String?): List<SubGroup> {
-        if (jsonString.isNullOrEmpty()) return listOf(
-            SubGroup("parser_all", listOf(PREF_PARSER_RULES, PREF_PARSER_RULE_TEMPLATE))
-        )
-        return try {
-            val array = JSONArray(jsonString)
-            if (array.length() == 0) {
-                return listOf(SubGroup("parser_all", listOf(PREF_PARSER_RULES, PREF_PARSER_RULE_TEMPLATE)))
-            }
-            (0 until array.length()).map { i ->
-                val obj = array.getJSONObject(i)
+    fun parserAppSubGroupsFromJson(jsonString: String?, hasTemplate: Boolean): List<SubGroup> {
+        val players = runCatching {
+            val array = JSONArray(jsonString ?: "[]")
+            (0 until array.length()).mapNotNull { i ->
+                val obj = array.optJSONObject(i) ?: return@mapNotNull null
                 val pkg = obj.optString("pkg", "")
-                if (pkg.isBlank()) return@map null
+                if (pkg.isBlank()) return@mapNotNull null
                 val name = if (obj.has("name") && !obj.isNull("name")) obj.getString("name") else pkg
-                val subId = parserSubGroupId(pkg)
-                SubGroup(subId, listOf(PREF_PARSER_RULES, PREF_PARSER_RULE_TEMPLATE), labelOverride = name)
-            }.filterNotNull()
-        } catch (_: Exception) {
-            listOf(SubGroup("parser_all", listOf(PREF_PARSER_RULES, PREF_PARSER_RULE_TEMPLATE)))
+                SubGroup(parserSubGroupId(pkg), listOf(PREF_PARSER_RULES), labelOverride = name)
+            }.distinctBy { it.id }
+        }.getOrDefault(emptyList())
+        return buildList {
+            addAll(players)
+            if (players.isEmpty() && !hasTemplate) add(SubGroup("parser_all", listOf(PREF_PARSER_RULES)))
+            if (hasTemplate) add(SubGroup(PARSER_TEMPLATE_LEAF_ID, listOf(PREF_PARSER_RULE_TEMPLATE)))
         }
     }
 
@@ -447,24 +449,20 @@ object BackupCategories {
      * Leaf IDs are generated by [parserSubGroupId]. Legacy IDs are still accepted.
      */
     fun filterParserRulesJson(json: String, selectedLeafIds: Set<String>): String {
-        val selectedIds = selectedLeafIds
-            .filter { it.startsWith("parser_") && it != "parser_all" }
-        if (selectedIds.isEmpty()) return json
-
-        val selectedPkgs = selectedParserPackages(selectedIds.toSet())
-        if (selectedPkgs.isEmpty()) return "[]"
+        val selectedPkgs = selectedParserPackages(selectedLeafIds)
+        if (selectedPkgs.isEmpty()) return if ("parser_all" in selectedLeafIds) json else "[]"
         return try {
             val array = JSONArray(json)
             val filtered = JSONArray()
             for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                if (obj.getString("pkg") in selectedPkgs) {
+                val obj = array.optJSONObject(i) ?: continue
+                if (obj.optString("pkg") in selectedPkgs) {
                     filtered.put(obj)
                 }
             }
             filtered.toString()
         } catch (_: Exception) {
-            json
+            "[]"
         }
     }
 
@@ -506,20 +504,27 @@ object BackupCategories {
 
     internal fun selectedParserPackages(selectedLeafIds: Set<String>): Set<String> {
         return selectedLeafIds
-            .filter { it.startsWith("parser_") && it != "parser_all" }
+            .filter { it.startsWith("parser_") && it !in setOf("parser_all", "parser_rules", PARSER_TEMPLATE_LEAF_ID) }
             .mapNotNull(::packageNameFromParserSubGroupId)
             .toSet()
     }
+
+    internal fun hasParserRuleSelection(leafIds: Set<String>): Boolean =
+        "parser_all" in leafIds || selectedParserPackages(leafIds).isNotEmpty()
 
     /**
      * Merge imported parser rules JSON into the existing one.
      * Imported apps replace existing ones with the same package name.
      */
-    fun mergeParserRulesJson(context: Context, importedJson: String) {
+    fun mergeParserRulesJson(
+        context: Context,
+        importedJson: String,
+        keepExistingPkgs: Set<String> = emptySet(),
+    ) = synchronized(ParserRuleHelper) {
         val prefs = AppPreferences.of(context)
-        val existingJson = prefs.getString(PREF_PARSER_RULES, "[]") ?: "[]"
         try {
-            val existing = JSONArray(existingJson)
+            val existing = prefs.getString(PREF_PARSER_RULES, null)?.let(::JSONArray)
+                ?: ParserRuleHelper.builtInRulesJson()
             val imported = JSONArray(importedJson)
             val byPkg = mutableMapOf<String, Int>() // pkg → index in existing
             for (i in 0 until existing.length()) {
@@ -532,17 +537,27 @@ object BackupCategories {
             for (i in 0 until imported.length()) {
                 val obj = imported.getJSONObject(i)
                 val pkg = obj.optString("pkg", "")
-                if (pkg.isEmpty()) continue // Skip invalid entries
+                if (pkg.isEmpty() || pkg in keepExistingPkgs) continue
                 val idx = byPkg[pkg]
                 if (idx != null) {
+                    preserveLocalListeningPermission(obj, existing.getJSONObject(idx))
                     existing.put(idx, obj)
                 } else {
+                    byPkg[pkg] = existing.length()
                     existing.put(obj)
                 }
             }
             prefs.edit { putString(PREF_PARSER_RULES, existing.toString()) }
+            ParserRuleHelper.invalidateCache()
         } catch (e: Exception) {
             android.util.Log.e("BackupCategories", "Failed to merge parser rules", e)
         }
     }
+}
+
+internal fun preserveLocalListeningPermission(incoming: JSONObject, previous: JSONObject?) {
+    if (incoming.opt("useLocalListening") is Boolean) return
+    incoming.remove("useLocalListening")
+    val previousPermission = previous?.opt("useLocalListening") as? Boolean
+    if (previousPermission != null) incoming.put("useLocalListening", previousPermission)
 }

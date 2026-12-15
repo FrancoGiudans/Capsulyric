@@ -1,0 +1,41 @@
+# IslandLyrics Miuix design guidelines
+
+Use the enclosing shell and nearest sibling page as the design reference for an existing surface. Apply these defaults within the boundary of a new page or section. Explicit user requirements, accessibility needs, and the shell’s existing responsibilities guide exceptions.
+
+## Page shell and visual hierarchy
+
+| Surface | Default | Project reference |
+| --- | --- | --- |
+| Scrollable settings or detail page | Use `MiuixBlurScaffold` with `MiuixBlurTopAppBar` for a collapsible large title. It already switches in compact landscape. Use `MiuixBlurSmallTopAppBar` for an intentionally compact bar, such as an editor with persistent actions. Pass the same `ScrollBehavior` to the bar and its scroll owner where they are linked. | [Lab page](../../../../app/src/main/java/com/example/islandlyrics/feature/lab/miuix/MiuixLabScreen.kt#L163) · [Rule editor](../../../../app/src/main/java/com/example/islandlyrics/feature/parserrule/miuix/MiuixParserRuleEditorScreen.kt#L181) |
+| Short form or long collection | Give the page one primary vertical scroll owner. Use a scrollable column for short fixed content and a lazy list with stable keys for long or dynamic content. Let `MiuixBlurReorderablePanel` take its content height inside that owner. Follow the [sheet scrolling contract](components.md#scroll-ownership) when the sheet owns scrolling. | [Reorderable sheet](../../../../app/src/main/java/com/example/islandlyrics/feature/customsettings/miuix/MiuixCustomSettingsScreen.kt#L2041) |
+| Full-screen, onboarding, floating surface | Follow the corresponding feature shell, including gesture regions, backdrop ownership, and panel sizing. | `feature/main/miuix/MiuixLyricsPlaybackScreen.kt`, `feature/oobe/miuix/MiuixOobeScreen.kt`, `ui/overlay/floating/FloatingLyricsMiuixPanel.kt` |
+
+Paths are relative to `app/src/main/java/com/example/islandlyrics`. Group settings by task. A summary explains the effect, current value, or prerequisite.
+
+## Visual and component rules
+
+- Use Miuix `Text`, `Surface`, `Card`, and dialog/control APIs for Miuix UI. Keep `androidx.compose.material3` presentation widgets out of Miuix screens. Use `MiuixBackIcon` for back and prefer Miuix glyphs elsewhere. Borrow a `material.icons` glyph only when the current Miuix icon set lacks the needed meaning, and apply a Miuix semantic tint. [Standard controls](components.md) · [Theme roles](theme-and-effects.md)
+- Put a labeled group’s `SmallTitle` immediately before its `Card` and give the card a **12.dp horizontal outer gutter**. Keep the 0.9.4 `SmallTitle` default padding of **28.dp horizontal and 8.dp vertical** and let `Card.insideMargin` control its content. Use **12.dp** between separate cards in a new stack that needs an explicit gap. For existing sections keep their spacing, such as title-owned spacing on the main settings page or the lab’s explicit **8.dp** before the next section. Apply each gap once. [Settings groups](../../../../app/src/main/java/com/example/islandlyrics/feature/settings/miuix/MiuixSettingsScreen.kt#L897) · [Lab groups](../../../../app/src/main/java/com/example/islandlyrics/feature/lab/miuix/MiuixLabScreen.kt#L230)
+- For a standard two-action dialog footer, place equal-width Miuix `TextButton`s at start (cancel or secondary) and end (confirm or primary) with a **12.dp gap**. Use `ButtonDefaults.textButtonColorsPrimary()` for the primary action and the semantic secondary action color for cancel. Keep a deliberate destructive style when the action requires it. [Privacy confirmation](../../../../app/src/main/java/com/example/islandlyrics/feature/settings/miuix/MiuixSettingsScreen.kt#L1224)
+- For a compact empty list state, use the same card gutter and a `BasicComponent` with a localized title and a short summary. For related settings at the end of a subpage, use `MiuixLookingForOtherSettings`. Its `SmallTitle` and card contain bold primary-colored text links, with spacing supplied by the component. [Rule list empty state](../../../../app/src/main/java/com/example/islandlyrics/feature/parserrule/miuix/MiuixParserRuleScreen.kt#L372) · [Related settings](../../../../app/src/main/java/com/example/islandlyrics/ui/miuix/search/MiuixLookingForOtherSettings.kt#L57)
+- Mark a destructive `BlurOverlayIconDropdownMenu` item with `DropdownDefaults.dropdownColors(contentColor = MiuixTheme.colorScheme.error)` in `itemColors`. The single-entry overload keys the map by item index. The multi-entry overload uses `(entryIndex, itemIndex)`. Keep the styling tied to the actual destructive item when entries are conditional. [Rule editor menu](../../../../app/src/main/java/com/example/islandlyrics/feature/parserrule/miuix/MiuixParserRuleEditorScreen.kt#L239)
+
+## Adaptive layout, insets, and scroll
+
+- Use `AppWindowLayout` for window tiers and `AdaptiveTwoPane` for an existing master-detail boundary. For a wide single column, start with `AdaptiveReadableBox` for a whole block or `AdaptiveWidthItem` for an individual lazy item so the scroll container can stay full width. Verify the measured width. With the current helper’s `fillMaxWidth().widthIn(...)` order, fixed incoming width can bypass the cap. On an affected layout, apply the cap before the fill on the centered child. [Adaptive containers](../../../../app/src/main/java/com/example/islandlyrics/ui/adaptive/AdaptiveContainers.kt#L66)
+- Keep selection and edit state above visual branches so a resize preserves them. Home, Rules, and Settings use the existing navigation bar/rail in `feature/navigation/TopLevelNavigation.kt` and shell in `feature/main/MainActivity.kt`. Keep a `HorizontalPager` scoped to the feature that owns it.
+- When the top bar paints the top edge, its background extends behind the status bar and its controls stay inside safe insets. Apply scaffold padding once at the content owner, using `adaptiveContentPadding` or the existing pane-specific padding. `MiuixBlurScaffold` already accounts for start-side cutout/navigation insets beside a start rail.
+- Reuse `Modifier.miuixPageScroll(scrollBehavior)` for overscroll, optional lab-controlled end haptics, and the bar connection. When refresh owns the connection, pass `enableTopAppBarScroll = false` to the list modifier to attach the connection only once.
+
+## Navigation and transient state
+
+- `PageStackHost` delegates to `MiuixNavPageStackHost` when the Miuix route opts in, predictive back is enabled, and the mode is `PageSpecific`. Keep app pages as the source of truth and retain stable per-entry IDs, root recovery, and the existing `Consistent` path.
+- `OverlaySheetHost(useMiuixNavForDefault = true)` is used by the inline parser-rule editor. In the same predictive-back mode it uses a nested `MiuixNavOverlaySheetHost` Modal. Release editor state after the entry exits. Read `LocalNavTransitionScope` inside a `NavDisplay` entry and let the active overlay intercept back before the page. The app leaves in-content page swipe-to-dismiss disabled.
+- Place Snackbar feedback in the visible surface’s host. Supply the [blurred Snackbar content](components.md) when that host follows the blur scaffold. Register searchable settings in `core/settings/search/SettingsSearchRegistry.kt` and highlight the target through `Modifier.miuixSettingHighlight`. When inserting or reordering groups in `MiuixSettingsScreen.kt`, check its search-key-to-list-index mapping and exercise existing search results.
+
+## Interaction and accessibility
+
+- Localize labels and meaningful descriptions. Keep actions reachable when text grows, wraps, or the IME opens. Provide an accessible way to read essential text that truncates.
+- Match selected, disabled, and error visuals to their semantics. Keep independently meaningful actions separately reachable. Check dismissal and back when the form holds a pending edit.
+
+Reference for rule scope, layouts, and the distinction between design defaults and component APIs. [Design system rules](https://github.com/limczhh/miuix-skill/blob/main/miuix-guidelines/references/rules/design-system.md) · [Page shell rules](https://github.com/limczhh/miuix-skill/blob/main/miuix-guidelines/references/rules/page-shell.md) · [Settings and overlay rules](https://github.com/limczhh/miuix-skill/blob/main/miuix-guidelines/references/rules/settings-and-overlays.md)

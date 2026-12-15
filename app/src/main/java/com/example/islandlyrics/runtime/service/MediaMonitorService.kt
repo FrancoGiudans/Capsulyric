@@ -51,6 +51,8 @@ import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.runtime.media.MediaControllerSelection
 import com.example.islandlyrics.runtime.media.MediaSessionVisibilityBridge
+import com.example.islandlyrics.runtime.metadata.MediaMetadataLyricParser
+import com.example.islandlyrics.runtime.metadata.RawMediaMetadata
 import com.example.islandlyrics.runtime.playingapp.NewPlayingAppNotifier
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsPlayback
 import com.example.islandlyrics.ui.overlay.floating.toFloatingLyricsTrack
@@ -686,186 +688,35 @@ class MediaMonitorService : NotificationListenerService() {
 
         AppLogger.getInstance().log("Meta", "✅ Processing Whitelisted: $pkg - $rawTitle")
 
-        var finalTitle = rawTitle
-        var finalArtist = rawArtist
-        var finalLyric: String? = null
-
         // Load parser rule for this package
         val rule = ParserRuleHelper.getRuleForPackage(this, pkg)
         val useNotificationLyrics = rule?.usesCarProtocol == true
 
-        // Try restoring state if this is the first update for this package after a service restart
-        var isDynamicLyricMode = packageLyricMode[pkg] ?: false
-        tryRestoreParserState(pkg, rawArtist, duration)
-
-        // Apply parsing rules if enabled
+        // Try restoring state before resolving the first update after a service restart
         if (rule != null && rule.enabled) {
-            if (!useNotificationLyrics) {
-                // Standard MediaSession player (usesCarProtocol = false):
-                // Never treat song switches by the same artist (e.g. when duration is 0)
-                // as dynamic notification lyric lines! Only sanitize redundant title-artist
-                // concatenation when applicable.
-                isDynamicLyricMode = false
-                packageLyricMode.remove(pkg)
-                packageRealTitle.remove(pkg)
-                packageRealArtist.remove(pkg)
-
-                val titleResolution = ParserRuleHelper.resolveTitleMetadata(rawTitle ?: "", rawArtist, rule)
-                if (titleResolution.parsed) {
-                    finalTitle = titleResolution.title
-                    finalArtist = titleResolution.artist
-                }
-
-                packageLastTitle[pkg] = rawTitle
-                packageLastArtist[pkg] = rawArtist
-                packageLastDuration[pkg] = duration
-            } else {
-
-            // --- Anti-False-Positive Heuristics ---
-            val isInstrumental = rawTitle?.contains("Instrument", ignoreCase = true) == true ||
-                                 rawTitle?.contains("纯音乐") == true ||
-                                 rawTitle?.contains("伴奏") == true
-            // NOTE: We only compare against album, not display title.
-            // On many devices (Xiaomi etc.), DISPLAY_TITLE == TITLE, making the check useless.
-            val isLikelyRealTitle = album.isNotEmpty() && rawTitle == album
-            val isFalsePositiveLyric = isInstrumental || isLikelyRealTitle
-
-            // --- Read Previous State ---
-            val prevTitle  = packageLastTitle[pkg]
-            val prevArtist = packageLastArtist[pkg]
-            val prevDuration = packageLastDuration[pkg] ?: 0L
-
-            // New-song detection: duration change of >1000ms is a reliable indicator
-            val durationDiffers = duration > 0 && prevDuration > 0 &&
-                                  kotlin.math.abs(duration - prevDuration) > 1000L
-            if (BuildConfig.DEBUG) {
-                AppLogger.getInstance().log(
-                    TAG,
-                    "[NotifyTrace] parserInputs pkg=$pkg prevTitle=$prevTitle prevArtist=$prevArtist prevDuration=$prevDuration rawTitle=$rawTitle rawArtist=$rawArtist duration=$duration durationDiffers=$durationDiffers dynamicBefore=$isDynamicLyricMode"
-                )
-            }
-            if (durationDiffers) {
-                // Reset all cached state for this package
-                isDynamicLyricMode = false
-                packageRealTitle.remove(pkg)
-                packageRealArtist.remove(pkg)
-                AppLogger.getInstance().log("Parser", "🔄 New song detected for $pkg, resetting lyric state.")
-            }
-            
-            // --- Core Dynamic Mode Detection ---
-            // If title changes while artist stays the same → it's a live lyric feed!
-            // This is the PRIMARY detection mechanism for most apps.
-            if (!durationDiffers && rawTitle != prevTitle && 
-                !rawTitle.isNullOrEmpty() && !prevTitle.isNullOrEmpty() &&
-                rawArtist == prevArtist) {
-                isDynamicLyricMode = true
-                AppLogger.getInstance().log("Parser", "🔀 Title changed mid-song! Dynamic lyric mode ON. '$prevTitle' → '$rawTitle'")
-            }
-
-            // --- STRATEGY 1: Transition Detection (highest confidence) ---
-            // Some apps enter lyric mode by changing BOTH Title and Artist simultaneously.
-            // The new Artist field begins with the old Title: "RealTitle-Artist - Album".
-            val isLyricTransition = !prevTitle.isNullOrEmpty() &&
-                                    !prevArtist.isNullOrEmpty() &&
-                                    rawTitle != prevTitle &&
-                                    rawArtist != prevArtist &&
-                                    !isFalsePositiveLyric &&
-                                    (rawArtist?.startsWith(prevTitle) == true ||
-                                     rawArtist?.startsWith("$prevTitle-") == true ||
-                                     rawArtist?.contains("$prevTitle-") == true ||
-                                     rawArtist?.contains("$prevTitle ") == true)
-
-            if (isLyricTransition) {
-                packageRealTitle[pkg]  = prevTitle
-                packageRealArtist[pkg] = prevArtist
-                isDynamicLyricMode = true
-                AppLogger.getInstance().log("Parser", "🎯 Lyric transition detected for $pkg! RealTitle='$prevTitle'")
-            }
-
-            // --- STRATEGY 2: Sustained Dynamic Mode ---
-            // If we have established dynamic mode before (but no transition this round),
-            // use the cached real identity.
-            if (isDynamicLyricMode && !isLyricTransition) {
-                val cachedTitle  = packageRealTitle[pkg]
-                val cachedArtist = packageRealArtist[pkg]
-                if (!cachedTitle.isNullOrEmpty() && !isFalsePositiveLyric) {
-                    // We have a cached identity from a previous transition or parse
-                    finalTitle  = cachedTitle
-                    finalArtist = cachedArtist ?: rawArtist
-                    finalLyric  = rawTitle
-                    AppLogger.getInstance().log("Parser", "🎵 Dynamic lyric (cached identity): '$rawTitle'")
-                } else if (!isFalsePositiveLyric) {
-                    // Dynamic mode confirmed (title keeps changing) but no cached identity yet.
-                    // This happens with apps like 小米音乐 where rawArtist is always "songTitle-artist"
-                    // from the start (no transition moment). Since we've PROVEN it's lyrics mode
-                    // (title changed while artist stayed the same), parsing the artist is now SAFE.
-                    val artistParse = ParserRuleHelper.parseWithRule(rawArtist ?: "", rule)
-                    if (artistParse.third) {
-                        val parsedTitle  = artistParse.first
-                        val parsedArtist = artistParse.second
-                        // Cache so we don't need to re-parse every line
-                        packageRealTitle[pkg]  = parsedTitle
-                        packageRealArtist[pkg] = parsedArtist
-                        finalTitle  = parsedTitle
-                        finalArtist = parsedArtist
-                        finalLyric  = rawTitle
-                        AppLogger.getInstance().log("Parser", "🎯 Dynamic mode: parsed & cached identity from artist field. Title='$parsedTitle' Lyric='$rawTitle'")
-                    } else {
-                        // Artist doesn't parse but title keeps changing → use rawTitle as lyric, keep rawArtist
-                        finalLyric = rawTitle
-                        AppLogger.getInstance().log("Parser", "🎵 Dynamic lyric (no parse, raw artist): '$rawTitle'")
-                    }
-                }
-            } else if (isLyricTransition) {
-                // Apply first lyric from this transition
-                finalTitle  = prevTitle
-                finalArtist = prevArtist
-                finalLyric  = rawTitle
-            } else {
-                // --- STRATEGY 3: Parse-based detection (fallback for other formats) ---
-                // Case A: Title contains "Artist - Title" / "Title - Artist" (e.g. bluetooth media)
-                // Guard against overwriting a valid player artist with song subtitles such as
-                // "夜に駆ける - From THE FIRST TAKE" (artist "YOASOBI").
-                val titleResolution = ParserRuleHelper.resolveTitleMetadata(rawTitle ?: "", rawArtist, rule)
-                if (titleResolution.parsed) {
-                    finalTitle  = titleResolution.title
-                    finalArtist = titleResolution.artist
-                } else if (useNotificationLyrics) {
-                    // Case B: Artist contains "Artist - Title" AND Title is lyrics (car/notification protocol only)
-                    val artistParse = ParserRuleHelper.parseWithRule(rawArtist ?: "", rule)
-                    if (artistParse.third) {
-                        val suspectedTitle  = artistParse.first
-                        val suspectedArtist = artistParse.second
-
-                        val isRiskySeparator = rule.separatorPattern == "-" && rawArtist?.contains(" - ") != true
-                        val isAnomalousParse = isRiskySeparator &&
-                                               suspectedTitle.contains("/") &&
-                                               !suspectedArtist.contains("/")
-                        val signalAlbumMatch   = album.isNotEmpty() && suspectedTitle == album
-                        val signalSafeSeparator = !isRiskySeparator
-                        val isConfirmedLyric   = signalSafeSeparator || signalAlbumMatch
-
-                        if (!isFalsePositiveLyric && !isAnomalousParse && isConfirmedLyric) {
-                            finalTitle  = suspectedTitle
-                            finalArtist = suspectedArtist
-                            if (!rawTitle.isNullOrEmpty()) {
-                                finalLyric = rawTitle
-                                AppLogger.getInstance().log("Parser", "💡 Parse-based lyric: safe=$signalSafeSeparator album=$signalAlbumMatch")
-                            }
-                        } else if (isRiskySeparator) {
-                            AppLogger.getInstance().log("Parser", "🚫 Risky separator, no signals. Title='$rawTitle'")
-                        }
-                    }
-                }
-            }
-
-            // --- Save State ---
-            packageLastTitle[pkg]    = rawTitle
-            packageLastArtist[pkg]   = rawArtist
-            packageLastDuration[pkg] = duration
-            packageLyricMode[pkg]    = isDynamicLyricMode
-            }
+            tryRestoreParserState(pkg, rawArtist, duration, useNotificationLyrics)
         }
+
+        val playbackPositionMs = playbackState?.position?.takeIf { it >= 0L } ?: -1L
+        val resolved = metadataParser.resolve(
+            input = RawMediaMetadata(
+                packageName = pkg,
+                title = rawTitle,
+                artist = rawArtist,
+                album = album,
+                mediaId = mediaId,
+                mediaUri = mediaUri,
+                trackNumber = trackNumber,
+                duration = duration,
+                playbackPositionMs = playbackPositionMs
+            ),
+            rule = rule,
+            logger = { logTag, message -> AppLogger.getInstance().log(logTag, message) }
+        )
+        val finalTitle = resolved.title
+        val finalArtist = resolved.artist
+        val finalLyric = resolved.lyric
+        val isDynamicLyricMode = resolved.isDynamicLyricMode
 
         if (BuildConfig.DEBUG) {
             AppLogger.getInstance().log(
@@ -979,8 +830,13 @@ class MediaMonitorService : NotificationListenerService() {
         statePrefs.edit { putString(PREF_STATE_HISTORY, finalHistory.toString()) }
     }
 
-    private fun tryRestoreParserState(pkg: String, currentArtist: String?, currentDuration: Long): Boolean {
-        if (packageLastTitle.containsKey(pkg)) return false // Already have in-memory state
+    private fun tryRestoreParserState(
+        pkg: String,
+        currentArtist: String?,
+        currentDuration: Long,
+        useNotificationLyrics: Boolean
+    ): Boolean {
+        if (metadataParser.hasState(pkg)) return false // Already have in-memory state
 
         val statePrefs = getSharedPreferences(PREFS_PARSER_STATE, MODE_PRIVATE)
         val historyJson = statePrefs.getString(PREF_STATE_HISTORY, "[]") ?: "[]"
@@ -991,16 +847,22 @@ class MediaMonitorService : NotificationListenerService() {
             if (entry.getString("pkg") == pkg) {
                 val savedDuration = entry.getLong("duration")
                 val savedArtist = entry.opt("artist") as? String
-                
-                // Validate: Duration must match (±1s) and artist must match
-                if (kotlin.math.abs(savedDuration - currentDuration) < 1000L && savedArtist == currentArtist) {
-                    packageRealTitle[pkg] = entry.opt("title") as? String
-                    packageRealArtist[pkg] = savedArtist
-                    packageLyricMode[pkg] = entry.getBoolean("mode")
-                    packageLastDuration[pkg] = savedDuration
-                    packageLastArtist[pkg] = savedArtist
+                val durationMatches = (savedDuration > 0L && currentDuration > 0L &&
+                    kotlin.math.abs(savedDuration - currentDuration) < 1000L) ||
+                    (useNotificationLyrics && savedDuration == currentDuration)
+
+                // Validate: Duration must match (±1s when positive, or both 0 for car-protocol rules) and artist must match
+                if (durationMatches && savedArtist == currentArtist) {
+                    val savedTitle = entry.opt("title") as? String
+                    metadataParser.restoreState(
+                        packageName = pkg,
+                        title = savedTitle,
+                        artist = savedArtist,
+                        lyricMode = entry.getBoolean("mode"),
+                        duration = savedDuration
+                    )
                     persistedParserStates[pkg] = PersistedParserState(
-                        title = entry.opt("title") as? String,
+                        title = savedTitle,
                         artist = savedArtist,
                         lyricMode = entry.getBoolean("mode"),
                         duration = savedDuration
@@ -1066,14 +928,8 @@ class MediaMonitorService : NotificationListenerService() {
         private const val MAX_ALBUM_ART_SIZE = 320
         private const val PLAYBACK_METADATA_POLL_MS = 250L
         
-        // --- Dynamic Lyric State Tracking Maps ---
-        private val packageLyricMode    = HashMap<String, Boolean>()
-        private val packageLastArtist   = HashMap<String, String?>()
-        private val packageLastDuration = HashMap<String, Long>()
-        private val packageLastTitle    = HashMap<String, String?>()
-        // Cached confirmed real song identity (set at lyric-mode transition)
-        private val packageRealTitle    = HashMap<String, String?>()
-        private val packageRealArtist   = HashMap<String, String?>()
+        // --- Dynamic Lyric State Tracking ---
+        private val metadataParser = MediaMetadataLyricParser()
         private val persistedParserStates = HashMap<String, PersistedParserState>()
 
         // Singleton instance — set in onCreate, cleared in onDestroy

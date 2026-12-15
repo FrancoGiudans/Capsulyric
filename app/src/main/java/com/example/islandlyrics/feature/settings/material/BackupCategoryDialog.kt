@@ -40,11 +40,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.BackupCategories
+import com.example.islandlyrics.core.settings.SettingsBackupManager.ListeningImportMode
+import com.example.islandlyrics.feature.settings.BackupCategorySelection
 
 /**
  * Material3 dialog for selecting backup categories with per-subgroup checkboxes.
@@ -59,189 +62,100 @@ fun BackupCategoryDialog(
     categoryKeyCounts: Map<String, Int>? = null,
     initialSelected: Set<String> = categories.flatMap { c ->
         if (c.subGroups.isNotEmpty()) c.subGroups.map { it.id } else listOf(c.id)
-    }.toSet(),
+    }.toSet() - BackupCategories.LISTENING_LEAVES,
+    listeningMode: ListeningImportMode? = null,
+    onListeningModeChange: (ListeningImportMode) -> Unit = {},
     onConfirm: (Set<String>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
-    // Track selection for both categories and subGroups
-    val checked = remember { mutableStateMapOf<String, Boolean>() }
-    val expanded = remember { mutableStateMapOf<String, Boolean>() }
-
-    // Derive leaf count for display
-    val leafItems = categories.flatMap { cat ->
-        if (cat.subGroups.isNotEmpty()) cat.subGroups.map { it.id }
-        else listOf(cat.id)
-    }
-    val totalLeafCount = leafItems.size
-
-    LaunchedEffect(initialSelected) {
-        checked.clear()
-        for (cat in categories) {
-            if (cat.subGroups.isNotEmpty()) {
-                for (sub in cat.subGroups) {
-                    checked[sub.id] = sub.id in initialSelected
-                }
-                // Sync parent state
-                checked[cat.id] = cat.subGroups.all { checked[it.id] == true }
-            } else {
-                checked[cat.id] = cat.id in initialSelected
-            }
-        }
-    }
-
-    fun onLeafToggle(leafId: String, value: Boolean) {
-        checked[leafId] = value
-        // Update parent if this leaf belongs to a subgroup
-        for (cat in categories) {
-            if (cat.subGroups.isNotEmpty()) {
-                val subIds = cat.subGroups.map { it.id }
-                if (leafId in subIds) {
-                    checked[cat.id] = subIds.all { checked[it] == true }
-                    break
-                }
-            }
-        }
-    }
-
-    fun onParentToggle(cat: BackupCategories.Category, value: Boolean) {
-        if (cat.subGroups.isNotEmpty()) {
-            checked[cat.id] = value
-            for (sub in cat.subGroups) {
-                checked[sub.id] = value
-            }
-        } else {
-            checked[cat.id] = value
-        }
-    }
-
-    fun leafCheckedCount(): Int = leafItems.count { checked[it] == true }
-    val allChecked = leafCheckedCount() == totalLeafCount
-    val someChecked = leafCheckedCount() > 0
-
+    val selection = remember(categories, initialSelected) { BackupCategorySelection(categories, initialSelected) }
+    val expanded = remember { mutableStateMapOf(BackupCategories.LISTENING_CATEGORY_ID to true) }
     MaterialBlurAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(titleRes)) },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Select all / Deselect all
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val newValue = !allChecked
-                            for (cat in categories) {
-                                onParentToggle(cat, newValue)
-                            }
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().clickable { selection.toggleAll() }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     TriStateCheckbox(
                         state = when {
-                            allChecked -> ToggleableState.On
-                            someChecked -> ToggleableState.Indeterminate
+                            selection.allBulkSelected -> ToggleableState.On
+                            selection.anyBulkSelected -> ToggleableState.Indeterminate
                             else -> ToggleableState.Off
                         },
-                        onClick = {
-                            val newValue = allChecked || !someChecked
-                            for (cat in categories) {
-                                onParentToggle(cat, !allChecked && someChecked || newValue)
-                            }
-                        }
+                        onClick = null,
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(
-                            if (allChecked) R.string.backup_dialog_deselect_all
-                            else R.string.backup_dialog_select_all
-                        ),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(if (selection.allBulkSelected) R.string.backup_dialog_deselect_all
+                        else R.string.backup_dialog_select_all), style = MaterialTheme.typography.bodyMedium)
                 }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                // Category list
-                LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                    items(categories, key = { it.id }) { cat ->
-                        val hasSubs = cat.subGroups.isNotEmpty()
-                        val isExpanded = expanded[cat.id] ?: false
-
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(categories, key = { it.id }) { category ->
+                        val hasChildren = category.subGroups.isNotEmpty()
+                        val isExpanded = expanded[category.id] == true
+                        val canSelect = !hasChildren || category.subGroups.any { !it.requiresUpgrade }
                         Column {
-                            // Parent row
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onParentToggle(cat, checked[cat.id] != true) }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                Modifier.fillMaxWidth().clickable(enabled = canSelect) {
+                                    selection.setCategory(category, !selection.all(category))
+                                }.padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (hasSubs) {
-                                    val parentState = when {
-                                        cat.subGroups.all { checked[it.id] == true } -> ToggleableState.On
-                                        cat.subGroups.any { checked[it.id] == true } -> ToggleableState.Indeterminate
+                                if (hasChildren) TriStateCheckbox(
+                                    state = when {
+                                        selection.all(category) -> ToggleableState.On
+                                        selection.any(category) -> ToggleableState.Indeterminate
                                         else -> ToggleableState.Off
+                                    },
+                                    onClick = null,
+                                    enabled = canSelect,
+                                ) else Checkbox(checked = selection.all(category), onCheckedChange = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text(categoryLabel(category.id), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (hasChildren) FontWeight.Medium else FontWeight.Normal)
+                                if (hasChildren) IconButton(onClick = { expanded[category.id] = !isExpanded }) {
+                                    Icon(
+                                        if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                        stringResource(if (isExpanded) R.string.backup_dialog_collapse_category
+                                            else R.string.backup_dialog_expand_category),
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(isExpanded && hasChildren, enter = expandVertically(), exit = shrinkVertically()) {
+                                Column(Modifier.padding(start = 32.dp)) {
+                                    if (category.id == BackupCategories.LISTENING_CATEGORY_ID) {
+                                        Text(stringResource(R.string.backup_listening_privacy), style = MaterialTheme.typography.bodySmall)
                                     }
-                                    TriStateCheckbox(
-                                        state = parentState,
-                                        onClick = {
-                                            val setAll = parentState != ToggleableState.On
-                                            for (sub in cat.subGroups) {
-                                                checked[sub.id] = setAll
+                                    for (leaf in category.subGroups) {
+                                        Row(Modifier.fillMaxWidth().clickable(enabled = !leaf.requiresUpgrade) {
+                                            selection.setLeaf(leaf.id, leaf.id !in selection.selected)
+                                        }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(leaf.id in selection.selected, onCheckedChange = null, enabled = !leaf.requiresUpgrade)
+                                            Spacer(Modifier.width(4.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                val label = leaf.labelOverride ?: subGroupLabel(leaf.id)
+                                                Text(leaf.itemCount?.let { stringResource(R.string.backup_listening_item_count, label, it) }
+                                                    ?: label, style = MaterialTheme.typography.bodySmall)
+                                                if (leaf.requiresUpgrade) Text(stringResource(R.string.backup_listening_upgrade),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
-                                            checked[cat.id] = setAll
                                         }
-                                    )
-                                } else {
-                                    Checkbox(
-                                        checked = checked[cat.id] ?: false,
-                                        onCheckedChange = { onParentToggle(cat, it) }
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = categoryLabel(cat.id),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (hasSubs) FontWeight.Medium else FontWeight.Normal,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (hasSubs) {
-                                    IconButton(onClick = { expanded[cat.id] = !isExpanded }) {
-                                        Icon(
-                                            imageVector = if (isExpanded)
-                                                Icons.Filled.KeyboardArrowUp
-                                            else Icons.Filled.KeyboardArrowDown,
-                                            contentDescription = if (isExpanded) "Collapse" else "Expand"
-                                        )
                                     }
-                                }
-                            }
-
-                            // Sub-groups with independent checkboxes
-                            AnimatedVisibility(
-                                visible = isExpanded && hasSubs,
-                                enter = expandVertically(),
-                                exit = shrinkVertically()
-                            ) {
-                                Column(modifier = Modifier.padding(start = 40.dp)) {
-                                    for (sub in cat.subGroups) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { onLeafToggle(sub.id, checked[sub.id] != true) }
-                                                .padding(vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Checkbox(
-                                                checked = checked[sub.id] ?: false,
-                                                onCheckedChange = { onLeafToggle(sub.id, it) }
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = sub.labelOverride ?: subGroupLabel(sub.id),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                    if (category.id == BackupCategories.LISTENING_CATEGORY_ID &&
+                                        selection.hasListening && listeningMode != null
+                                    ) {
+                                        Text(stringResource(R.string.backup_listening_restore_mode), style = MaterialTheme.typography.titleSmall)
+                                        ListeningImportMode.entries.forEach { mode ->
+                                            Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton) {
+                                                onListeningModeChange(mode)
+                                            }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                RadioButton(selected = listeningMode == mode, onClick = null)
+                                                Text(stringResource(if (mode == ListeningImportMode.Merge) R.string.backup_listening_merge
+                                                    else R.string.backup_listening_replace), Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.bodySmall)
+                                            }
                                         }
                                     }
                                 }
@@ -249,49 +163,19 @@ fun BackupCategoryDialog(
                         }
                     }
                 }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                // Selected count
-                Text(
-                    text = stringResource(
-                        R.string.backup_dialog_selected_count,
-                        leafCheckedCount(),
-                        totalLeafCount
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text(stringResource(R.string.backup_dialog_selected_count, selection.selected.size, selection.totalCount),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp))
             }
         },
-        confirmButton = {
-            TextButton(onClick = {
-                // Collect all selected leaf IDs
-                val result = mutableSetOf<String>()
-                for (cat in categories) {
-                    if (cat.subGroups.isNotEmpty()) {
-                        for (sub in cat.subGroups) {
-                            if (checked[sub.id] == true) result.add(sub.id)
-                        }
-                    } else {
-                        if (checked[cat.id] == true) result.add(cat.id)
-                    }
-                }
-                onConfirm(result)
-            }) {
-                Text(stringResource(R.string.backup_dialog_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.backup_dialog_cancel))
-            }
-        }
+        confirmButton = { TextButton(onClick = { onConfirm(selection.selected) }, enabled = selection.selected.isNotEmpty()) {
+            Text(stringResource(R.string.backup_dialog_confirm))
+        } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.backup_dialog_cancel)) } },
     )
 }
 
-/** Resolve category ID → display string. */
 @Composable
 fun categoryLabel(catId: String): String {
     return when (catId) {
@@ -302,6 +186,7 @@ fun categoryLabel(catId: String): String {
         "parser_rules" -> stringResource(R.string.backup_cat_parser_rules)
         "lyric_cache" -> stringResource(R.string.backup_cat_lyric_cache)
         "advanced" -> stringResource(R.string.backup_cat_advanced)
+        BackupCategories.LISTENING_CATEGORY_ID -> stringResource(R.string.backup_listening_category)
         "sensitive_data" -> stringResource(R.string.backup_cat_sensitive_data)
         else -> catId
     }
@@ -333,7 +218,11 @@ fun subGroupLabel(subId: String): String {
         "advanced_updates" -> stringResource(R.string.backup_sub_advanced_updates)
         "advanced_xmsf" -> stringResource(R.string.backup_sub_advanced_xmsf)
         "parser_all" -> stringResource(R.string.backup_sub_parser_all)
+        BackupCategories.PARSER_TEMPLATE_LEAF_ID -> stringResource(R.string.backup_sub_parser_template)
+        BackupCategories.LISTENING_HISTORY_LEAF_ID -> stringResource(R.string.backup_listening_history)
+        BackupCategories.LISTENING_COVERS_LEAF_ID -> stringResource(R.string.listening_covers_title)
         "sensitive_lastfm" -> stringResource(R.string.backup_sub_sensitive_lastfm)
+        "sensitive_listenbrainz" -> stringResource(R.string.backup_sub_sensitive_listenbrainz)
         "sensitive_apple_music" -> stringResource(R.string.backup_sub_sensitive_apple_music)
         else -> subId
     }

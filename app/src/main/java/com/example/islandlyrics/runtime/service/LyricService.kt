@@ -44,7 +44,7 @@ import com.example.islandlyrics.core.logging.AppLogger
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
-import com.example.islandlyrics.integration.lastfm.LastFmScrobbleManager
+import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.lyrics.source.LyricGetterSource
@@ -88,7 +88,8 @@ class LyricService : Service() {
     private lateinit var lyriconSource: LyriconSource
 
     private lateinit var progressSyncController: ProgressSyncController
-    private lateinit var lastFmScrobbleManager: LastFmScrobbleManager
+    private lateinit var listeningSync: ListeningSyncManager
+    @Volatile private var acceptingListeningSamples = false
     private lateinit var mediaActionController: MediaActionController
     private lateinit var mediaCommandRouter: LyricMediaCommandRouter
     private lateinit var appNameResolver: AppNameResolver
@@ -153,7 +154,6 @@ class LyricService : Service() {
             )
         }
         if (playing) {
-            lastFmScrobbleManager.onPlaybackChanged(true)
             updateActiveHandler()
             progressSyncController.start()
             syncFloatingLyricsState(AppPreferences.of(this))
@@ -163,7 +163,7 @@ class LyricService : Service() {
             // after a background pause where the loop was idle.
             displayManager.forceUpdate()
         } else {
-            lastFmScrobbleManager.onPlaybackChanged(false)
+            listeningSync.interrupt()
             syncFloatingLyricsState(AppPreferences.of(this))
         }
         delayedStopController?.onPlaybackChanged(playing)
@@ -192,8 +192,6 @@ class LyricService : Service() {
             if (trackChanged && !restoringPausedTrack) {
                 resetForTrackChange(info)
             }
-            lastFmScrobbleManager.onMetadataChanged(info)
-
             metadataLyricFetchCoordinator.onMetadataChanged(info, trackChanged)
 
             // Metadata can arrive after the playback callback.  In that case
@@ -342,6 +340,7 @@ class LyricService : Service() {
             onStop = {
                 if (calibrationController?.active != true) {
                     progressSyncController.stop()
+                    listeningSync.interrupt()
                     renderModeCoordinator!!.stopForCurrentMode()
                     AppLogger.getInstance().log(TAG, "🛑 Renderer stopped: Playback stopped (Delayed)")
                 }
@@ -360,13 +359,22 @@ class LyricService : Service() {
         cachedMediaSessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as android.media.session.MediaSessionManager
         cachedMediaComponent = android.content.ComponentName(this, MediaMonitorService::class.java)
         appNameResolver = AppNameResolver(this)
+        listeningSync = ListeningSyncManager.of(this)
+        acceptingListeningSamples = true
         progressSyncController = ProgressSyncController(
             repo = LyricRepository.getInstance(),
             appNameProvider = { pkg -> getAppName(pkg) },
             mediaSessionManagerProvider = { cachedMediaSessionManager },
-            mediaComponentProvider = { cachedMediaComponent }
+            mediaComponentProvider = { cachedMediaComponent },
+            onMediaSessionPoll = { info, sessions ->
+                if (acceptingListeningSamples && listeningSync.shouldSample() && info?.mediaSessionToken != null) {
+                    val primaryToken = MediaMonitorService.currentLyricsPlayer()?.sessionToken
+                    listeningSync.observe(info, sessions.firstOrNull { it.sessionToken == primaryToken })
+                } else {
+                    listeningSync.interrupt()
+                }
+            },
         )
-        lastFmScrobbleManager = LastFmScrobbleManager(this)
         mediaActionController = MediaActionController(
             mediaSessionManagerProvider = { cachedMediaSessionManager },
             mediaComponentProvider = { cachedMediaComponent },
@@ -423,8 +431,7 @@ class LyricService : Service() {
         }
     }
 
-    private val progressObserver = Observer<LyricRepository.PlaybackProgress?> { progress ->
-        lastFmScrobbleManager.onProgressChanged(progress)
+    private val progressObserver = Observer<LyricRepository.PlaybackProgress?> {
         floatingLyricsRenderer?.onPlaybackPositionChanged()
     }
 
@@ -446,6 +453,7 @@ class LyricService : Service() {
     private fun finishPlaybackService() {
         delayedStopController?.cancel()
         progressSyncController.stop()
+        listeningSync.interrupt()
         renderModeCoordinator?.stopForCurrentMode()
         stopForeground(STOP_FOREGROUND_REMOVE)
         foregroundController.clearForegroundSlotPrimed("mediaIdle")
@@ -544,6 +552,8 @@ class LyricService : Service() {
     }
 
     override fun onDestroy() {
+        acceptingListeningSamples = false
+        listeningSync.interrupt()
         super.onDestroy()
         isAlive = false
         floatingLyricsScope.cancel()
