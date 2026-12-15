@@ -52,10 +52,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.ContextThemeWrapper
 import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,8 +76,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -94,16 +96,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.WindowSizeTier
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.text.AnnotatedString
 import com.example.islandlyrics.core.theme.generatePalette
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -295,9 +294,9 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
             Surface(
                 shape = dialogShape,
                 color = if (blurEnabled) {
-                    MaterialTheme.colorScheme.surface.copy(alpha = 0.38f)
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.68f)
                 } else {
-                    MaterialTheme.colorScheme.surface
+                    MaterialTheme.colorScheme.surfaceContainerHigh
                 },
                 tonalElevation = 0.dp,
                 modifier = Modifier
@@ -444,7 +443,7 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
                                     val color = if (pagerState.currentPage == iteration) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
+                                        MaterialTheme.colorScheme.outlineVariant
                                     }
                                     Box(
                                         modifier = Modifier
@@ -480,6 +479,7 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
         }
     }
 }
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MediaSessionCard(
     controller: MediaController, 
@@ -590,7 +590,7 @@ private fun MediaSessionCard(
 
     Card(
         shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(0.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -790,6 +790,11 @@ private fun MediaSessionCard(
 
             @Composable
             fun TransportRow() {
+                val playCorner by animateDpAsState(
+                    targetValue = if (isPlaying) 16.dp else 28.dp,
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    label = "dialogPlayShape"
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -806,7 +811,7 @@ private fun MediaSessionCard(
                                 controller.transportControls.play()
                             }
                         },
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(playCorner),
                         contentPadding = PaddingValues(if (compactLandscape) 14.dp else 18.dp)
                     ) {
                         Icon(
@@ -954,7 +959,7 @@ private fun MaterialLyricPanel(
 ) {
     val context = LocalContext.current
     val lyric = preview?.text ?: fallbackLyric
-    val lyricColor = Color(0xFF3D7DFF)
+    val lyricColor = MaterialTheme.colorScheme.primary
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1027,6 +1032,7 @@ private fun MaterialRoundTransportButton(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MaterialMediaProgressBar(
     value: Float,
@@ -1041,6 +1047,15 @@ private fun MaterialMediaProgressBar(
     val activeTrackColor = MaterialTheme.colorScheme.primary
     val thumbColor = MaterialTheme.colorScheme.primary
     val showWavyIndicator = enabled && isPlaying && !isDragging
+    val waveAmplitude by animateFloatAsState(
+        targetValue = if (showWavyIndicator) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "dialogWaveAmplitude"
+    )
+    val density = LocalDensity.current
+    val progressStroke = remember(density) {
+        with(density) { Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round) }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -1073,38 +1088,24 @@ private fun MaterialMediaProgressBar(
         val clamped = value.coerceIn(0f, 1f)
         val width = maxWidth
         val thumbSize = if (isDragging && enabled) 12.dp else 0.dp
-        androidx.compose.runtime.key(showWavyIndicator) {
-            AndroidView(
-                factory = { context ->
-                    val themedContext = ContextThemeWrapper(
-                        context,
-                        if (showWavyIndicator) {
-                            R.style.ThemeOverlay_IslandLyrics_MediaProgress_Wavy
-                        } else {
-                            R.style.ThemeOverlay_IslandLyrics_MediaProgress_Flat
-                        }
-                    )
-                    LinearProgressIndicator(themedContext, null).apply {
-                        max = 10_000
-                        isIndeterminate = false
-                        setTrackStopIndicatorSize(0)
-                        setIndicatorColor(activeTrackColor.toArgb())
-                        trackColor = inactiveTrackColor.toArgb()
-                        setProgressCompat((clamped * max).roundToInt(), false)
-                    }
-                },
-                update = { indicator ->
-                    indicator.setIndicatorColor(activeTrackColor.toArgb())
-                    indicator.trackColor = inactiveTrackColor.toArgb()
-                    indicator.alpha = if (enabled) 1f else 0.38f
-                    indicator.setProgressCompat((clamped * indicator.max).roundToInt(), false)
-                },
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxWidth()
-                    .height(28.dp)
-            )
-        }
+        val contentAlpha = if (enabled) 1f else 0.38f
+
+        LinearWavyProgressIndicator(
+            progress = { clamped },
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxWidth()
+                .height(28.dp),
+            color = activeTrackColor.copy(alpha = contentAlpha),
+            trackColor = inactiveTrackColor.copy(alpha = contentAlpha),
+            stroke = progressStroke,
+            trackStroke = progressStroke,
+            gapSize = 0.dp,
+            stopSize = 0.dp,
+            amplitude = { waveAmplitude },
+            wavelength = 24.dp,
+            waveSpeed = 18.dp,
+        )
 
         if (thumbSize > 0.dp) {
             Box(

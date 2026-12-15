@@ -54,14 +54,18 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.DisposableEffect
@@ -106,7 +110,7 @@ import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OnlineLyricDebugScreen(
     onBack: () -> Unit,
@@ -173,7 +177,10 @@ fun OnlineLyricDebugScreen(
         translationCandidates.isNotEmpty() || selectedTranslationResult != null ||
         romanizationCandidates.isNotEmpty() || selectedRomanResult != null
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.online_lyric_rematch_title)) },
@@ -187,6 +194,7 @@ fun OnlineLyricDebugScreen(
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -320,7 +328,10 @@ fun OnlineLyricDebugScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (isFetching) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                LoadingIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = LocalContentColor.current
+                                )
                             } else {
                                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.size(8.dp))

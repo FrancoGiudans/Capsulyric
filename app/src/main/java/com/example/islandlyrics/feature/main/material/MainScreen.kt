@@ -34,7 +34,6 @@ import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.ContextThemeWrapper
 import android.widget.Toast
 import com.example.islandlyrics.core.network.OfflineModeManager
 import androidx.core.graphics.createBitmap
@@ -76,19 +75,23 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -97,14 +100,19 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -118,7 +126,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.example.islandlyrics.R
 import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
 import com.example.islandlyrics.ui.adaptive.AdaptiveWidthItem
@@ -133,8 +140,8 @@ import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.runtime.service.MediaMonitorService
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
+import com.example.islandlyrics.ui.theme.material.MaterialBlurMediumTopAppBar
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.example.islandlyrics.core.theme.generatePalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -145,10 +152,26 @@ import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.feature.main.HomeLyricPreviewDisplay
 import com.example.islandlyrics.feature.main.rememberHomeMediaCards
 
-private val StatusActive = Color(0xFF2E7D32)
-private val StatusInactive = Color(0xFFC62828)
 private const val SeekSyncThresholdMs = 250L
 private const val SeekFallbackTimeoutMs = 4000L
+
+@Composable
+private fun statusActiveColor(): Color {
+    return if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        Color(0xFF81C784)
+    } else {
+        Color(0xFF2E7D32)
+    }
+}
+
+@Composable
+private fun statusInactiveColor(): Color {
+    return if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        MaterialTheme.colorScheme.error
+    } else {
+        Color(0xFFC62828)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -292,25 +315,57 @@ fun MainScreen(
         )
     }
 
+    val topBarState = rememberTopAppBarState()
+    val useMediumTopBar = !useTwoPane && !layoutInfo.isShortHeight
+    LaunchedEffect(useMediumTopBar) {
+        if (!useMediumTopBar) topBarState.heightOffset = 0f
+    }
+    val topBarScrollBehavior = if (useMediumTopBar) {
+        TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
+    } else {
+        TopAppBarDefaults.pinnedScrollBehavior(topBarState)
+    }
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         containerColor = materialPageContainerColor(),
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            MaterialBlurTopAppBar(
-                title = {
-                    Text(text = stringResource(R.string.app_name))
-                },
-                actions = {
-                    if (isDebugBuild) {
-                        IconButton(onClick = onOpenDebug) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_bug_report),
-                                contentDescription = stringResource(R.string.main_debug_center_cd)
-                            )
+            if (useMediumTopBar) {
+                MaterialBlurMediumTopAppBar(
+                    title = {
+                        Text(text = stringResource(R.string.app_name))
+                    },
+                    actions = {
+                        if (isDebugBuild) {
+                            IconButton(onClick = onOpenDebug) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_bug_report),
+                                    contentDescription = stringResource(R.string.main_debug_center_cd)
+                                )
+                            }
                         }
-                    }
-                },
-            )
+                    },
+                    scrollBehavior = topBarScrollBehavior,
+                )
+            } else {
+                MaterialBlurTopAppBar(
+                    title = {
+                        Text(text = stringResource(R.string.app_name))
+                    },
+                    actions = {
+                        if (isDebugBuild) {
+                            IconButton(onClick = onOpenDebug) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_bug_report),
+                                    contentDescription = stringResource(R.string.main_debug_center_cd)
+                                )
+                            }
+                        }
+                    },
+                    scrollBehavior = topBarScrollBehavior,
+                )
+            }
         }
     ) { innerPadding ->
         if (useTwoPane) {
@@ -592,9 +647,10 @@ private fun MaterialHomeSessionSelectorCard(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val activeDotColor = statusActiveColor()
                         ComposeCanvas(modifier = Modifier.size(8.dp)) {
                             drawCircle(
-                                color = if (isPrimary) StatusActive else Color.Gray.copy(alpha = 0.5f)
+                                color = if (isPrimary) activeDotColor else Color.Gray.copy(alpha = 0.5f)
                             )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
@@ -638,8 +694,10 @@ private fun StatusPill(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
         ) {
+            val activeDotColor = statusActiveColor()
+            val inactiveDotColor = statusInactiveColor()
             ComposeCanvas(modifier = Modifier.size(10.dp)) {
-                drawCircle(color = if (isActive) StatusActive else StatusInactive)
+                drawCircle(color = if (isActive) activeDotColor else inactiveDotColor)
             }
             Spacer(modifier = Modifier.width(10.dp))
             Text(
@@ -699,6 +757,7 @@ private fun IdleCard() {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MediaSessionCard(
     controller: MediaController,
@@ -1051,6 +1110,11 @@ private fun MediaSessionCard(
             }
 
             val transportRowContent: @Composable () -> Unit = {
+                val playCorner by animateDpAsState(
+                    targetValue = if (isPlaying) 16.dp else 28.dp,
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    label = "mainPlayShape"
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1059,7 +1123,7 @@ private fun MediaSessionCard(
                     RoundTransportButton(R.drawable.ic_skip_previous, stringResource(R.string.action_previous)) { controller.transportControls.skipToPrevious() }
                     FilledTonalButton(
                         onClick = { if (isPlaying) controller.transportControls.pause() else controller.transportControls.play() },
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(playCorner),
                         contentPadding = PaddingValues(if (compactLandscape) 12.dp else 18.dp)
                     ) {
                         Icon(
@@ -1188,6 +1252,7 @@ private fun RoundTransportButton(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MediaProgressBar(
     value: Float,
@@ -1202,6 +1267,15 @@ private fun MediaProgressBar(
     val activeTrackColor = MaterialTheme.colorScheme.primary
     val thumbColor = MaterialTheme.colorScheme.primary
     val showWavyIndicator = enabled && isPlaying && !isDragging
+    val waveAmplitude by animateFloatAsState(
+        targetValue = if (showWavyIndicator) 1f else 0f,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "mainWaveAmplitude"
+    )
+    val density = LocalDensity.current
+    val progressStroke = remember(density) {
+        with(density) { Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round) }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -1234,38 +1308,24 @@ private fun MediaProgressBar(
         val clamped = value.coerceIn(0f, 1f)
         val width = maxWidth
         val thumbSize = if (isDragging && enabled) 12.dp else 0.dp
-        key(showWavyIndicator) {
-            AndroidView(
-                factory = { context ->
-                    val themedContext = ContextThemeWrapper(
-                        context,
-                        if (showWavyIndicator) {
-                            R.style.ThemeOverlay_IslandLyrics_MediaProgress_Wavy
-                        } else {
-                            R.style.ThemeOverlay_IslandLyrics_MediaProgress_Flat
-                        }
-                    )
-                    LinearProgressIndicator(themedContext, null).apply {
-                        max = 10_000
-                        isIndeterminate = false
-                        setTrackStopIndicatorSize(0)
-                        setIndicatorColor(activeTrackColor.toArgb())
-                        trackColor = inactiveTrackColor.toArgb()
-                        setProgressCompat((clamped * max).roundToInt(), false)
-                    }
-                },
-                update = { indicator ->
-                    indicator.setIndicatorColor(activeTrackColor.toArgb())
-                    indicator.trackColor = inactiveTrackColor.toArgb()
-                    indicator.alpha = if (enabled) 1f else 0.38f
-                    indicator.setProgressCompat((clamped * indicator.max).roundToInt(), false)
-                },
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxWidth()
-                    .height(28.dp)
-            )
-        }
+        val contentAlpha = if (enabled) 1f else 0.38f
+
+        LinearWavyProgressIndicator(
+            progress = { clamped },
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxWidth()
+                .height(28.dp),
+            color = activeTrackColor.copy(alpha = contentAlpha),
+            trackColor = inactiveTrackColor.copy(alpha = contentAlpha),
+            stroke = progressStroke,
+            trackStroke = progressStroke,
+            gapSize = 0.dp,
+            stopSize = 0.dp,
+            amplitude = { waveAmplitude },
+            wavelength = 24.dp,
+            waveSpeed = 18.dp,
+        )
 
         if (thumbSize > 0.dp) {
             Box(

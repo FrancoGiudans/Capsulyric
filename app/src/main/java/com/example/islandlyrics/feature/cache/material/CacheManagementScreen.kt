@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -60,11 +61,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -72,6 +74,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -123,7 +127,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CacheManagementScreen(
     onBack: () -> Unit,
@@ -197,7 +201,10 @@ fun CacheManagementScreen(
         onBackCompleted = { viewModel.exitSelectionMode() }
     )
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = {
@@ -243,6 +250,7 @@ fun CacheManagementScreen(
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -376,7 +384,7 @@ fun CacheManagementScreen(
                     ) {
                         Text(stringResource(R.string.cache_management_entries_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         if (busy) {
-                            CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                            LoadingIndicator(modifier = Modifier.size(22.dp))
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -964,6 +972,7 @@ private fun MaterialLyricCacheOverview(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MaterialBentoCapsuleCell(
     label: String,
@@ -979,10 +988,19 @@ private fun MaterialBentoCapsuleCell(
     val targetFill = if (total > 0 && count > 0) {
         (count.toFloat() / total.toFloat()).coerceIn(0.06f, 1f)
     } else 0f
-    val animatedFill by animateFloatAsState(targetValue = targetFill, label = "md3BentoFill")
-    val cornerRadius by animateDpAsState(targetValue = if (selected) 24.dp else 16.dp, label = "md3BentoRadius")
+    val animatedFill by animateFloatAsState(
+        targetValue = targetFill,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "md3BentoFill"
+    )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (selected) 24.dp else 16.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "md3BentoRadius"
+    )
     val containerColor by animateColorAsState(
         targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "md3BentoContainer"
     )
     val labelColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
@@ -1049,6 +1067,7 @@ private fun MaterialBentoCapsuleCell(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MaterialSidecarTrackRow(
     badge: String,
@@ -1063,10 +1082,19 @@ private fun MaterialSidecarTrackRow(
     val targetFill = if (total > 0 && count > 0) {
         (count.toFloat() / total.toFloat()).coerceIn(0.04f, 1f)
     } else 0f
-    val animatedFill by animateFloatAsState(targetValue = targetFill, label = "md3SidecarFill")
-    val cornerRadius by animateDpAsState(targetValue = if (selected) 20.dp else 14.dp, label = "md3SidecarRadius")
+    val animatedFill by animateFloatAsState(
+        targetValue = targetFill,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "md3SidecarFill"
+    )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (selected) 20.dp else 14.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "md3SidecarRadius"
+    )
     val containerColor by animateColorAsState(
         targetValue = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "md3SidecarContainer"
     )
     val mainTextColor = if (selected) colors.onPrimaryContainer else colors.onSurface

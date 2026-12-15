@@ -26,8 +26,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandHorizontally
@@ -39,9 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -49,28 +45,33 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted as MaterialFormatListBulleted
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted as MaterialFormatListBulletedOutlined
 import androidx.compose.material.icons.filled.Home as MaterialHome
 import androidx.compose.material.icons.filled.Settings as MaterialSettings
+import androidx.compose.material.icons.outlined.Home as MaterialHomeOutlined
+import androidx.compose.material.icons.outlined.Settings as MaterialSettingsOutlined
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail as Material3NavigationRail
-import androidx.compose.material3.NavigationRailItem as Material3NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider as Material3VerticalDivider
+import androidx.compose.material3.WideNavigationRail
+import androidx.compose.material3.WideNavigationRailDefaults
+import androidx.compose.material3.WideNavigationRailItem
+import androidx.compose.material3.WideNavigationRailValue
+import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -130,10 +131,15 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 enum class TopLevelDestination(
     val labelRes: Int,
     val materialIcon: ImageVector,
+    val unselectedMaterialIcon: ImageVector,
 ) {
-    HOME(R.string.tab_home, Icons.Filled.MaterialHome),
-    PARSER_RULES(R.string.tab_rules, Icons.AutoMirrored.Filled.MaterialFormatListBulleted),
-    SETTINGS(R.string.tab_settings, Icons.Filled.MaterialSettings),
+    HOME(R.string.tab_home, Icons.Filled.MaterialHome, Icons.Outlined.MaterialHomeOutlined),
+    PARSER_RULES(
+        R.string.tab_rules,
+        Icons.AutoMirrored.Filled.MaterialFormatListBulleted,
+        Icons.AutoMirrored.Outlined.MaterialFormatListBulletedOutlined,
+    ),
+    SETTINGS(R.string.tab_settings, Icons.Filled.MaterialSettings, Icons.Outlined.MaterialSettingsOutlined),
 }
 
 private object MiuixNavIcons {
@@ -166,6 +172,7 @@ fun Activity.navigateToTopLevel(destination: TopLevelDestination) {
     startActivity(createTopLevelIntent(destination))
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MaterialTopLevelNavigationBar(
     currentDestination: TopLevelDestination,
@@ -173,13 +180,17 @@ fun MaterialTopLevelNavigationBar(
 ) {
     val blurEnabled = LocalMaterialBlurEnabled.current
     val blurRadius = LocalMaterialBlurRadius.current
-    val navShape = RoundedCornerShape(26.dp)
+    val navShape = CircleShape
     val navColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val navFallbackColor = navColor.copy(alpha = if (blurEnabled) 0.82f else 1f)
     val navTint = navColor.copy(alpha = 0.46f)
+    val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntSize>()
+    val effectsColorSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
+    val effectsAlphaSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
     Box(
         modifier = Modifier
+            .widthIn(min = 240.dp, max = 340.dp)
             .width(300.dp)
             .shadow(elevation = 6.dp, shape = navShape, clip = false)
             .clip(navShape)
@@ -199,8 +210,9 @@ fun MaterialTopLevelNavigationBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .height(64.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -213,58 +225,58 @@ fun MaterialTopLevelNavigationBar(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = effectsColorSpec,
                     label = "navItemTint"
+                )
+                val itemBackground by animateColorAsState(
+                    targetValue = if (selected) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        Color.Transparent
+                    },
+                    animationSpec = effectsColorSpec,
+                    label = "navItemBackground"
                 )
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.secondaryContainer
-                            else Color.Transparent
+                        .clip(CircleShape)
+                        .background(itemBackground)
+                        .animateContentSize(animationSpec = spatialSpec)
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { onNavigate(destination) },
                         )
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
-                        .clickable { onNavigate(destination) }
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp)
-                            .padding(horizontal = 6.dp),
+                            .height(48.dp)
+                            .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = destination.materialIcon,
+                            imageVector = if (selected) destination.materialIcon else destination.unselectedMaterialIcon,
                             contentDescription = label,
                             tint = itemTint
                         )
                         AnimatedVisibility(
                             visible = selected,
-                            enter = fadeIn() + expandHorizontally(
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                ),
+                            enter = fadeIn(effectsAlphaSpec) + expandHorizontally(
+                                animationSpec = spatialSpec,
                                 expandFrom = Alignment.Start
                             ),
-                            exit = fadeOut() + shrinkHorizontally(
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
+                            exit = fadeOut(effectsAlphaSpec) + shrinkHorizontally(
+                                animationSpec = spatialSpec,
                                 shrinkTowards = Alignment.Start
                             )
                         ) {
                             Text(
                                 text = label,
                                 modifier = Modifier.padding(start = 8.dp),
+                                style = MaterialTheme.typography.labelLarge,
                                 color = itemTint,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -471,6 +483,7 @@ fun MiuixTopLevelNavigationRail(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MaterialTopLevelNavigationRail(
     currentDestination: TopLevelDestination,
@@ -482,91 +495,41 @@ fun MaterialTopLevelNavigationRail(
     val railInsets = WindowInsets.systemBars
         .only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
         .union(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
+    val railState = rememberWideNavigationRailState(
+        initialValue = if (expanded) WideNavigationRailValue.Expanded else WideNavigationRailValue.Collapsed
+    )
+    LaunchedEffect(expanded) {
+        if (expanded) railState.expand() else railState.collapse()
+    }
 
     Row(modifier = modifier.fillMaxHeight()) {
-        if (expanded) {
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(212.dp)
-                    .background(railColor)
-                    .windowInsetsPadding(railInsets)
-                    .padding(horizontal = 12.dp, vertical = 16.dp)
-                    .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                TopLevelDestination.entries.forEach { destination ->
-                    val selected = currentDestination == destination
-                    val label = stringResource(destination.labelRes)
-                    val containerColor = if (selected) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        Color.Transparent
-                    }
-                    val contentColor = if (selected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(containerColor)
-                            .selectable(
-                                selected = selected,
-                                role = Role.Tab,
-                                onClick = { onNavigate(destination) },
-                            )
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+        WideNavigationRail(
+            state = railState,
+            colors = WideNavigationRailDefaults.colors(containerColor = railColor),
+            windowInsets = railInsets,
+            arrangement = Arrangement.Center,
+        ) {
+            TopLevelDestination.entries.forEach { destination ->
+                val selected = currentDestination == destination
+                val label = stringResource(destination.labelRes)
+                WideNavigationRailItem(
+                    railExpanded = railState.targetValue == WideNavigationRailValue.Expanded,
+                    selected = selected,
+                    onClick = { onNavigate(destination) },
+                    icon = {
                         Icon(
-                            imageVector = destination.materialIcon,
-                            contentDescription = null,
-                            tint = contentColor,
+                            imageVector = if (selected) destination.materialIcon else destination.unselectedMaterialIcon,
+                            contentDescription = label,
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                    },
+                    label = {
                         Text(
                             text = label,
-                            color = contentColor,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                }
-            }
-        } else {
-            Material3NavigationRail(
-                containerColor = railColor,
-                windowInsets = railInsets,
-            ) {
-                Spacer(modifier = Modifier.weight(1f))
-                TopLevelDestination.entries.forEach { destination ->
-                    val selected = currentDestination == destination
-                    val label = stringResource(destination.labelRes)
-                    Material3NavigationRailItem(
-                        selected = selected,
-                        onClick = { onNavigate(destination) },
-                        icon = {
-                            Icon(
-                                imageVector = destination.materialIcon,
-                                contentDescription = label,
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                    )
-                }
-                Spacer(modifier = Modifier.weight(1f))
+                    },
+                )
             }
         }
         Material3VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
