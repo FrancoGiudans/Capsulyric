@@ -34,12 +34,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import com.example.islandlyrics.feature.faq.faqCategories
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -49,10 +52,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -64,7 +70,10 @@ fun FAQScreen(
     val context = LocalContext.current
     val faqData = remember(context, LocalConfiguration.current) { faqCategories(context) }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.faq_title)) },
@@ -78,6 +87,7 @@ fun FAQScreen(
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -105,12 +115,17 @@ fun FAQScreen(
                     item {
                         SettingsSectionHeader(text = category.title)
                     }
-                    items(category.items) { item ->
-                        FAQItem(question = item.question, answer = item.answer)
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp))
+                    item {
+                        MaterialExpressiveGroup {
+                            category.items.forEach { faqItem ->
+                                item {
+                                    FAQItem(question = faqItem.question, answer = faqItem.answer)
+                                }
+                            }
+                        }
                     }
                     item {
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
                 }
                 
@@ -122,16 +137,24 @@ fun FAQScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FAQItem(question: CharSequence, answer: CharSequence) {
     var expanded by remember { mutableStateOf(false) }
-    val rotationState by animateFloatAsState(targetValue = if (expanded) 180f else 0f, label = "rotation")
+    val rotationState by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "rotation"
+    )
+    val bodyFontSizeSp = MaterialTheme.typography.bodyMedium.fontSize.value
+    val expandSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    val fadeEffectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { expanded = !expanded }
-            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -154,13 +177,17 @@ fun FAQItem(question: CharSequence, answer: CharSequence) {
             )
         }
         
-        AnimatedVisibility(visible = expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = expandSpatialSpec) + fadeIn(animationSpec = fadeEffectsSpec),
+            exit = shrinkVertically(animationSpec = expandSpatialSpec) + fadeOut(animationSpec = fadeEffectsSpec),
+        ) {
             Column {
                 Spacer(modifier = Modifier.height(12.dp))
                 FormattedText(
                     text = answer,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14f
+                    fontSize = bodyFontSizeSp
                 )
             }
         }

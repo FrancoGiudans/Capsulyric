@@ -159,6 +159,7 @@ internal fun MiuixSettingsScreen(
     onOpenCustomSettings: () -> Unit = {},
     onOpenCapsuleNotification: () -> Unit = {},
     onOpenDesktopLyrics: (() -> Unit)? = null,
+    onOpenFullscreenPlayback: (() -> Unit)? = null,
     onOpenCommunity: (() -> Unit)? = null,
     onOpenFaq: (() -> Unit)? = null,
     onOpenAbout: (() -> Unit)? = null,
@@ -602,6 +603,7 @@ internal fun MiuixSettingsScreen(
                         SettingsNavigationTarget.CAPSULE_NOTIFICATION -> onOpenCapsuleNotification()
                         SettingsNavigationTarget.APP_UI -> onOpenCustomSettings()
                         SettingsNavigationTarget.DESKTOP_LYRICS -> onOpenDesktopLyrics?.invoke() ?: onOpenCustomSettings()
+                        SettingsNavigationTarget.FULLSCREEN_PLAYBACK -> onOpenFullscreenPlayback?.invoke() ?: onOpenCustomSettings()
                         SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> onOpenLocalLyricDirectories()
                         SettingsNavigationTarget.CACHE_MANAGEMENT -> onOpenCacheManagement?.invoke() ?: Unit
                         SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> onOpenOnlineLyricRematch?.invoke() ?: Unit
@@ -1013,6 +1015,14 @@ internal fun MiuixSettingsScreen(
                         modifier = masterRowModifier(SettingsNavigationTarget.DESKTOP_LYRICS),
                         onClick = {
                             onOpenDesktopLyrics?.invoke()
+                                ?: onOpenCustomSettings()
+                        }
+                    )
+                    SuperArrow(
+                        title = stringResource(R.string.settings_fullscreen_playback),
+                        modifier = masterRowModifier(SettingsNavigationTarget.FULLSCREEN_PLAYBACK),
+                        onClick = {
+                            onOpenFullscreenPlayback?.invoke()
                                 ?: onOpenCustomSettings()
                         }
                     )

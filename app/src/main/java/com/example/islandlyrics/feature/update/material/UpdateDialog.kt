@@ -27,7 +27,9 @@ import com.example.islandlyrics.R
 import com.example.islandlyrics.core.update.UpdateChecker
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
@@ -131,24 +133,26 @@ fun UpdateDialog(
             }
         },
         dismissButton = {
-            if (mode == ReleaseDialogMode.UPDATE_AVAILABLE) {
-                TextButton(onClick = {
-                    onIgnore(comparableVersion)
-                    onDismiss()
-                }) {
-                    Text(stringResource(R.string.update_ignore))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (mode == ReleaseDialogMode.UPDATE_AVAILABLE) {
+                    TextButton(onClick = {
+                        onIgnore(comparableVersion)
+                        onDismiss()
+                    }) {
+                        Text(stringResource(R.string.update_ignore))
+                    }
                 }
-            }
-            TextButton(onClick = onDismiss) {
-                Text(
-                    stringResource(
-                        if (mode == ReleaseDialogMode.UPDATE_AVAILABLE) {
-                            R.string.dialog_btn_cancel
-                        } else {
-                            R.string.update_close
-                        }
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        stringResource(
+                            if (mode == ReleaseDialogMode.UPDATE_AVAILABLE) {
+                                R.string.dialog_btn_cancel
+                            } else {
+                                R.string.update_close
+                            }
+                        )
                     )
-                )
+                }
             }
         }
     )

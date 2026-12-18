@@ -34,20 +34,26 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
+import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
+import com.example.islandlyrics.ui.theme.material.segmentedCardShape
 import com.example.islandlyrics.lyrics.export.LyricExporter
 import com.example.islandlyrics.lyrics.local.LocalLyricDirectoryManager
 import com.example.islandlyrics.lyrics.local.LocalLyricDirectoryManager.LrcFileInfo
@@ -56,7 +62,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LocalLyricDirectoryScreen(
     directoryUri: Uri,
@@ -84,7 +90,11 @@ fun LocalLyricDirectoryScreen(
         reloadFiles()
     }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
+        containerColor = materialPageContainerColor(),
         topBar = {
             MaterialBlurTopAppBar(
                 title = { Text(directoryName) },
@@ -111,11 +121,13 @@ fun LocalLyricDirectoryScreen(
                     }) {
                         Icon(Icons.Default.SaveAlt, contentDescription = stringResource(R.string.export_lyric_button))
                     }
-                }
+                },
+                scrollBehavior = topBarScrollBehavior,
             )
         }
     ) { padding ->
         var isRefreshing by remember { mutableStateOf(false) }
+        val pullState = rememberPullToRefreshState()
 
         LaunchedEffect(isRefreshing) {
             if (isRefreshing) {
@@ -127,6 +139,14 @@ fun LocalLyricDirectoryScreen(
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { isRefreshing = true },
+            state = pullState,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullState,
+                    isRefreshing = isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            },
             modifier = Modifier.fillMaxSize()
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -150,7 +170,16 @@ fun LocalLyricDirectoryScreen(
                     )
                 ) {
             if (loading) {
-                item { Text("Loading...", modifier = Modifier.padding(16.dp)) }
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ContainedLoadingIndicator()
+                    }
+                }
             } else if (files.isEmpty()) {
                 item { Text(stringResource(R.string.local_lyric_dir_empty), modifier = Modifier.padding(16.dp)) }
             } else {
@@ -162,8 +191,9 @@ fun LocalLyricDirectoryScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                 }
-                items(files, key = { it.uri.toString() }) { file ->
-                    Card(
+                itemsIndexed(files, key = { _, it -> it.uri.toString() }) { index, file ->
+                    val shape = segmentedCardShape(index = index, count = files.size)
+                    Surface(
                         onClick = {
                             editTarget = file
                             editTitle = file.customMatch?.title
@@ -172,7 +202,13 @@ fun LocalLyricDirectoryScreen(
                             editArtist = file.customMatch?.artist
                                 ?: file.metadata?.artist ?: ""
                         },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                        shape = shape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = if (index < files.lastIndex) 2.dp else 0.dp)
+                            .clip(shape)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(

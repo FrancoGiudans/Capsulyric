@@ -25,12 +25,23 @@ package com.example.islandlyrics.feature.parserrule.material
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
+import com.example.islandlyrics.ui.theme.material.MaterialBlurMediumTopAppBar
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import android.content.Intent
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.feature.applemusic.AppleMusicSettingsActivity
+import com.example.islandlyrics.feature.lastfm.LastFmSettingsActivity
+import com.example.islandlyrics.feature.settings.SettingsActivity
+import com.example.islandlyrics.feature.settings.material.MaterialLookingForOtherSettings
+import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLink
+import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.lyrics.state.LyricRepository
@@ -42,6 +53,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -50,6 +62,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -63,7 +76,9 @@ import com.example.islandlyrics.ui.adaptive.LocalAdaptiveHasStartRail
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.navigation.OverlaySheetHost
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveSwitch
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
+import com.example.islandlyrics.ui.theme.material.segmentedCardShape
 import kotlinx.coroutines.delay
 
 private const val TEMPLATE_DETAIL_KEY = "__TEMPLATE__"
@@ -204,35 +219,59 @@ fun ParserRuleScreen(
     }
 
     val listScaffoldContent: @Composable () -> Unit = {
+        val topBarState = rememberTopAppBarState()
+        val useMediumTopBar = !useMasterDetail && !layoutInfo.isShortHeight
+        LaunchedEffect(useMediumTopBar) {
+            if (!useMediumTopBar) topBarState.heightOffset = 0f
+        }
+        val topBarScrollBehavior = if (useMediumTopBar) {
+            TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
+        } else {
+            TopAppBarDefaults.pinnedScrollBehavior(topBarState)
+        }
+
         MaterialBlurScaffold(
+            modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
             contentWindowInsets = WindowInsets(0),
             topBar = {
-                MaterialBlurTopAppBar(
-                    title = { Text(stringResource(R.string.parser_rule_title)) },
-                    navigationIcon = if (showBackButton) {
-                        {
-                            IconButton(onClick = onBack) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back"
-                                )
-                            }
-                        }
-                    } else {
-                        {}
-                    },
-                    actions = {
-                        IconButton(onClick = {
-                            onOpenFaq?.invoke()
-                                ?: context.startActivity(android.content.Intent(context, com.example.islandlyrics.feature.faq.FAQActivity::class.java))
-                        }) {
+                val navIcon: @Composable () -> Unit = if (showBackButton) {
+                    {
+                        IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = stringResource(R.string.faq_title)
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back"
                             )
                         }
-                    },
-                )
+                    }
+                } else {
+                    {}
+                }
+                val barActions: @Composable RowScope.() -> Unit = {
+                    IconButton(onClick = {
+                        onOpenFaq?.invoke()
+                            ?: context.startActivity(android.content.Intent(context, com.example.islandlyrics.feature.faq.FAQActivity::class.java))
+                    }) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = stringResource(R.string.faq_title)
+                        )
+                    }
+                }
+                if (useMediumTopBar) {
+                    MaterialBlurMediumTopAppBar(
+                        title = { Text(stringResource(R.string.parser_rule_title)) },
+                        navigationIcon = navIcon,
+                        actions = barActions,
+                        scrollBehavior = topBarScrollBehavior,
+                    )
+                } else {
+                    MaterialBlurTopAppBar(
+                        title = { Text(stringResource(R.string.parser_rule_title)) },
+                        navigationIcon = navIcon,
+                        actions = barActions,
+                        scrollBehavior = topBarScrollBehavior,
+                    )
+                }
             },
             floatingActionButton = {
                 // Recommendation Logic
@@ -269,7 +308,7 @@ fun ParserRuleScreen(
                         }
                     },
                     expanded = showRecommendation,
-                    icon = { Icon(painterResource(android.R.drawable.ic_input_add), contentDescription = null) },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                     modifier = Modifier.padding(bottom = extraBottomPadding),
                     text = {
                         if (showRecommendation) {
@@ -343,35 +382,47 @@ fun ParserRuleScreen(
                     }
                 } else {
                     item {
+                        val titleItem = @Composable {
+                            SettingsSectionHeader(text = stringResource(R.string.parser_rules_count, rules.size))
+                        }
+                        if (useMasterDetail) titleItem() else AdaptiveWidthItem { titleItem() }
+                    }
+                    item {
                         val rulesCard = @Composable {
-                            Card(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.extraLarge,
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                                elevation = CardDefaults.cardElevation(0.dp)
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 rules.forEachIndexed { index, rule ->
-                                    ParserRuleItem(
-                                        rule = rule,
-                                        offlineModeEnabled = offlineModeEnabled,
-                                        selected = useMasterDetail && selectedDetailKey == rule.packageName,
-                                        onToggleEnabled = { enabled ->
-                                            val idx = rules.indexOf(rule)
-                                            if (idx != -1) {
-                                                val newRule = rule.copy(enabled = enabled)
-                                                rules = rules.toMutableList().apply { set(idx, newRule) }
-                                                ParserRuleHelper.saveRules(context, rules)
-                                            }
+                                    val shape = segmentedCardShape(index = index, count = rules.size)
+                                    val selected = useMasterDetail && selectedDetailKey == rule.packageName
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(shape),
+                                        shape = shape,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
                                         },
-                                        onEdit = {
-                                            openRuleEditor(packageName = rule.packageName)
-                                        },
-                                        onDelete = { showDeleteDialog.value = rule }
-                                    )
-                                    if (index < rules.lastIndex) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(horizontal = 16.dp),
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                    ) {
+                                        ParserRuleItem(
+                                            rule = rule,
+                                            offlineModeEnabled = offlineModeEnabled,
+                                            selected = selected,
+                                            onToggleEnabled = { enabled ->
+                                                val idx = rules.indexOf(rule)
+                                                if (idx != -1) {
+                                                    val newRule = rule.copy(enabled = enabled)
+                                                    rules = rules.toMutableList().apply { set(idx, newRule) }
+                                                    ParserRuleHelper.saveRules(context, rules)
+                                                }
+                                            },
+                                            onEdit = {
+                                                openRuleEditor(packageName = rule.packageName)
+                                            },
+                                            onDelete = { showDeleteDialog.value = rule }
                                         )
                                     }
                                 }
@@ -379,6 +430,39 @@ fun ParserRuleScreen(
                         }
                         if (useMasterDetail) rulesCard() else AdaptiveWidthItem { rulesCard() }
                     }
+                }
+                item {
+                    val footerCard = @Composable {
+                        MaterialLookingForOtherSettings(
+                            links = listOf(
+                                MaterialOtherSettingLink(
+                                    titleRes = R.string.apple_music_settings_title,
+                                    action = SettingsSearchAction.Navigate(SettingsNavigationTarget.APPLE_MUSIC),
+                                    onClick = {
+                                        context.startActivity(Intent(context, AppleMusicSettingsActivity::class.java))
+                                    }
+                                ),
+                                MaterialOtherSettingLink(
+                                    titleRes = R.string.settings_local_lyrics_title,
+                                    action = SettingsSearchAction.Navigate(SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES),
+                                    onClick = {
+                                        context.startActivity(Intent(context, SettingsActivity::class.java).apply {
+                                            putExtra("open_page", "local_lyrics")
+                                        })
+                                    }
+                                ),
+                                MaterialOtherSettingLink(
+                                    titleRes = R.string.lastfm_title,
+                                    action = SettingsSearchAction.Navigate(SettingsNavigationTarget.LAST_FM),
+                                    onClick = {
+                                        context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
+                                    }
+                                ),
+                            ),
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    }
+                    if (useMasterDetail) footerCard() else AdaptiveWidthItem { footerCard() }
                 }
             }
         }
@@ -660,13 +744,6 @@ fun ParserRuleItem(
     ListItem(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (selected) {
-                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
-                } else {
-                    Modifier
-                }
-            )
             .combinedClickable(onClick = onEdit, onLongClick = onDelete),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = {
@@ -713,7 +790,7 @@ fun ParserRuleItem(
             }
         },
         trailingContent = {
-            Switch(checked = rule.enabled, onCheckedChange = onToggleEnabled)
+            MaterialExpressiveSwitch(checked = rule.enabled, onCheckedChange = onToggleEnabled)
         }
     )
 }
@@ -751,7 +828,7 @@ fun SwitchRow(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        MaterialExpressiveSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

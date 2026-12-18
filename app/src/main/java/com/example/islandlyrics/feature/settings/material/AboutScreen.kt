@@ -70,6 +70,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -82,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -103,6 +105,7 @@ import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -160,7 +163,10 @@ fun AboutScreen(
         }
     }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.about_title)) },
@@ -171,6 +177,7 @@ fun AboutScreen(
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -193,142 +200,156 @@ fun AboutScreen(
 
             item { SettingsSectionHeader(text = stringResource(R.string.about_title)) }
             item {
-                SettingsCard {
-                    SettingsActionItem(
-                        title = stringResource(R.string.settings_feedback),
-                        summary = stringResource(R.string.summary_feedback),
-                        icon = Icons.AutoMirrored.Filled.Send,
-                        onClick = { showFeedbackDialog = true }
-                    )
-                    SettingsCardDivider()
-                    SettingsActionItem(
-                        title = stringResource(R.string.settings_about_github),
-                        summary = stringResource(R.string.summary_github),
-                        icon = Icons.Filled.Link,
-                        onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/FrancoGiudans/Capsulyric".toUri()))
-                        }
-                    )
-                    SettingsCardDivider()
-                    MaterialVersionInfoItem(
-                        title = stringResource(R.string.about_version),
-                        value = versionInfoText,
-                        onClick = ::copyVersionInfo
-                    )
+                MaterialExpressiveGroup {
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_feedback),
+                            summary = stringResource(R.string.summary_feedback),
+                            icon = Icons.AutoMirrored.Filled.Send,
+                            onClick = { showFeedbackDialog = true }
+                        )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_about_github),
+                            summary = stringResource(R.string.summary_github),
+                            icon = Icons.Filled.Link,
+                            onClick = {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/FrancoGiudans/Capsulyric".toUri()))
+                            }
+                        )
+                    }
+                    item {
+                        MaterialVersionInfoItem(
+                            title = stringResource(R.string.about_version),
+                            value = versionInfoText,
+                            onClick = ::copyVersionInfo
+                        )
+                    }
                 }
             }
 
             if (!offlineModeEnabled) {
                 item { SettingsSectionHeader(text = stringResource(R.string.update_check_title)) }
                 item {
-                    SettingsCard {
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.settings_auto_update),
-                            subtitle = stringResource(R.string.settings_auto_update_desc),
-                            checked = autoUpdateEnabled,
-                            onCheckedChange = {
-                                autoUpdateEnabled = it
-                                UpdateChecker.setAutoUpdateEnabled(context, it)
-                            }
-                        )
-                        SettingsCardDivider()
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            SettingsTextItem(
-                                title = stringResource(R.string.settings_prerelease_update),
-                                value = currentChannel,
-                                onClick = { showChannelDropdown = true }
+                    MaterialExpressiveGroup {
+                        item {
+                            SettingsSwitchItem(
+                                title = stringResource(R.string.settings_auto_update),
+                                subtitle = stringResource(R.string.settings_auto_update_desc),
+                                checked = autoUpdateEnabled,
+                                onCheckedChange = {
+                                    autoUpdateEnabled = it
+                                    UpdateChecker.setAutoUpdateEnabled(context, it)
+                                }
                             )
-                            Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)) {
-                                MaterialBlurDropdownMenu(
-                                    expanded = showChannelDropdown,
-                                    onDismissRequest = { showChannelDropdown = false }
-                                ) {
-                                    val channels = buildList {
-                                        add(UpdateChecker.CHANNEL_STABLE)
-                                        add(UpdateChecker.CHANNEL_PREVIEW)
-                                        if (experimentUpdatesEnabled) add(UpdateChecker.CHANNEL_EXPERIMENT)
-                                    }
-                                    channels.forEach { channel ->
-                                        DropdownMenuItem(
-                                            text = { Text(channel) },
-                                            onClick = {
-                                                currentChannel = channel
-                                                UpdateChecker.setUpdateChannel(context, channel)
-                                                experimentUpdatesEnabled = LabFeatureManager.isExperimentUpdatesEnabled(context)
-                                                showChannelDropdown = false
-                                            }
-                                        )
+                        }
+                        item {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                SettingsTextItem(
+                                    title = stringResource(R.string.settings_prerelease_update),
+                                    value = currentChannel,
+                                    onClick = { showChannelDropdown = true }
+                                )
+                                Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)) {
+                                    MaterialBlurDropdownMenu(
+                                        expanded = showChannelDropdown,
+                                        onDismissRequest = { showChannelDropdown = false }
+                                    ) {
+                                        val channels = buildList {
+                                            add(UpdateChecker.CHANNEL_STABLE)
+                                            add(UpdateChecker.CHANNEL_PREVIEW)
+                                            if (experimentUpdatesEnabled) add(UpdateChecker.CHANNEL_EXPERIMENT)
+                                        }
+                                        channels.forEach { channel ->
+                                            DropdownMenuItem(
+                                                text = { Text(channel) },
+                                                onClick = {
+                                                    currentChannel = channel
+                                                    UpdateChecker.setUpdateChannel(context, channel)
+                                                    experimentUpdatesEnabled = LabFeatureManager.isExperimentUpdatesEnabled(context)
+                                                    showChannelDropdown = false
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                        SettingsCardDivider()
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            SettingsTextItem(
-                                title = stringResource(R.string.diag_lab_update_source_title),
-                                value = if (updateSourcePriority == LabFeatureManager.UPDATE_SOURCE_GITEE) {
-                                    stringResource(R.string.diag_lab_update_source_gitee)
-                                } else {
-                                    stringResource(R.string.diag_lab_update_source_github)
-                                },
-                                onClick = { showUpdateSourceDropdown = true }
-                            )
-                            Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)) {
-                                MaterialBlurDropdownMenu(
-                                    expanded = showUpdateSourceDropdown,
-                                    onDismissRequest = { showUpdateSourceDropdown = false }
-                                ) {
-                                    listOf(
-                                        LabFeatureManager.UPDATE_SOURCE_GITHUB to stringResource(R.string.diag_lab_update_source_github),
-                                        LabFeatureManager.UPDATE_SOURCE_GITEE to stringResource(R.string.diag_lab_update_source_gitee)
-                                    ).forEach { (sourceKey, sourceLabel) ->
-                                        DropdownMenuItem(
-                                            text = { Text(sourceLabel) },
-                                            onClick = {
-                                                updateSourcePriority = sourceKey
-                                                LabFeatureManager.setUpdateSourcePriority(context, sourceKey)
-                                                showUpdateSourceDropdown = false
-                                            }
-                                        )
+                        item {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                SettingsTextItem(
+                                    title = stringResource(R.string.diag_lab_update_source_title),
+                                    value = if (updateSourcePriority == LabFeatureManager.UPDATE_SOURCE_GITEE) {
+                                        stringResource(R.string.diag_lab_update_source_gitee)
+                                    } else {
+                                        stringResource(R.string.diag_lab_update_source_github)
+                                    },
+                                    onClick = { showUpdateSourceDropdown = true }
+                                )
+                                Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)) {
+                                    MaterialBlurDropdownMenu(
+                                        expanded = showUpdateSourceDropdown,
+                                        onDismissRequest = { showUpdateSourceDropdown = false }
+                                    ) {
+                                        listOf(
+                                            LabFeatureManager.UPDATE_SOURCE_GITHUB to stringResource(R.string.diag_lab_update_source_github),
+                                            LabFeatureManager.UPDATE_SOURCE_GITEE to stringResource(R.string.diag_lab_update_source_gitee)
+                                        ).forEach { (sourceKey, sourceLabel) ->
+                                            DropdownMenuItem(
+                                                text = { Text(sourceLabel) },
+                                                onClick = {
+                                                    updateSourcePriority = sourceKey
+                                                    LabFeatureManager.setUpdateSourcePriority(context, sourceKey)
+                                                    showUpdateSourceDropdown = false
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                        SettingsCardDivider()
-                        SettingsActionItem(
-                            title = stringResource(R.string.update_check_title),
-                            summary = stringResource(R.string.summary_check_updates_now),
-                            icon = Icons.Filled.Sync,
-                            onClick = onCheckUpdate
-                        )
-                        SettingsCardDivider()
-                        SettingsActionItem(
-                            title = stringResource(R.string.update_current_version_changelog_title_short),
-                            summary = stringResource(R.string.summary_view_current_version_changelog),
-                            icon = Icons.AutoMirrored.Filled.Article,
-                            onClick = onViewCurrentVersionChangelog
-                        )
+                        item {
+                            SettingsActionItem(
+                                title = stringResource(R.string.update_check_title),
+                                summary = stringResource(R.string.summary_check_updates_now),
+                                icon = Icons.Filled.Sync,
+                                onClick = onCheckUpdate
+                            )
+                        }
+                        item {
+                            SettingsActionItem(
+                                title = stringResource(R.string.update_current_version_changelog_title_short),
+                                summary = stringResource(R.string.summary_view_current_version_changelog),
+                                icon = Icons.AutoMirrored.Filled.Article,
+                                onClick = onViewCurrentVersionChangelog
+                            )
+                        }
                     }
                 }
             }
 
             item { SettingsSectionHeader(text = stringResource(R.string.about_privacy_licenses)) }
             item {
-                SettingsCard {
-                    SettingsActionItem(
-                        title = stringResource(R.string.oobe_privacy_notice),
-                        summary = stringResource(R.string.oobe_privacy_title),
-                        icon = Icons.Filled.Info,
-                        onClick = { showPrivacyNotice = true }
-                    )
-                    SettingsActionItem(
-                        title = stringResource(R.string.open_source_licenses_title),
-                        summary = stringResource(R.string.open_source_licenses_summary),
-                        icon = Icons.Filled.Link,
-                        onClick = {
-                            context.startActivity(Intent(context, OpenSourceLicensesActivity::class.java))
-                        }
-                    )
+                MaterialExpressiveGroup {
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.oobe_privacy_notice),
+                            summary = stringResource(R.string.oobe_privacy_title),
+                            icon = Icons.Filled.Info,
+                            onClick = { showPrivacyNotice = true }
+                        )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.open_source_licenses_title),
+                            summary = stringResource(R.string.open_source_licenses_summary),
+                            icon = Icons.Filled.Link,
+                            onClick = {
+                                context.startActivity(Intent(context, OpenSourceLicensesActivity::class.java))
+                            }
+                        )
+                    }
                 }
             }
 

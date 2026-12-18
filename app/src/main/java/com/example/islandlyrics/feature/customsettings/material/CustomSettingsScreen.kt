@@ -23,12 +23,11 @@
 package com.example.islandlyrics.feature.customsettings.material
 
 
-import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
-
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
-
+import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import com.example.islandlyrics.ui.theme.material.isMaterialTopBarScrolled
 import android.app.Activity
 import com.example.islandlyrics.ui.preview.NotificationPreview
 import com.example.islandlyrics.ui.preview.CapsulePreview
@@ -79,8 +78,8 @@ import android.util.TypedValue
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -93,6 +92,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -101,6 +101,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
@@ -120,7 +121,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 @Suppress("UNUSED_PARAMETER")
 fun CustomSettingsScreen(
@@ -513,44 +514,54 @@ fun CustomSettingsScreen(
         customThemeColorArgb = customThemeColor.toArgb(),
         customThemeGlobalTintEnabled = materialThemeColorSource == ThemeHelper.MATERIAL_THEME_COLOR_SOURCE_CUSTOM
     ) {
+        val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
         MaterialBlurScaffold(
+            modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
             topBar = {
-                Column {
-                    MaterialBlurTopAppBar(
-                        title = { Text(title) },
-                        navigationIcon = {
-                            if (showBackButton) {
-                                IconButton(onClick = onBack) {
-                                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
-                                }
+                val isScrolled = isMaterialTopBarScrolled(topBarScrollBehavior)
+                val uncheckedTabContainerColor by animateColorAsState(
+                    targetValue = if (isScrolled) {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "customSettingsTabContainerColor",
+                )
+                val tabColors = ToggleButtonDefaults.colors(containerColor = uncheckedTabContainerColor)
+                MaterialBlurTopAppBar(
+                    title = { Text(title) },
+                    navigationIcon = {
+                        if (showBackButton) {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                             }
-                        },
-                    )
-                    // Tab switcher matching LogViewer FilterChip corner radius
-                    if (tabLabels.size > 1) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .windowInsetsPadding(tabCutoutInsets)
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            tabLabels.forEachIndexed { index, tabTitle ->
-                                val selected = pagerState.currentPage == index
-                                if (selected) {
-                                    Button(
-                                        onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                                        modifier = Modifier.weight(1f),
-                                        shape = MaterialTheme.shapes.small,
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                                    ) {
-                                        Text(tabTitle, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
+                    },
+                    scrollBehavior = topBarScrollBehavior,
+                    bottomContent = if (tabLabels.size > 1) {
+                        {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .windowInsetsPadding(tabCutoutInsets)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                            ) {
+                                tabLabels.forEachIndexed { index, tabTitle ->
+                                    val selected = pagerState.currentPage == index
+                                    val shapes = when (index) {
+                                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                        tabLabels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                     }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                                    ToggleButton(
+                                        checked = selected,
+                                        onCheckedChange = { scope.launch { pagerState.animateScrollToPage(index) } },
                                         modifier = Modifier.weight(1f),
-                                        shape = MaterialTheme.shapes.small,
+                                        shapes = shapes,
+                                        colors = tabColors,
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                                     ) {
                                         Text(tabTitle, style = MaterialTheme.typography.labelLarge, maxLines = 1)
@@ -558,8 +569,10 @@ fun CustomSettingsScreen(
                                 }
                             }
                         }
-                    }
-                }
+                    } else {
+                        null
+                    },
+                )
             },
             containerColor = materialPageContainerColor()
         ) { paddingValues ->
@@ -727,6 +740,7 @@ fun CustomSettingsScreen(
                                     SettingsTextItem(
                                         title = stringResource(R.string.settings_oneui_capsule_color),
                                         value = oneUiColorModeDisplay,
+                                        modifier = settingModifier("key_oneui_capsule_color"),
                                         onClick = { showOneUiCapsuleColorDropdown = true }
                                     )
                                     Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.Center)) {
@@ -800,6 +814,7 @@ fun CustomSettingsScreen(
                                         SettingsTextItem(
                                             title = stringResource(R.string.settings_icon_style),
                                             value = styleDisplayName,
+                                            modifier = settingModifier("key_icon_style"),
                                             onClick = { showIconStyleDropdown = true }
                                         )
                                         Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.Center)) {
@@ -1128,6 +1143,7 @@ fun CustomSettingsScreen(
                                                 SettingsTextItem(
                                                     title = stringResource(R.string.settings_super_island_share_format),
                                                     value = formatDisplayName,
+                                                    modifier = settingModifier("key_super_island_share_format"),
                                                     onClick = { showShareFormatDropdown = true }
                                                 )
                                                 Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.Center)) {
@@ -1311,6 +1327,7 @@ fun CustomSettingsScreen(
                                     title = stringResource(R.string.settings_live_update_show_progress_bar),
                                     subtitle = stringResource(R.string.settings_live_update_show_progress_bar_desc),
                                     checked = liveUpdateShowProgressBar,
+                                    modifier = settingModifier("key_live_update_show_progress_bar"),
                                     onCheckedChange = {
                                         liveUpdateShowProgressBar = it
                                         viewModel.dispatch(CustomSettingsAction.SetLiveUpdateShowProgressBar(it))
@@ -1564,6 +1581,7 @@ fun CustomSettingsScreen(
                                         value = secondaryModesLabel.ifEmpty {
                                             stringResource(R.string.super_island_secondary_text_next_lyric)
                                         },
+                                        modifier = settingModifier("key_super_island_secondary_text_mode"),
                                         onClick = { showSecondaryTextModeDialog = true }
                                     )
                                 }
@@ -1661,6 +1679,7 @@ fun CustomSettingsScreen(
                                             title = stringResource(R.string.settings_super_island_template2_pic_custom_pick),
                                             value = template2CustomPicUri
                                                 ?: stringResource(R.string.settings_super_island_template2_pic_custom_none),
+                                            modifier = settingModifier("key_super_island_template2_pic_custom_pick"),
                                             onClick = { template2PicPickerLauncher.launch(arrayOf("image/*")) }
                                         )
                                     }
@@ -2115,6 +2134,12 @@ fun CustomSettingsScreen(
                                     action = SettingsSearchAction.Navigate(
                                         target = com.example.islandlyrics.core.settings.search.SettingsNavigationTarget.DESKTOP_LYRICS
                                     )
+                                ),
+                                MaterialOtherSettingLink(
+                                    titleRes = R.string.settings_fullscreen_playback,
+                                    action = SettingsSearchAction.Navigate(
+                                        target = com.example.islandlyrics.core.settings.search.SettingsNavigationTarget.FULLSCREEN_PLAYBACK
+                                    )
                                 )
                             )
                             CustomSettingsTab.DESKTOP_LYRICS -> listOf(
@@ -2130,6 +2155,12 @@ fun CustomSettingsScreen(
                                     action = SettingsSearchAction.Navigate(
                                         target = com.example.islandlyrics.core.settings.search.SettingsNavigationTarget.CAPSULE_NOTIFICATION,
                                         tab = CustomSettingsTab.NOTIFICATION
+                                    )
+                                ),
+                                MaterialOtherSettingLink(
+                                    titleRes = R.string.settings_fullscreen_playback,
+                                    action = SettingsSearchAction.Navigate(
+                                        target = com.example.islandlyrics.core.settings.search.SettingsNavigationTarget.FULLSCREEN_PLAYBACK
                                     )
                                 ),
                                 MaterialOtherSettingLink(
@@ -2565,6 +2596,7 @@ private fun MaterialHomeLyricSecondaryTextModeDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MaterialSecondaryModeDragRow(
     label: String,
@@ -2582,7 +2614,7 @@ private fun MaterialSecondaryModeDragRow(
     val rowHeightPx = with(LocalDensity.current) { rowHeight.toPx() }
     val animatedY by animateDpAsState(
         targetValue = rowHeight * index,
-        animationSpec = spring(stiffness = 650f, dampingRatio = 0.85f),
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "secondaryModeReorderY"
     )
     val baseY = if (isDragging) rowHeight * index else animatedY
@@ -2606,8 +2638,8 @@ private fun MaterialSecondaryModeDragRow(
                 if (isDragging) {
                     Modifier
                         .background(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f),
-                            shape = RoundedCornerShape(8.dp)
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = MaterialTheme.shapes.medium
                         )
                         .padding(horizontal = 12.dp)
                 } else {

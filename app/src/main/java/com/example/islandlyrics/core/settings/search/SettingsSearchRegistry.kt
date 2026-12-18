@@ -99,6 +99,13 @@ object SettingsSearchRegistry {
             action = SettingsSearchAction.Navigate(SettingsNavigationTarget.DESKTOP_LYRICS)
         ),
         SettingsSearchItem(
+            id = "page_fullscreen_playback",
+            titleRes = R.string.settings_fullscreen_playback,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header),
+            keywords = listOf("全屏歌词", "全屏播放", "全屏播放页", "歌词播放页", "fullscreen", "qpgc", "qpbf"),
+            action = SettingsSearchAction.Navigate(SettingsNavigationTarget.FULLSCREEN_PLAYBACK)
+        ),
+        SettingsSearchItem(
             id = "page_parser_rules",
             titleRes = R.string.tab_rules,
             breadcrumbResList = listOf(R.string.settings_players_services_header),
@@ -523,23 +530,119 @@ object SettingsSearchRegistry {
             )
         ),
 
+        // 全屏播放页设置项 (Fullscreen Playback Settings)
         SettingsSearchItem(
-            id = "pref_fullscreen_playback",
-            titleRes = R.string.settings_fullscreen_playback,
-            breadcrumbResList = listOf(R.string.page_title_personalization, R.string.tab_app_ui),
-            keywords = listOf(
-                "全屏歌词", "进度条颜色", "歌词模糊", "歌词文本颜色", "专辑取色", "保持亮屏", "禁止休眠", "自动隐藏底栏",
-                "字号", "字体大小", "字重", "font size", "font weight",
-                "隐藏状态栏", "隐藏导航栏", "hide status bar", "hide navigation bar",
-                "自动回到当前句", "歌词跟随", "auto-follow lyrics",
-                "词曲作者", "作词作曲", "Written by", "songwriters", "writers",
-                "交替演唱", "对唱", "右对齐", "duet", "alternating vocals",
-            ),
-            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            id = "pref_fullscreen_playback_album_progress",
+            titleRes = R.string.settings_fullscreen_playback_album_progress,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "进度条颜色", "专辑取色", "progress bar", "album colors"),
             action = SettingsSearchAction.Navigate(
-                target = SettingsNavigationTarget.APP_UI,
-                tab = CustomSettingsTab.APP_UI,
-                targetItemKey = "key_fullscreen_playback"
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_album_progress"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_fullscreen_playback_lyric_blur",
+            titleRes = R.string.settings_fullscreen_playback_lyric_blur,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "歌词模糊", "边缘模糊", "lyric blur"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_lyric_blur"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_fullscreen_playback_album_text",
+            titleRes = R.string.settings_fullscreen_playback_album_text,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "歌词文本颜色", "专辑取色", "lyric text color", "album colors"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_album_text"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_fullscreen_playback_keep_screen_on",
+            titleRes = R.string.settings_fullscreen_playback_keep_screen_on,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "保持亮屏", "禁止休眠", "screen on"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_keep_screen_on"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_fullscreen_playback_hide_system_bars",
+            titleRes = R.string.settings_fullscreen_playback_hide_system_bars,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "隐藏状态栏", "隐藏导航栏", "hide status bar", "hide navigation bar"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_hide_system_bars"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_fullscreen_playback_auto_hide_controls",
+            titleRes = R.string.settings_fullscreen_playback_auto_hide_controls,
+            summaryRes = R.string.settings_fullscreen_playback_auto_hide_controls_summary,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "自动隐藏底栏", "自动隐藏底部控件", "hide playback controls"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_auto_hide_controls"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_fullscreen_playback_auto_follow",
+            titleRes = R.string.settings_fullscreen_playback_auto_follow,
+            summaryRes = R.string.settings_fullscreen_playback_auto_follow_summary,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "自动回到当前句", "歌词跟随", "auto-follow lyrics"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_auto_follow"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_fullscreen_playback_show_writers",
+            titleRes = R.string.settings_fullscreen_playback_show_writers,
+            summaryRes = R.string.settings_fullscreen_playback_show_writers_summary,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "词曲作者", "作词作曲", "Written by", "songwriters", "writers"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_show_writers"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_fullscreen_playback_duet_alignment",
+            titleRes = R.string.settings_fullscreen_playback_duet_alignment,
+            summaryRes = R.string.settings_fullscreen_playback_duet_alignment_summary,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "交替演唱", "对唱", "右对齐", "duet", "alternating vocals"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_duet_alignment"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_fullscreen_playback_text_size",
+            titleRes = R.string.settings_floating_text_size,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "字号", "字体大小", "font size", "fullscreen"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_text_size"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_fullscreen_playback_text_weight",
+            titleRes = R.string.settings_floating_text_weight,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_fullscreen_playback),
+            keywords = listOf("全屏歌词", "全屏播放", "字重", "字体粗细", "font weight", "fullscreen"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_text_weight"
             )
         ),
 

@@ -58,7 +58,6 @@ import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.runtime.service.LyricService
 import com.example.islandlyrics.feature.main.MainActivity
-import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackSettings
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.feature.customsettings.CustomSettingsAction
 import com.example.islandlyrics.feature.customsettings.RightManualLimitSetting
@@ -595,7 +594,6 @@ fun MiuixCustomSettingsScreen(
                                 "key_predictive_back", "key_predictive_back_animation_mode",
                                 "key_predictive_back_animation", "key_edge_scroll_haptic" -> 4
                                 "key_home_lyric_preview" -> 6
-                                "key_fullscreen_playback" -> 8
                                 else -> null
                             }
                             CustomSettingsTab.CAPSULE -> when (key) {
@@ -1864,15 +1862,6 @@ fun MiuixCustomSettingsScreen(
                                     )
                                 }
                             }
-                            item { SmallTitle(text = stringResource(R.string.settings_fullscreen_playback)) }
-                            item {
-                                Card(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-                                        .then(settingModifier("key_fullscreen_playback")),
-                                ) {
-                                    LyricsPlaybackSettings(prefs)
-                                }
-                            }
                             item {
                                 MiuixLookingForOtherSettings(
                                     links = listOf(
@@ -1894,6 +1883,12 @@ fun MiuixCustomSettingsScreen(
                                             titleRes = R.string.settings_floating_lyrics,
                                             action = SettingsSearchAction.Navigate(
                                                 target = SettingsNavigationTarget.DESKTOP_LYRICS
+                                            )
+                                        ),
+                                        OtherSettingLink(
+                                            titleRes = R.string.settings_fullscreen_playback,
+                                            action = SettingsSearchAction.Navigate(
+                                                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK
                                             )
                                         )
                                     ),
@@ -1925,6 +1920,12 @@ fun MiuixCustomSettingsScreen(
                                             action = SettingsSearchAction.Navigate(
                                                 target = SettingsNavigationTarget.CAPSULE_NOTIFICATION,
                                                 tab = CustomSettingsTab.NOTIFICATION
+                                            )
+                                        ),
+                                        OtherSettingLink(
+                                            titleRes = R.string.settings_fullscreen_playback,
+                                            action = SettingsSearchAction.Navigate(
+                                                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK
                                             )
                                         ),
                                         OtherSettingLink(
@@ -1969,6 +1970,12 @@ fun MiuixCustomSettingsScreen(
                                         action = SettingsSearchAction.Navigate(
                                             target = SettingsNavigationTarget.CAPSULE_NOTIFICATION,
                                             tab = CustomSettingsTab.NOTIFICATION
+                                        )
+                                    ),
+                                    OtherSettingLink(
+                                        titleRes = R.string.settings_fullscreen_playback,
+                                        action = SettingsSearchAction.Navigate(
+                                            target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK
                                         )
                                     ),
                                     OtherSettingLink(

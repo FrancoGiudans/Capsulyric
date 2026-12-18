@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
-    <style name="Theme.IslandLyrics" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.IslandLyrics" parent="Theme.Material3Expressive.DayNight.NoActionBar">
         <!-- Customize your dark theme here. -->
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
@@ -35,12 +35,16 @@
         <item name="colorSurfaceContainer">#1D2024</item>
         <item name="colorSurfaceContainerLow">#191C20</item>
         <item name="colorSurfaceContainerLowest">#0C0E13</item>
+        <item name="colorSurfaceContainerHigh">#282A2F</item>
+        <item name="colorSurfaceContainerHighest">#33353A</item>
+        <item name="colorSurfaceDim">#111318</item>
+        <item name="colorSurfaceBright">#383A3F</item>
         <item name="android:colorBackground">#111318</item>
         <item name="android:windowBackground">@android:color/transparent</item>
 
         <!-- Outline -->
-        <item name="colorOutline">#404040</item>
-        <item name="colorOutlineVariant">#393939</item>
+        <item name="colorOutline">#8D9199</item>
+        <item name="colorOutlineVariant">#43474E</item>
 
         <!-- Inverse -->
         <item name="colorSurfaceInverse">#FFFFFF</item>
