@@ -68,8 +68,14 @@ import com.example.islandlyrics.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.applemusic.AppleMusicLoginActivity
 import com.example.islandlyrics.feature.applemusic.AppleMusicWebLoginHelper
+import com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugActivity
+import com.example.islandlyrics.feature.parserrule.ParserRuleEditorActivity
+import com.example.islandlyrics.feature.settings.material.MaterialLookingForOtherSettings
+import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLink
 import com.example.islandlyrics.integration.applemusic.AppleMusicSecureStore
 import com.example.islandlyrics.lyrics.online.provider.AppleMusicStateCache
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
@@ -121,19 +127,19 @@ fun AppleMusicSettingsScreen(
 
     val secureStore = remember { AppleMusicSecureStore(context) }
     var mediaUserToken by remember { mutableStateOf(secureStore.getMediaUserToken().orEmpty()) }
-    var mutSaved by remember { mutableStateOf(false) }
+    var mutFeedbackRes by remember { mutableStateOf<Int?>(null) }
 
     fun saveMut() {
         secureStore.saveMediaUserToken(mediaUserToken)
         AppleMusicStateCache.setMediaUserToken(mediaUserToken)
-        mutSaved = true
+        mutFeedbackRes = R.string.apple_music_mut_saved
     }
 
     fun clearMut() {
         mediaUserToken = ""
         secureStore.clearMediaUserToken()
         AppleMusicStateCache.setMediaUserToken("")
-        mutSaved = true
+        mutFeedbackRes = R.string.apple_music_mut_cleared
     }
 
     val webLoginLauncher = rememberLauncherForActivityResult(
@@ -245,7 +251,7 @@ fun AppleMusicSettingsScreen(
                             value = mediaUserToken,
                             onValueChange = {
                                 mediaUserToken = it
-                                mutSaved = false
+                                mutFeedbackRes = null
                             },
                             label = { Text(stringResource(R.string.apple_music_mut_label)) },
                             placeholder = { Text(stringResource(R.string.apple_music_mut_hint)) },
@@ -264,9 +270,9 @@ fun AppleMusicSettingsScreen(
                                 }
                             )
                         }
-                        if (mutSaved) {
+                        mutFeedbackRes?.let { res ->
                             Text(
-                                text = stringResource(R.string.apple_music_mut_saved),
+                                text = stringResource(res),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -363,6 +369,30 @@ fun AppleMusicSettingsScreen(
                     }
                 }
             }
+
+            MaterialLookingForOtherSettings(
+                links = listOf(
+                    MaterialOtherSettingLink(
+                        titleRes = R.string.settings_link_apple_music_rule,
+                        onClick = {
+                            context.startActivity(
+                                Intent(context, ParserRuleEditorActivity::class.java).apply {
+                                    putExtra(ParserRuleEditorActivity.EXTRA_PACKAGE_NAME, "com.apple.android.music")
+                                    putExtra(ParserRuleEditorActivity.EXTRA_SUGGESTED_NAME, "Apple Music")
+                                }
+                            )
+                        }
+                    ),
+                    MaterialOtherSettingLink(
+                        titleRes = R.string.online_lyric_rematch_title,
+                        action = SettingsSearchAction.Navigate(SettingsNavigationTarget.ONLINE_LYRIC_REMATCH),
+                        onClick = {
+                            context.startActivity(Intent(context, OnlineLyricDebugActivity::class.java))
+                        }
+                    ),
+                ),
+                modifier = Modifier.padding(top = 4.dp)
+            )
             }
         }
     }

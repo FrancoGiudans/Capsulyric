@@ -30,9 +30,18 @@ import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import android.content.Intent
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.feature.applemusic.AppleMusicSettingsActivity
+import com.example.islandlyrics.feature.lastfm.LastFmSettingsActivity
+import com.example.islandlyrics.feature.settings.SettingsActivity
+import com.example.islandlyrics.feature.settings.material.MaterialLookingForOtherSettings
+import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLink
+import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.lyrics.state.LyricRepository
@@ -373,6 +382,12 @@ fun ParserRuleScreen(
                     }
                 } else {
                     item {
+                        val titleItem = @Composable {
+                            SettingsSectionHeader(text = stringResource(R.string.parser_rules_count, rules.size))
+                        }
+                        if (useMasterDetail) titleItem() else AdaptiveWidthItem { titleItem() }
+                    }
+                    item {
                         val rulesCard = @Composable {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -415,6 +430,39 @@ fun ParserRuleScreen(
                         }
                         if (useMasterDetail) rulesCard() else AdaptiveWidthItem { rulesCard() }
                     }
+                }
+                item {
+                    val footerCard = @Composable {
+                        MaterialLookingForOtherSettings(
+                            links = listOf(
+                                MaterialOtherSettingLink(
+                                    titleRes = R.string.apple_music_settings_title,
+                                    action = SettingsSearchAction.Navigate(SettingsNavigationTarget.APPLE_MUSIC),
+                                    onClick = {
+                                        context.startActivity(Intent(context, AppleMusicSettingsActivity::class.java))
+                                    }
+                                ),
+                                MaterialOtherSettingLink(
+                                    titleRes = R.string.settings_local_lyrics_title,
+                                    action = SettingsSearchAction.Navigate(SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES),
+                                    onClick = {
+                                        context.startActivity(Intent(context, SettingsActivity::class.java).apply {
+                                            putExtra("open_page", "local_lyrics")
+                                        })
+                                    }
+                                ),
+                                MaterialOtherSettingLink(
+                                    titleRes = R.string.lastfm_title,
+                                    action = SettingsSearchAction.Navigate(SettingsNavigationTarget.LAST_FM),
+                                    onClick = {
+                                        context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
+                                    }
+                                ),
+                            ),
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    }
+                    if (useMasterDetail) footerCard() else AdaptiveWidthItem { footerCard() }
                 }
             }
         }

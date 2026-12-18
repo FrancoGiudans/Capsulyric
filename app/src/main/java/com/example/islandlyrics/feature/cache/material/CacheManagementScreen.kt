@@ -25,6 +25,7 @@ package com.example.islandlyrics.feature.cache.material
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -107,6 +108,12 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.islandlyrics.R
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugActivity
+import com.example.islandlyrics.feature.settings.SettingsActivity
+import com.example.islandlyrics.feature.settings.material.MaterialLookingForOtherSettings
+import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLink
 import com.example.islandlyrics.core.cache.AppImageCacheManager
 import com.example.islandlyrics.integration.scrobble.ListeningCoverStats
 import com.example.islandlyrics.lyrics.local.LocalLyricDirectoryManager
@@ -485,6 +492,29 @@ fun CacheManagementScreen(
                         }
                     }
                 }
+            }
+            item {
+                MaterialLookingForOtherSettings(
+                    links = listOf(
+                        MaterialOtherSettingLink(
+                            titleRes = R.string.online_lyric_rematch_title,
+                            action = SettingsSearchAction.Navigate(SettingsNavigationTarget.ONLINE_LYRIC_REMATCH),
+                            onClick = {
+                                context.startActivity(Intent(context, OnlineLyricDebugActivity::class.java))
+                            }
+                        ),
+                        MaterialOtherSettingLink(
+                            titleRes = R.string.settings_local_lyrics_title,
+                            action = SettingsSearchAction.Navigate(SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES),
+                            onClick = {
+                                context.startActivity(Intent(context, SettingsActivity::class.java).apply {
+                                    putExtra("open_page", "local_lyrics")
+                                })
+                            }
+                        ),
+                    ),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
             }
             if (useTwoPane) {

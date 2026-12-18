@@ -57,13 +57,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted as MaterialFormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted as MaterialFormatListBulletedOutlined
 import androidx.compose.material.icons.filled.Home as MaterialHome
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings as MaterialSettings
 import androidx.compose.material.icons.outlined.Home as MaterialHomeOutlined
 import androidx.compose.material.icons.outlined.Settings as MaterialSettingsOutlined
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider as Material3VerticalDivider
@@ -76,6 +79,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,6 +94,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.islandlyrics.R
+import kotlinx.coroutines.launch
 import com.example.islandlyrics.feature.main.MainActivity
 import com.example.islandlyrics.feature.parserrule.ParserRuleActivity
 import com.example.islandlyrics.feature.settings.SettingsActivity
@@ -488,9 +493,11 @@ fun MiuixTopLevelNavigationRail(
 fun MaterialTopLevelNavigationRail(
     currentDestination: TopLevelDestination,
     onNavigate: (TopLevelDestination) -> Unit,
+    expandable: Boolean = false,
     expanded: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val scope = rememberCoroutineScope()
     val railColor = MaterialTheme.colorScheme.surfaceContainerLow
     val railInsets = WindowInsets.systemBars
         .only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
@@ -508,6 +515,26 @@ fun MaterialTopLevelNavigationRail(
             colors = WideNavigationRailDefaults.colors(containerColor = railColor),
             windowInsets = railInsets,
             arrangement = Arrangement.Center,
+            header = if (expandable) {
+                {
+                    val isExpanded = railState.targetValue == WideNavigationRailValue.Expanded
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                if (isExpanded) railState.collapse() else railState.expand()
+                            }
+                        },
+                        modifier = Modifier.padding(start = 16.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isExpanded) Icons.AutoMirrored.Filled.MenuOpen else Icons.Filled.Menu,
+                            contentDescription = null,
+                        )
+                    }
+                }
+            } else {
+                null
+            },
         ) {
             TopLevelDestination.entries.forEach { destination ->
                 val selected = currentDestination == destination

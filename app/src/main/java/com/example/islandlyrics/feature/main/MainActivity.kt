@@ -89,6 +89,7 @@ import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.feature.settings.ReleaseDialogMode
 import com.example.islandlyrics.feature.settings.ReleaseDialogState
 import com.example.islandlyrics.feature.settings.material.AboutScreen
+import com.example.islandlyrics.feature.settings.material.LocalMaterialRelatedSettingsNavigator
 import com.example.islandlyrics.feature.settings.material.SettingsScreen
 import com.example.islandlyrics.feature.settings.material.CommunityScreen
 import com.example.islandlyrics.feature.settings.material.LocalLyricDirectoriesScreen
@@ -458,6 +459,9 @@ class MainActivity : BaseActivity() {
         fun popPage() {
             if (pageStack.isNotEmpty()) pageStack.removeAt(pageStack.lastIndex)
         }
+        fun handleNavigate(action: SettingsSearchAction.Navigate) {
+            action.toAppPage()?.let(::pushPage)
+        }
 
         androidx.compose.runtime.LaunchedEffect(pagerState.currentPage) {
             if (pageStack.isEmpty()) bottomBarVisible = true
@@ -470,6 +474,7 @@ class MainActivity : BaseActivity() {
         val showNavigationRail = layoutInfo.useNavigationRail && !topIsFullScreenLyrics
         val showBottomBar = hasBottomBar && targetBottomBarVisible
 
+        CompositionLocalProvider(LocalMaterialRelatedSettingsNavigator provides ::handleNavigate) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -484,6 +489,7 @@ class MainActivity : BaseActivity() {
                             pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
                         }
                     },
+                    expandable = layoutInfo.showNavigationRailToggle,
                     expanded = layoutInfo.expandNavigationRailByDefault,
                 )
             }
@@ -597,7 +603,22 @@ class MainActivity : BaseActivity() {
                                                     )
                                                 },
                                                 endPane = {
-                                                    CompositionLocalProvider(LocalAdaptiveHasStartRail provides true) {
+                                                    val handleEndPaneNavigate: (SettingsSearchAction.Navigate) -> Unit = { action ->
+                                                        action.toAppPage()?.let { targetPage ->
+                                                            if (targetPage is AppPage.LocalLyricDirectory ||
+                                                                targetPage is AppPage.LogViewer ||
+                                                                targetPage is AppPage.ParserRuleEditor
+                                                            ) {
+                                                                navViewModel.settingsDetailSubStack.add(targetPage)
+                                                            } else {
+                                                                selectSettingsDetail(targetPage)
+                                                            }
+                                                        }
+                                                    }
+                                                    CompositionLocalProvider(
+                                                        LocalAdaptiveHasStartRail provides true,
+                                                        LocalMaterialRelatedSettingsNavigator provides handleEndPaneNavigate,
+                                                    ) {
                                                         Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
                                                             key(activeDetail) {
                                                                 MaterialAppPage(
@@ -613,18 +634,7 @@ class MainActivity : BaseActivity() {
                                                                     onPushPage = { pushed ->
                                                                         navViewModel.settingsDetailSubStack.add(pushed)
                                                                     },
-                                                                    onNavigate = { action ->
-                                                                        action.toAppPage()?.let { targetPage ->
-                                                                            if (targetPage is AppPage.LocalLyricDirectory ||
-                                                                                targetPage is AppPage.LogViewer ||
-                                                                                targetPage is AppPage.ParserRuleEditor
-                                                                            ) {
-                                                                                navViewModel.settingsDetailSubStack.add(targetPage)
-                                                                            } else {
-                                                                                selectSettingsDetail(targetPage)
-                                                                            }
-                                                                        }
-                                                                    }
+                                                                    onNavigate = handleEndPaneNavigate
                                                                 )
                                                             }
                                                         }
@@ -685,12 +695,13 @@ class MainActivity : BaseActivity() {
                                 page = page,
                                 onBack = ::popPage,
                                 onPushPage = ::pushPage,
-                                onNavigate = { action -> action.toAppPage()?.let(::pushPage) }
+                                onNavigate = ::handleNavigate
                             )
                         }
                     )
                 }
             }
+        }
         }
     }
 
@@ -1376,7 +1387,11 @@ class MainActivity : BaseActivity() {
             AppPage.OnlineLyricDebug -> OnlineLyricDebugScreen(onBack = onBack, showBackButton = showBackButton)
             is AppPage.LastFm -> LastFmSettingsScreen(onBack = onBack, showBackButton = showBackButton, targetItemKey = page.targetItemKey)
             AppPage.AppleMusic -> AppleMusicSettingsScreen(onBack = onBack, showBackButton = showBackButton)
-            AppPage.ParserRules -> ParserRuleScreen(onBack = onBack, showBackButton = showBackButton)
+            AppPage.ParserRules -> ParserRuleScreen(
+                onBack = onBack,
+                showBackButton = showBackButton,
+                onOpenFaq = { onPushPage(AppPage.Faq) },
+            )
             AppPage.CacheManagement -> CacheManagementScreen(onBack = onBack, showBackButton = showBackButton)
             is AppPage.Lab -> LabScreen(
                 onBack = onBack, targetItemKey = page.targetItemKey,

@@ -131,7 +131,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.example.islandlyrics.R
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.lastfm.LOCAL_LISTENING_SEARCH_TARGET
+import com.example.islandlyrics.feature.settings.material.LocalMaterialRelatedSettingsNavigator
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryRow
 import com.example.islandlyrics.feature.lastfm.ListeningCardHorizontalPadding
@@ -938,12 +941,17 @@ private fun MaterialAccountOverlay(
                     )
                 }
                 item {
+                    val relatedNavigate = LocalMaterialRelatedSettingsNavigator.current
                     ListItem(
                         headlineContent = { Text(permissionsTitle) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable(role = Role.Button) {
                             sync.closeOverlay()
-                            sync.openPlayerPermissions(context)
+                            if (relatedNavigate != null) {
+                                relatedNavigate(SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES))
+                            } else {
+                                sync.openPlayerPermissions(context)
+                            }
                         },
                     )
                 }
