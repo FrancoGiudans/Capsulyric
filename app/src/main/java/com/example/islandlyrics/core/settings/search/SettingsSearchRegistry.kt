@@ -535,7 +535,6 @@ object SettingsSearchRegistry {
                 "词曲作者", "作词作曲", "Written by", "songwriters", "writers",
                 "交替演唱", "对唱", "右对齐", "duet", "alternating vocals",
             ),
-            supportedVariants = setOf(SettingsUiVariant.MIUIX),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.APP_UI,
                 tab = CustomSettingsTab.APP_UI,
