@@ -23,6 +23,7 @@
 package com.example.islandlyrics.feature.mediacontrol.material
 
 import android.content.Context
+import com.example.islandlyrics.BuildConfig
 import com.example.islandlyrics.R
 import com.example.islandlyrics.runtime.media.MediaSessionVisibilityBridge
 import com.example.islandlyrics.runtime.media.openMediaApp
@@ -34,6 +35,7 @@ import com.example.islandlyrics.runtime.service.MediaMonitorService
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
 import com.example.islandlyrics.feature.main.HomeLyricPreviewDisplay
 import com.example.islandlyrics.feature.main.rememberHighlightedLyricPreview
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
@@ -85,6 +87,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -156,7 +160,9 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
     
     // Repo for lyrics
     val repo = remember { LyricRepository.getInstance() }
+    val hostLifecycleOwner = LocalLifecycleOwner.current
     val repoMetadata by repo.liveMetadata.observeAsState()
+    val repoAlbumArt by repo.liveAlbumArt.observeAsState()
     val mediaCards = rememberMediaSessionCards(enabledControllers, repoMetadata)
     val whitelistedControllers = mediaCards.controllers
 
@@ -165,6 +171,9 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
     val repoParsedLyrics by repo.liveParsedLyrics.observeAsState()
     val repoCurrentLine by repo.liveCurrentLine.observeAsState()
     val previewWordLine = HomeLyricPreviewDisplay.wordLine(repoCurrentLine, repoParsedLyrics, repoLyric)
+    val previewSidecarTimings = remember(repoParsedLyrics, previewWordLine) {
+        repoParsedLyrics?.sidecarTimings?.forLine(previewWordLine)
+    }
     val repoLyricResolveState by repo.liveLyricResolveState.observeAsState(LyricRepository.LyricResolveState.PENDING)
     val homeLyricPreviewModes = remember { HomeLyricPreviewDisplay.read(AppPreferences.of(context)) }
     val repoNextLine = remember(repoParsedLyrics, repoCurrentLine) {
@@ -370,15 +379,17 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
                         }
 
                         // Small info icon for status
-                        IconButton(onClick = {
-                            Toast.makeText(context, "$statusMessage (Whitelisted: ${enabledControllers.size})", Toast.LENGTH_SHORT).show()
-                        }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_info),
-                                contentDescription = "Status",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
+                        if (BuildConfig.DEBUG) {
+                            IconButton(onClick = {
+                                Toast.makeText(context, "$statusMessage (Whitelisted: ${enabledControllers.size})", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_info),
+                                    contentDescription = "Status",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
 
@@ -410,14 +421,18 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
                                 controller = controller,
                                 context = context,
                                 isPrimary = isPrimary,
+                                primaryMetadata = repoMetadata.takeIf { isPrimary },
+                                primaryAlbumArt = repoAlbumArt.takeIf { isPrimary },
                                 primaryLyric = homeLyricPreview.takeIf { isPrimary },
                                 primaryWordLine = previewWordLine.takeIf { isPrimary },
+                                primarySidecarTimings = previewSidecarTimings.takeIf { isPrimary },
                                 primaryHasTimeline = isPrimary && repoParsedLyrics?.lines?.isNotEmpty() == true,
                                 primaryLyricResolveState = repoLyricResolveState,
                                 primaryProgress = if (isPrimary) repoProgress else null,
                                 primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                                 primaryIsInstrumental = isPrimary && isCurrentTrackInstrumental,
                                 showOnlineLyricRematch = isPrimary && showOnlineLyricRematch,
+                                hostLifecycleOwner = hostLifecycleOwner,
                                 minCardHeight = minCardHeight,
                                 onContentHeightMeasured = { measured ->
                                     if (pageHeights[controller.sessionToken] != measured) {
@@ -425,6 +440,7 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
                                     }
                                 },
                                 compactLandscape = isCompactLandscape,
+                                onOpenApp = triggerDismiss,
                                 onOpenOnlineLyricRematch = {
                                     context.startActivity(Intent(context, OnlineLyricDebugActivity::class.java))
                                     triggerDismiss()
@@ -482,21 +498,25 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MediaSessionCard(
-    controller: MediaController, 
+    controller: MediaController,
     context: Context,
-
     isPrimary: Boolean,
+    primaryMetadata: LyricRepository.MediaInfo?,
+    primaryAlbumArt: Bitmap?,
     primaryLyric: HomeLyricPreviewDisplay.Preview?,
     primaryWordLine: LyricLine?,
+    primarySidecarTimings: LineSidecarTimings?,
     primaryHasTimeline: Boolean,
     primaryLyricResolveState: LyricRepository.LyricResolveState,
     primaryProgress: LyricRepository.PlaybackProgress?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
     showOnlineLyricRematch: Boolean,
+    hostLifecycleOwner: LifecycleOwner,
     minCardHeight: Dp = 0.dp,
     onContentHeightMeasured: (Int) -> Unit = {},
     compactLandscape: Boolean = false,
+    onOpenApp: () -> Unit = {},
     onOpenOnlineLyricRematch: () -> Unit
 ) {
     var playbackState by remember(controller) { mutableStateOf(controller.playbackState) }
@@ -550,14 +570,18 @@ private fun MediaSessionCard(
         artist = finalArtist
     }
 
-    val albumArtBitmap = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+    val albumArtBitmap = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        ?: primaryAlbumArt
     val appName = remember(pkg) { ParserRuleHelper.getAppNameForPackage(context, pkg) }
     val appIcon = remember(pkg) {
         try {
             val pm = context.packageManager
             val drawable = pm.getApplicationIcon(pkg)
             (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: run {
-                val bmp = Bitmap.createBitmap(drawable.intrinsicWidth, drawable.intrinsicHeight, Bitmap.Config.ARGB_8888)
+                val w = drawable.intrinsicWidth.coerceAtLeast(1)
+                val h = drawable.intrinsicHeight.coerceAtLeast(1)
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val canvas = android.graphics.Canvas(bmp)
                 drawable.setBounds(0, 0, canvas.width, canvas.height)
                 drawable.draw(canvas)
@@ -568,14 +592,23 @@ private fun MediaSessionCard(
         }
     }
     val isPlaying = playbackState?.state == PlaybackState.STATE_PLAYING || playbackState?.state == PlaybackState.STATE_BUFFERING
-    val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+    val displayTitle = primaryMetadata?.title?.takeIf { it.isNotBlank() } ?: title
+    val displayArtist = primaryMetadata?.artist?.takeIf { it.isNotBlank() } ?: artist
+    val duration = if (isPrimary) {
+        primaryProgress?.duration?.takeIf { it > 0L }
+            ?: primaryMetadata?.duration?.takeIf { it > 0L }
+            ?: metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)
+            ?: 0L
+    } else {
+        metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+    }
     val position = if (isPrimary) primaryProgress?.position ?: 0L else playbackState?.position ?: 0L
     val sessionStateKey = buildString {
         append(pkg)
         append('|')
-        append(title)
+        append(displayTitle)
         append('|')
-        append(artist)
+        append(displayArtist)
     }
     var pendingSeekPosition by remember(sessionStateKey) { mutableLongStateOf(-1L) }
     var pendingSeekStartedAt by remember(sessionStateKey) { mutableLongStateOf(0L) }
@@ -602,7 +635,7 @@ private fun MediaSessionCard(
                 .heightIn(min = minCardHeight)
                 .background(cardBackgroundColor)
         ) {
-            val openApp = { openMediaApp(context, controller, appName) }
+            val openApp = { openMediaApp(context, controller, appName, onOpened = onOpenApp) }
             val primaryStatus = when {
                 isPrimary && primaryIsInstrumental -> stringResource(R.string.main_instrumental_marked)
                 isPrimary && !primaryLyricSource.isNullOrBlank() ->
@@ -737,7 +770,7 @@ private fun MediaSessionCard(
                     }
                     Spacer(modifier = Modifier.height(if (compactLandscape) 6.dp else 10.dp))
                     Text(
-                        text = title,
+                        text = displayTitle,
                         style = if (compactLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -745,7 +778,7 @@ private fun MediaSessionCard(
                     )
                     Spacer(modifier = Modifier.height(if (compactLandscape) 2.dp else 4.dp))
                     Text(
-                        text = artist,
+                        text = displayArtist,
                         style = if (compactLandscape) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -764,28 +797,56 @@ private fun MediaSessionCard(
                 }
             }
 
+            val displayedPositionMs = if (isDragging && duration > 0L) {
+                (dragProgress * duration).toLong()
+            } else {
+                effectivePosition
+            }
+
             @Composable
             fun ProgressBar() {
-                MaterialMediaProgressBar(
-                    value = currentProgress,
-                    enabled = duration > 0,
-                    isPlaying = isPlaying,
-                    isDragging = isDragging,
-                    onValueChange = {
-                        isDragging = true
-                        dragProgress = it
-                    },
-                    onValueChangeFinished = {
-                        if (duration > 0) {
-                            seekOriginPosition = position
-                            pendingSeekPosition = (dragProgress * duration).toLong()
-                            pendingSeekStartedAt = SystemClock.elapsedRealtime()
-                            controller.transportControls.seekTo(pendingSeekPosition)
-                        }
-                        isDragging = false
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    MaterialMediaProgressBar(
+                        value = currentProgress,
+                        enabled = duration > 0,
+                        isPlaying = isPlaying,
+                        isDragging = isDragging,
+                        onValueChange = {
+                            isDragging = true
+                            dragProgress = it
+                        },
+                        onValueChangeFinished = {
+                            if (duration > 0) {
+                                seekOriginPosition = position
+                                pendingSeekPosition = (dragProgress * duration).toLong()
+                                pendingSeekStartedAt = SystemClock.elapsedRealtime()
+                                controller.transportControls.seekTo(pendingSeekPosition)
+                            }
+                            isDragging = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val timestampStyle = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum",
+                        )
+                        Text(
+                            text = formatPlaybackTime(displayedPositionMs),
+                            style = timestampStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = formatPlaybackTime(duration),
+                            style = timestampStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
 
             @Composable
@@ -853,8 +914,10 @@ private fun MediaSessionCard(
                             preview = primaryLyric,
                             fallbackLyric = parsedLyricFromTitle,
                             wordLine = primaryWordLine,
+                            sidecarTimings = primarySidecarTimings,
                             playbackState = playbackState,
                             fallbackPositionMs = primaryProgress?.position,
+                            hostLifecycleOwner = hostLifecycleOwner,
                             emptyText = lyricEmptyText,
                             compactLandscape = true
                         )
@@ -891,8 +954,10 @@ private fun MediaSessionCard(
                         preview = primaryLyric,
                         fallbackLyric = parsedLyricFromTitle,
                         wordLine = primaryWordLine,
+                        sidecarTimings = primarySidecarTimings,
                         playbackState = playbackState,
                         fallbackPositionMs = primaryProgress?.position,
+                        hostLifecycleOwner = hostLifecycleOwner,
                         emptyText = lyricEmptyText
                     )
                     if (showOnlineLyricRematch) {
@@ -952,8 +1017,10 @@ private fun MaterialLyricPanel(
     preview: HomeLyricPreviewDisplay.Preview?,
     fallbackLyric: String?,
     wordLine: LyricLine?,
+    sidecarTimings: LineSidecarTimings?,
     playbackState: PlaybackState?,
     fallbackPositionMs: Long?,
+    hostLifecycleOwner: LifecycleOwner,
     emptyText: String,
     compactLandscape: Boolean = false,
 ) {
@@ -992,17 +1059,52 @@ private fun MaterialLyricPanel(
             }
             Spacer(modifier = Modifier.height(8.dp))
             if (!lyric.isNullOrBlank()) {
-                Text(
-                    text = if (preview != null) {
-                        rememberHighlightedLyricPreview(preview, wordLine, lyricColor, playbackState, fallbackPositionMs)
-                    } else {
-                        AnnotatedString(lyric)
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontSize = 18.sp,
-                    lineHeight = 26.sp,
-                    color = lyricColor,
-                )
+                if (preview != null) {
+                    CompositionLocalProvider(LocalLifecycleOwner provides hostLifecycleOwner) {
+                        val highlighted = rememberHighlightedLyricPreview(
+                            preview = preview,
+                            wordLine = wordLine,
+                            color = lyricColor,
+                            playbackState = playbackState,
+                            fallbackPositionMs = fallbackPositionMs,
+                            sidecarTimings = sidecarTimings,
+                        )
+                        if (preview.secondary == null) {
+                            Text(
+                                text = highlighted,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontSize = 18.sp,
+                                lineHeight = 26.sp,
+                                color = lyricColor,
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = highlighted.subSequence(0, preview.primary.length),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontSize = 18.sp,
+                                    lineHeight = 24.sp,
+                                    color = lyricColor,
+                                )
+                                Text(
+                                    text = highlighted.subSequence(preview.primary.length + 1, highlighted.length),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    color = lyricColor.copy(alpha = 0.85f),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = AnnotatedString(lyric),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontSize = 18.sp,
+                        lineHeight = 26.sp,
+                        color = lyricColor,
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.tap_to_copy_hint),

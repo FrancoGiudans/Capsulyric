@@ -25,6 +25,7 @@ package com.example.islandlyrics.feature.main.material
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -120,12 +121,16 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.islandlyrics.R
 import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
 import com.example.islandlyrics.ui.adaptive.AdaptiveWidthItem
@@ -150,7 +155,19 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.feature.main.HomeLyricPreviewDisplay
+import com.example.islandlyrics.feature.main.rememberHighlightedLyricPreview
 import com.example.islandlyrics.feature.main.rememberHomeMediaCards
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
+import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
+
+private enum class BigStatusType {
+    PERMISSION_REQUIRED,
+    CONNECTING,
+    DISCONNECTED,
+    REBIND_FAILED,
+    ACTIVE_PLAYING,
+    ACTIVE_IDLE,
+}
 
 private const val SeekSyncThresholdMs = 250L
 private const val SeekFallbackTimeoutMs = 4000L
@@ -199,6 +216,10 @@ fun MainScreen(
     val repoParsedLyrics by repo.liveParsedLyrics.observeAsState()
     val repoCurrentLine by repo.liveCurrentLine.observeAsState()
     val repoLyricResolveState by repo.liveLyricResolveState.observeAsState(LyricRepository.LyricResolveState.PENDING)
+    val previewWordLine = HomeLyricPreviewDisplay.wordLine(repoCurrentLine, repoParsedLyrics, repoLyric)
+    val previewSidecarTimings = remember(repoParsedLyrics, previewWordLine) {
+        repoParsedLyrics?.sidecarTimings?.forLine(previewWordLine)
+    }
 
     val prefs = remember { AppPreferences.of(context) }
     val onlineLyricCacheStore = remember(context) { OnlineLyricCacheStore(context) }
@@ -257,34 +278,112 @@ fun MainScreen(
     val mediaCards = rememberHomeMediaCards(repoMetadata)
     val whitelistedSessions = mediaCards.controllers
 
-    val listenerEnabled = remember(Unit) {
-        val listeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-        listeners?.contains(context.packageName) == true
+    var listenerEnabled by remember {
+        mutableStateOf(
+            Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+                ?.contains(context.packageName) == true
+        )
     }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val listeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+                listenerEnabled = listeners?.contains(context.packageName) == true
+                MediaMonitorService.triggerRecheck()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        MediaMonitorService.triggerRecheck()
+    }
+
     val serviceConnectionState by MediaMonitorService.connectionStateFlow.collectAsState()
     val serviceConnected = serviceConnectionState == MediaMonitorService.ConnectionState.CONNECTED
     val serviceConnecting = serviceConnectionState == MediaMonitorService.ConnectionState.CONNECTING
-    val statusText = when {
-        !listenerEnabled -> stringResource(R.string.main_status_permission_required)
-        serviceConnecting -> stringResource(R.string.main_status_connecting)
-        whitelistedSessions.isNotEmpty() -> {
-            if (repoPlaying || repoMetadata != null) {
-                val rawPackage = repoLyric?.sourceApp ?: repoMetadata?.packageName ?: whitelistedSessions.firstOrNull()?.packageName
-                val sourceName = rawPackage?.let { ParserRuleHelper.getAppNameForPackage(context, it) }
-                    ?: stringResource(R.string.main_music_app_fallback)
-                stringResource(R.string.main_status_connecting_fmt, sourceName)
-            } else {
-                stringResource(R.string.main_status_session_count_fmt, whitelistedSessions.size)
-            }
+    val coroutineScope = rememberCoroutineScope()
+    var isRebinding by remember { mutableStateOf(false) }
+    var rebindAttempts by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(serviceConnectionState) {
+        if (serviceConnectionState == MediaMonitorService.ConnectionState.CONNECTED) {
+            isRebinding = false
+            rebindAttempts = 0
         }
-        !serviceConnected -> stringResource(R.string.main_status_service_disconnected)
-        else -> stringResource(R.string.main_status_service_ready)
     }
 
+    val handleRebind: () -> Unit = {
+        isRebinding = true
+        rebindAttempts++
+        MediaMonitorService.requestRebind(context)
+        onStatusCardTap()
+        coroutineScope.launch {
+            delay(800)
+            if (!MediaMonitorService.isConnected) {
+                MediaMonitorService.forceRebind(context)
+            }
+            delay(1200)
+            isRebinding = false
+        }
+    }
+
+    val openPermissionSettings: () -> Unit = {
+        try {
+            context.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+        } catch (_: Exception) {}
+    }
+
+    val currentStatusType = when {
+        !listenerEnabled -> BigStatusType.PERMISSION_REQUIRED
+        isRebinding || serviceConnecting -> BigStatusType.CONNECTING
+        serviceConnectionState == MediaMonitorService.ConnectionState.DISCONNECTED && rebindAttempts >= 2 -> BigStatusType.REBIND_FAILED
+        serviceConnectionState == MediaMonitorService.ConnectionState.DISCONNECTED -> BigStatusType.DISCONNECTED
+        whitelistedSessions.isNotEmpty() && (repoPlaying || repoMetadata != null) -> BigStatusType.ACTIVE_PLAYING
+        else -> BigStatusType.ACTIVE_IDLE
+    }
+
+    val (statusText, statusDetail, statusOnTap) = when (currentStatusType) {
+        BigStatusType.PERMISSION_REQUIRED -> Triple(
+            stringResource(R.string.main_status_permission_required),
+            stringResource(R.string.main_status_permission_detail),
+            openPermissionSettings
+        )
+        BigStatusType.CONNECTING -> Triple(
+            stringResource(R.string.main_status_connecting),
+            stringResource(R.string.main_status_connecting_detail),
+            null
+        )
+        BigStatusType.DISCONNECTED -> Triple(
+            stringResource(R.string.main_status_disconnected_title),
+            stringResource(R.string.main_status_tap_to_reconnect),
+            handleRebind
+        )
+        BigStatusType.REBIND_FAILED -> Triple(
+            stringResource(R.string.main_status_rebind_failed_title),
+            stringResource(R.string.main_status_open_settings),
+            openPermissionSettings
+        )
+        BigStatusType.ACTIVE_PLAYING -> {
+            val rawPackage = repoLyric?.sourceApp ?: repoMetadata?.packageName ?: whitelistedSessions.firstOrNull()?.packageName
+            val sourceName = rawPackage?.let { ParserRuleHelper.getAppNameForPackage(context, it) }
+                ?: stringResource(R.string.main_music_app_fallback)
+            Triple(stringResource(R.string.main_status_connecting_fmt, sourceName), null, null)
+        }
+        BigStatusType.ACTIVE_IDLE -> {
+            val title = if (whitelistedSessions.isNotEmpty()) {
+                stringResource(R.string.main_status_session_count_fmt, whitelistedSessions.size)
+            } else {
+                stringResource(R.string.main_status_service_ready)
+            }
+            Triple(title, null, null)
+        }
+    }
 
     val layoutInfo = LocalAppWindowLayout.current
     val layoutDirection = LocalLayoutDirection.current
-    val coroutineScope = rememberCoroutineScope()
     val useTwoPane = layoutInfo.tier == WindowSizeTier.CompactLandscape ||
         layoutInfo.tier == WindowSizeTier.Expanded ||
         layoutInfo.tier == WindowSizeTier.ExtraLarge
@@ -300,7 +399,7 @@ fun MainScreen(
             isOnlineLyricSource(repoLyric?.apiPath) ||
             isOnlineLyricSource(repoParsedLyrics?.apiPath) ||
             (repoLyric?.lyric.isNullOrBlank() && repoParsedLyrics?.lines.isNullOrEmpty()))
-    val primaryLyricText = HomeLyricPreviewDisplay.previewText(
+    val primaryLyricPreview = HomeLyricPreviewDisplay.preview(
         modes = homeLyricPreviewDisplayModes,
         currentLine = repoCurrentLine,
         lyricInfo = repoLyric,
@@ -391,8 +490,9 @@ fun MainScreen(
                     ) {
                         StatusPill(
                             statusText = statusText,
+                            statusDetail = statusDetail,
                             isActive = listenerEnabled && serviceConnected,
-                            onTap = if (!serviceConnected && listenerEnabled) onStatusCardTap else null
+                            onTap = statusOnTap
                         )
                         SectionLabel(
                             title = stringResource(R.string.main_now_playing_title),
@@ -437,7 +537,9 @@ fun MainScreen(
                                     compactLandscape = compactLandscape,
                                     primaryToken = mediaCards.primaryToken,
                                     primaryMetadata = repoMetadata,
-                                    primaryLyricText = primaryLyricText,
+                                    primaryLyricPreview = primaryLyricPreview,
+                                    primaryWordLine = previewWordLine,
+                                    primarySidecarTimings = previewSidecarTimings,
                                     primaryLyricSource = primaryLyricSourceText,
                                     primaryIsInstrumental = isCurrentTrackInstrumental,
                                     primaryHasTimeline = repoParsedLyrics?.lines?.isNotEmpty() == true,
@@ -469,8 +571,9 @@ fun MainScreen(
                     AdaptiveWidthItem {
                         StatusPill(
                             statusText = statusText,
+                            statusDetail = statusDetail,
                             isActive = listenerEnabled && serviceConnected,
-                            onTap = if (!serviceConnected && listenerEnabled) onStatusCardTap else null
+                            onTap = statusOnTap
                         )
                     }
                 }
@@ -495,7 +598,9 @@ fun MainScreen(
                                 compactLandscape = false,
                                 primaryToken = mediaCards.primaryToken,
                                 primaryMetadata = repoMetadata,
-                                primaryLyricText = primaryLyricText,
+                                primaryLyricPreview = primaryLyricPreview,
+                                primaryWordLine = previewWordLine,
+                                primarySidecarTimings = previewSidecarTimings,
                                 primaryLyricSource = primaryLyricSourceText,
                                 primaryIsInstrumental = isCurrentTrackInstrumental,
                                 primaryHasTimeline = repoParsedLyrics?.lines?.isNotEmpty() == true,
@@ -521,7 +626,9 @@ private fun MaterialSessionPagerSection(
     compactLandscape: Boolean,
     primaryToken: Any?,
     primaryMetadata: LyricRepository.MediaInfo?,
-    primaryLyricText: String?,
+    primaryLyricPreview: HomeLyricPreviewDisplay.Preview?,
+    primaryWordLine: LyricLine?,
+    primarySidecarTimings: LineSidecarTimings?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
     primaryHasTimeline: Boolean,
@@ -554,7 +661,9 @@ private fun MaterialSessionPagerSection(
                 controller = controller,
                 isPrimary = isPrimary,
                 primaryMetadata = if (isPrimary) primaryMetadata else null,
-                primaryLyric = if (isPrimary) primaryLyricText else null,
+                primaryLyric = if (isPrimary) primaryLyricPreview else null,
+                primaryWordLine = if (isPrimary) primaryWordLine else null,
+                primarySidecarTimings = if (isPrimary) primarySidecarTimings else null,
                 primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                 primaryIsInstrumental = isPrimary && primaryIsInstrumental,
                 primaryHasTimeline = isPrimary && primaryHasTimeline,
@@ -680,6 +789,7 @@ private fun MaterialHomeSessionSelectorCard(
 @Composable
 private fun StatusPill(
     statusText: String,
+    statusDetail: String? = null,
     isActive: Boolean,
     onTap: (() -> Unit)?,
 ) {
@@ -700,11 +810,20 @@ private fun StatusPill(
                 drawCircle(color = if (isActive) activeDotColor else inactiveDotColor)
             }
             Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (!statusDetail.isNullOrBlank()) {
+                    Text(
+                        text = statusDetail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }
@@ -763,7 +882,9 @@ private fun MediaSessionCard(
     controller: MediaController,
     isPrimary: Boolean,
     primaryMetadata: LyricRepository.MediaInfo?,
-    primaryLyric: String?,
+    primaryLyric: HomeLyricPreviewDisplay.Preview?,
+    primaryWordLine: LyricLine?,
+    primarySidecarTimings: LineSidecarTimings?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
     primaryHasTimeline: Boolean,
@@ -811,7 +932,7 @@ private fun MediaSessionCard(
         localMetadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: localMetadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
     }
-    val lyric = if (isPrimary) primaryLyric?.takeIf { it.isNotBlank() } else null
+    val lyric = if (isPrimary) primaryLyric else null
     val duration = if (isPrimary) {
         primaryProgress?.duration ?: primaryMetadata?.duration
         ?: localMetadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
@@ -1054,7 +1175,11 @@ private fun MediaSessionCard(
 
             val lyricPanelContent: @Composable () -> Unit = {
                 LyricPanel(
-                    lyric = lyric,
+                    preview = lyric,
+                    wordLine = primaryWordLine,
+                    sidecarTimings = primarySidecarTimings,
+                    playbackState = localPlaybackState,
+                    fallbackPositionMs = primaryProgress?.position,
                     emptyText = if (isPrimary) {
                         when {
                             primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
@@ -1189,11 +1314,17 @@ private fun MediaSessionCard(
 
 @Composable
 private fun LyricPanel(
-    lyric: String?,
+    preview: HomeLyricPreviewDisplay.Preview?,
+    wordLine: LyricLine?,
+    sidecarTimings: LineSidecarTimings?,
+    playbackState: PlaybackState?,
+    fallbackPositionMs: Long?,
     emptyText: String,
 ) {
     val context = LocalContext.current
     val copiedText = stringResource(R.string.toast_copied)
+    val lyricText = preview?.text?.takeIf { it.isNotBlank() }
+    val lyricColor = MaterialTheme.colorScheme.primary
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1201,8 +1332,8 @@ private fun LyricPanel(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 118.dp)
-            .clickable(enabled = !lyric.isNullOrBlank()) {
-                lyric?.let {
+            .clickable(enabled = !lyricText.isNullOrBlank()) {
+                lyricText?.let {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("Lyric", it))
                     Toast.makeText(context, copiedText, Toast.LENGTH_SHORT).show()
@@ -1211,20 +1342,47 @@ private fun LyricPanel(
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(imageVector = Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                Icon(imageVector = Icons.Filled.AutoAwesome, contentDescription = null, tint = lyricColor, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(text = stringResource(R.string.main_current_lyric_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(modifier = Modifier.height(8.dp))
             when {
-                !lyric.isNullOrBlank() -> {
-                    Text(
-                        text = lyric,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontSize = 18.sp,
-                        lineHeight = 26.sp,
-                        color = MaterialTheme.colorScheme.primary
+                preview != null && !lyricText.isNullOrBlank() -> {
+                    val highlighted = rememberHighlightedLyricPreview(
+                        preview = preview,
+                        wordLine = wordLine,
+                        color = lyricColor,
+                        playbackState = playbackState,
+                        fallbackPositionMs = fallbackPositionMs,
+                        sidecarTimings = sidecarTimings,
                     )
+                    if (preview.secondary == null) {
+                        Text(
+                            text = highlighted,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 18.sp,
+                            lineHeight = 26.sp,
+                            color = lyricColor,
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = highlighted.subSequence(0, preview.primary.length),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontSize = 18.sp,
+                                lineHeight = 24.sp,
+                                color = lyricColor,
+                            )
+                            Text(
+                                text = highlighted.subSequence(preview.primary.length + 1, highlighted.length),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontSize = 15.sp,
+                                lineHeight = 20.sp,
+                                color = lyricColor.copy(alpha = 0.85f),
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(text = stringResource(R.string.tap_to_copy_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
