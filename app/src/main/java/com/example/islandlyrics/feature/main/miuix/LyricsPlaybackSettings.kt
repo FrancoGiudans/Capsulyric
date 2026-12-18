@@ -7,6 +7,7 @@ package com.example.islandlyrics.feature.main.miuix
 
 import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.example.islandlyrics.R
 import com.example.islandlyrics.ui.miuix.preference.BlurOverlayDropdownPreference
@@ -20,6 +21,7 @@ import kotlin.math.roundToInt
 internal fun LyricsPlaybackSettings(
     prefs: SharedPreferences,
     renderInRootScaffold: Boolean = true,
+    settingModifier: @Composable (String) -> Modifier = { Modifier },
 ) {
     val settings = listOf(
         LyricsPlaybackPreference.AlbumProgress to R.string.settings_fullscreen_playback_album_progress,
@@ -48,6 +50,7 @@ internal fun LyricsPlaybackSettings(
             },
             checked = preference.observe(prefs),
             onCheckedChange = { preference.set(prefs, it) },
+            modifier = settingModifier(preference.settingKey),
         )
     }
     val typography = LyricsPlaybackTypography.observe(prefs)
@@ -61,6 +64,7 @@ internal fun LyricsPlaybackSettings(
         showKeyPoints = false,
         hapticEffect = SliderDefaults.SliderHapticEffect.Step,
         onValueChange = { LyricsPlaybackTypography.setSize(prefs, it.roundToInt()) },
+        modifier = settingModifier(LyricsPlaybackTypography.TextSizeSettingKey),
     )
     BlurOverlayDropdownPreference(
         title = stringResource(R.string.settings_floating_text_weight),
@@ -69,6 +73,7 @@ internal fun LyricsPlaybackSettings(
         onSelectedIndexChange = { index ->
             LyricsPlaybackTypography.setWeight(prefs, FloatingLyricsTextWeight.entries[index])
         },
+        modifier = settingModifier(LyricsPlaybackTypography.TextWeightSettingKey),
         renderInRootScaffold = renderInRootScaffold,
     )
 }

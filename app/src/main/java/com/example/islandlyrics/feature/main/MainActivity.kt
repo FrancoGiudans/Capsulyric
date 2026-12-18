@@ -43,9 +43,11 @@ import com.example.islandlyrics.feature.customsettings.miuix.MiuixCustomSettings
 import com.example.islandlyrics.feature.customsettings.material.AppUiScreen
 import com.example.islandlyrics.feature.customsettings.material.CapsuleNotificationScreen
 import com.example.islandlyrics.feature.customsettings.material.DesktopLyricsScreen
+import com.example.islandlyrics.feature.customsettings.material.FullscreenPlaybackSettingsScreen
 import com.example.islandlyrics.feature.customsettings.miuix.MiuixAppUiScreen
 import com.example.islandlyrics.feature.customsettings.miuix.MiuixCapsuleNotificationScreen
 import com.example.islandlyrics.feature.customsettings.miuix.MiuixDesktopLyricsScreen
+import com.example.islandlyrics.feature.customsettings.miuix.MiuixFullscreenPlaybackSettingsScreen
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
@@ -606,6 +608,7 @@ class MainActivity : BaseActivity() {
                                                         onOpenCustomSettings = { selectSettingsDetail(AppPage.CustomSettings()) },
                                                         onOpenCapsuleNotification = { selectSettingsDetail(AppPage.CapsuleNotification()) },
                                                         onOpenDesktopLyrics = { selectSettingsDetail(AppPage.DesktopLyrics()) },
+                                                        onOpenFullscreenPlayback = { selectSettingsDetail(AppPage.FullscreenPlayback()) },
                                                         onOpenCommunity = { selectSettingsDetail(AppPage.Community) },
                                                         onOpenFaq = { selectSettingsDetail(AppPage.Faq) },
                                                         onOpenAbout = { selectSettingsDetail(AppPage.About) },
@@ -678,6 +681,7 @@ class MainActivity : BaseActivity() {
                                                 },
                                                 onOpenCapsuleNotification = { pushPage(AppPage.CapsuleNotification()) },
                                                 onOpenDesktopLyrics = { pushPage(AppPage.DesktopLyrics()) },
+                                                onOpenFullscreenPlayback = { pushPage(AppPage.FullscreenPlayback()) },
                                                 onOpenCommunity = { pushPage(AppPage.Community) },
                                                 onOpenFaq = { pushPage(AppPage.Faq) },
                                                 onOpenAbout = { pushPage(AppPage.About) },
@@ -1019,6 +1023,7 @@ class MainActivity : BaseActivity() {
                                                                         onOpenCustomSettings = { selectSettingsDetail(AppPage.CustomSettings()) },
                                                                         onOpenCapsuleNotification = { selectSettingsDetail(AppPage.CapsuleNotification()) },
                                                                         onOpenDesktopLyrics = { selectSettingsDetail(AppPage.DesktopLyrics()) },
+                                                                        onOpenFullscreenPlayback = { selectSettingsDetail(AppPage.FullscreenPlayback()) },
                                                                         onOpenCommunity = { selectSettingsDetail(AppPage.Community) },
                                                                         onOpenFaq = { selectSettingsDetail(AppPage.Faq) },
                                                                         onOpenAbout = { selectSettingsDetail(AppPage.About) },
@@ -1089,6 +1094,7 @@ class MainActivity : BaseActivity() {
                                                             },
                                                             onOpenCapsuleNotification = { pushPage(AppPage.CapsuleNotification()) },
                                                             onOpenDesktopLyrics = { pushPage(AppPage.DesktopLyrics()) },
+                                                            onOpenFullscreenPlayback = { pushPage(AppPage.FullscreenPlayback()) },
                                                             onOpenCommunity = { pushPage(AppPage.Community) },
                                                             onOpenFaq = { pushPage(AppPage.Faq) },
                                                             onOpenAbout = { pushPage(AppPage.About) },
@@ -1402,6 +1408,9 @@ class MainActivity : BaseActivity() {
             is AppPage.DesktopLyrics -> DesktopLyricsScreen(
                 onBack = onBack, targetItemKey = page.targetItemKey, onNavigate = onNavigate, showBackButton = showBackButton
             )
+            is AppPage.FullscreenPlayback -> FullscreenPlaybackSettingsScreen(
+                onBack = onBack, targetItemKey = page.targetItemKey, onNavigate = onNavigate, showBackButton = showBackButton
+            )
             AppPage.Community -> CommunityScreen(onBack = onBack, showBackButton = showBackButton)
             AppPage.LocalLyricDirectories -> LocalLyricDirectoriesScreen(
                 onBack = onBack,
@@ -1536,6 +1545,12 @@ class MainActivity : BaseActivity() {
                 onNavigate = onNavigate,
                 showBackButton = showBackButton,
             )
+            is AppPage.FullscreenPlayback -> MiuixFullscreenPlaybackSettingsScreen(
+                onBack = onBack,
+                targetItemKey = page.targetItemKey,
+                onNavigate = onNavigate,
+                showBackButton = showBackButton,
+            )
             AppPage.Community -> MiuixCommunityScreen(onBack = onBack, showBackButton = showBackButton)
             AppPage.LocalLyricDirectories -> MiuixLocalLyricDirectoriesScreen(
                 onBack = onBack,
@@ -1658,6 +1673,7 @@ private fun AppPage.toSettingsDetailTarget(): SettingsNavigationTarget? = when (
     is AppPage.CapsuleNotification -> SettingsNavigationTarget.CAPSULE_NOTIFICATION
     is AppPage.CustomSettings -> SettingsNavigationTarget.APP_UI
     is AppPage.DesktopLyrics -> SettingsNavigationTarget.DESKTOP_LYRICS
+    is AppPage.FullscreenPlayback -> SettingsNavigationTarget.FULLSCREEN_PLAYBACK
     AppPage.Community -> SettingsNavigationTarget.COMMUNITY
     AppPage.LocalLyricDirectories, is AppPage.LocalLyricDirectory -> SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES
     AppPage.Faq -> SettingsNavigationTarget.FAQ
@@ -1677,6 +1693,7 @@ internal sealed class AppPage {
     data class CustomSettings(val targetItemKey: String? = null) : AppPage()
     data class CapsuleNotification(val initialTab: CustomSettingsTab? = null, val targetItemKey: String? = null) : AppPage()
     data class DesktopLyrics(val targetItemKey: String? = null) : AppPage()
+    data class FullscreenPlayback(val targetItemKey: String? = null) : AppPage()
     data object Community : AppPage()
     data object LocalLyricDirectories : AppPage()
     data object Faq : AppPage()
@@ -1705,6 +1722,7 @@ private fun SettingsSearchAction.Navigate.toAppPage(): AppPage? = when (target) 
     SettingsNavigationTarget.CAPSULE_NOTIFICATION -> AppPage.CapsuleNotification(tab, targetItemKey)
     SettingsNavigationTarget.APP_UI -> AppPage.CustomSettings(targetItemKey)
     SettingsNavigationTarget.DESKTOP_LYRICS -> AppPage.DesktopLyrics(targetItemKey)
+    SettingsNavigationTarget.FULLSCREEN_PLAYBACK -> AppPage.FullscreenPlayback(targetItemKey)
     SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> AppPage.LocalLyricDirectories
     SettingsNavigationTarget.CACHE_MANAGEMENT -> AppPage.CacheManagement
     SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> AppPage.OnlineLyricDebug

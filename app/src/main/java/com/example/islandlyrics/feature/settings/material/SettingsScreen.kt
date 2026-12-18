@@ -124,6 +124,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
@@ -180,6 +181,7 @@ internal fun SettingsScreen(
     onOpenCustomSettings: () -> Unit = {},
     onOpenCapsuleNotification: () -> Unit = {},
     onOpenDesktopLyrics: (() -> Unit)? = null,
+    onOpenFullscreenPlayback: (() -> Unit)? = null,
     onOpenCommunity: (() -> Unit)? = null,
     onOpenFaq: (() -> Unit)? = null,
     onOpenAbout: (() -> Unit)? = null,
@@ -581,6 +583,7 @@ internal fun SettingsScreen(
                         SettingsNavigationTarget.CAPSULE_NOTIFICATION -> onOpenCapsuleNotification()
                         SettingsNavigationTarget.APP_UI -> onOpenCustomSettings()
                         SettingsNavigationTarget.DESKTOP_LYRICS -> onOpenDesktopLyrics?.invoke() ?: onOpenCustomSettings()
+                        SettingsNavigationTarget.FULLSCREEN_PLAYBACK -> onOpenFullscreenPlayback?.invoke() ?: onOpenCustomSettings()
                         SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> onOpenLocalLyricDirectories()
                         SettingsNavigationTarget.CACHE_MANAGEMENT -> onOpenCacheManagement?.invoke() ?: Unit
                         SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> onOpenOnlineLyricRematch?.invoke() ?: Unit
@@ -1014,6 +1017,16 @@ internal fun SettingsScreen(
                             selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.DESKTOP_LYRICS,
                             onClick = {
                                 onOpenDesktopLyrics?.invoke() ?: onOpenCustomSettings()
+                            }
+                        )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_fullscreen_playback),
+                            icon = Icons.Filled.Fullscreen,
+                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                            onClick = {
+                                onOpenFullscreenPlayback?.invoke() ?: onOpenCustomSettings()
                             }
                         )
                     }

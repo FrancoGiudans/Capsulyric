@@ -62,9 +62,6 @@ import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import com.example.islandlyrics.feature.settings.material.MaterialLookingForOtherSettings
 import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLink
 import com.example.islandlyrics.feature.main.MainActivity
-import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackPreference
-import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackTypography
-import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextWeight
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.feature.customsettings.CustomSettingsAction
 import com.example.islandlyrics.feature.customsettings.RightManualLimitSetting
@@ -2060,110 +2057,6 @@ fun CustomSettingsScreen(
                                     onClick = { showHomeLyricPreviewDialog = true }
                                 )
                             }
-
-                            SettingsSectionHeader(
-                                text = stringResource(R.string.settings_fullscreen_playback)
-                            )
-                            Box(modifier = settingModifier("key_fullscreen_playback")) {
-                                SettingsCard {
-                                    val fullscreenSwitches = listOf(
-                                        Triple(LyricsPlaybackPreference.AlbumProgress, R.string.settings_fullscreen_playback_album_progress, null),
-                                        Triple(LyricsPlaybackPreference.LyricBlur, R.string.settings_fullscreen_playback_lyric_blur, null),
-                                        Triple(LyricsPlaybackPreference.AlbumText, R.string.settings_fullscreen_playback_album_text, null),
-                                        Triple(LyricsPlaybackPreference.KeepScreenOn, R.string.settings_fullscreen_playback_keep_screen_on, null),
-                                        Triple(LyricsPlaybackPreference.HideSystemBars, R.string.settings_fullscreen_playback_hide_system_bars, null),
-                                        Triple(
-                                            LyricsPlaybackPreference.AutoHideControls,
-                                            R.string.settings_fullscreen_playback_auto_hide_controls,
-                                            R.string.settings_fullscreen_playback_auto_hide_controls_summary
-                                        ),
-                                        Triple(
-                                            LyricsPlaybackPreference.AutoFollow,
-                                            R.string.settings_fullscreen_playback_auto_follow,
-                                            R.string.settings_fullscreen_playback_auto_follow_summary
-                                        ),
-                                        Triple(
-                                            LyricsPlaybackPreference.ShowWriters,
-                                            R.string.settings_fullscreen_playback_show_writers,
-                                            R.string.settings_fullscreen_playback_show_writers_summary
-                                        ),
-                                        Triple(
-                                            LyricsPlaybackPreference.DuetAlignment,
-                                            R.string.settings_fullscreen_playback_duet_alignment,
-                                            R.string.settings_fullscreen_playback_duet_alignment_summary
-                                        ),
-                                    )
-                                    fullscreenSwitches.forEachIndexed { index, (pref, labelRes, summaryRes) ->
-                                        if (index > 0) SettingsCardDivider()
-                                        SettingsSwitchItem(
-                                            title = stringResource(labelRes),
-                                            subtitle = summaryRes?.let { stringResource(it) },
-                                            checked = pref.observe(prefs),
-                                            onCheckedChange = { pref.set(prefs, it) }
-                                        )
-                                    }
-                                    SettingsCardDivider()
-                                    val playbackTypography = LyricsPlaybackTypography.observe(prefs)
-                                    val sizeRange = LyricsPlaybackTypography.sizeRange
-                                    ListItem(
-                                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                        headlineContent = {
-                                            Text(
-                                                text = stringResource(R.string.settings_floating_text_size),
-                                                style = MaterialTheme.typography.bodyLarge
-                                            )
-                                        },
-                                        trailingContent = {
-                                            Text(
-                                                text = stringResource(
-                                                    R.string.floating_settings_text_size_value,
-                                                    playbackTypography.size
-                                                ),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    )
-                                    Slider(
-                                        value = playbackTypography.size.toFloat(),
-                                        onValueChange = { LyricsPlaybackTypography.setSize(prefs, it.roundToInt()) },
-                                        valueRange = sizeRange.first.toFloat()..sizeRange.last.toFloat(),
-                                        steps = sizeRange.last - sizeRange.first - 1,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-                                    )
-                                    SettingsCardDivider()
-                                    var showPlaybackWeightDropdown by remember { mutableStateOf(false) }
-                                    Box(modifier = Modifier.fillMaxWidth()) {
-                                        SettingsTextItem(
-                                            title = stringResource(R.string.settings_floating_text_weight),
-                                            value = stringResource(playbackTypography.weight.label),
-                                            onClick = { showPlaybackWeightDropdown = true }
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .matchParentSize()
-                                                .wrapContentSize(Alignment.Center)
-                                        ) {
-                                            MaterialBlurDropdownMenu(
-                                                expanded = showPlaybackWeightDropdown,
-                                                onDismissRequest = { showPlaybackWeightDropdown = false }
-                                            ) {
-                                                FloatingLyricsTextWeight.entries.forEach { weight ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(stringResource(weight.label)) },
-                                                        onClick = {
-                                                            LyricsPlaybackTypography.setWeight(prefs, weight)
-                                                            showPlaybackWeightDropdown = false
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                         }
                         CustomSettingsTab.DESKTOP_LYRICS -> {
                             FloatingLyricsSettingsSubScreen(
@@ -2241,6 +2134,12 @@ fun CustomSettingsScreen(
                                     action = SettingsSearchAction.Navigate(
                                         target = com.example.islandlyrics.core.settings.search.SettingsNavigationTarget.DESKTOP_LYRICS
                                     )
+                                ),
+                                MaterialOtherSettingLink(
+                                    titleRes = R.string.settings_fullscreen_playback,
+                                    action = SettingsSearchAction.Navigate(
+                                        target = com.example.islandlyrics.core.settings.search.SettingsNavigationTarget.FULLSCREEN_PLAYBACK
+                                    )
                                 )
                             )
                             CustomSettingsTab.DESKTOP_LYRICS -> listOf(
@@ -2256,6 +2155,12 @@ fun CustomSettingsScreen(
                                     action = SettingsSearchAction.Navigate(
                                         target = com.example.islandlyrics.core.settings.search.SettingsNavigationTarget.CAPSULE_NOTIFICATION,
                                         tab = CustomSettingsTab.NOTIFICATION
+                                    )
+                                ),
+                                MaterialOtherSettingLink(
+                                    titleRes = R.string.settings_fullscreen_playback,
+                                    action = SettingsSearchAction.Navigate(
+                                        target = com.example.islandlyrics.core.settings.search.SettingsNavigationTarget.FULLSCREEN_PLAYBACK
                                     )
                                 ),
                                 MaterialOtherSettingLink(

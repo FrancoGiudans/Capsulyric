@@ -223,6 +223,25 @@ class SettingsSearchEngineTest {
             assertFalse("Missing targetItemKey on ${item.id}", nav.targetItemKey.isNullOrBlank())
         }
 
+        val fullscreenPage = itemsById.getValue("page_fullscreen_playback")
+        assertEquals(
+            listOf(R.string.settings_display_appearance_header),
+            fullscreenPage.breadcrumbResList
+        )
+        assertEquals(SettingsNavigationTarget.FULLSCREEN_PLAYBACK, (fullscreenPage.action as SettingsSearchAction.Navigate).target)
+        assertTrue(SettingsUiVariant.MIUIX in fullscreenPage.supportedVariants)
+        assertTrue(SettingsUiVariant.MATERIAL in fullscreenPage.supportedVariants)
+
+        val fullscreenItems = SettingsSearchRegistry.getAllItems().filter { it.id.startsWith("pref_fullscreen_playback_") }
+        assertTrue(fullscreenItems.size >= 11)
+        fullscreenItems.forEach { item ->
+            val nav = item.action as SettingsSearchAction.Navigate
+            assertEquals(SettingsNavigationTarget.FULLSCREEN_PLAYBACK, nav.target)
+            assertFalse("Missing targetItemKey on ${item.id}", nav.targetItemKey.isNullOrBlank())
+            assertTrue(SettingsUiVariant.MIUIX in item.supportedVariants)
+            assertTrue(SettingsUiVariant.MATERIAL in item.supportedVariants)
+        }
+
         val importOtherApps = itemsById.getValue("dialog_import_other_apps").action as SettingsSearchAction.TriggerDialog
         assertEquals(MainSettingsDialogType.IMPORT_OTHER_APPS, importOtherApps.dialog)
 
