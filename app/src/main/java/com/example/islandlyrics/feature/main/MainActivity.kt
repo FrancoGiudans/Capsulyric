@@ -466,6 +466,20 @@ class MainActivity : BaseActivity() {
         androidx.compose.runtime.LaunchedEffect(pagerState.currentPage) {
             if (pageStack.isEmpty()) bottomBarVisible = true
         }
+        LaunchedEffect(pendingOpenLyricsPlayback) {
+            val expected = pendingOpenLyricsPlayback ?: return@LaunchedEffect
+            pendingOpenLyricsPlayback = null
+            val repo = LyricRepository.getInstance()
+            val track = repo.liveMetadata.value ?: return@LaunchedEffect
+            val current = track.lyricsPlaybackRequest(MediaMonitorService.primarySessionPlayback.value?.token)
+            if (current != expected) return@LaunchedEffect
+            val parsed = repo.liveParsedLyrics.value
+            val lines = parsed.playbackLines()
+            val writers = parsed.playbackWriters()
+            if (lines.isNotEmpty() && pageStack.lastOrNull() !is AppPage.LyricsPlayback) {
+                pushPage(AppPage.LyricsPlayback(expansion = null, start = LyricsPlaybackStart(track, lines, writers)))
+            }
+        }
 
         val layoutInfo = LocalAppWindowLayout.current
         val targetBottomBarVisible = bottomBarVisible && pageStack.isEmpty()
@@ -473,6 +487,7 @@ class MainActivity : BaseActivity() {
         val hasBottomBar = !layoutInfo.useNavigationRail
         val showNavigationRail = layoutInfo.useNavigationRail && !topIsFullScreenLyrics
         val showBottomBar = hasBottomBar && targetBottomBarVisible
+        var navigationBounds by remember { mutableStateOf(Rect.Zero) }
 
         CompositionLocalProvider(LocalMaterialRelatedSettingsNavigator provides ::handleNavigate) {
         Row(
@@ -506,7 +521,11 @@ class MainActivity : BaseActivity() {
                         backdropColor = MaterialTheme.colorScheme.background,
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background),
+                            .background(MaterialTheme.colorScheme.background)
+                            .onGloballyPositioned {
+                                navigationBounds = it.boundsInWindow()
+                            },
+                        pageExpansion = { (it as? AppPage.LyricsPlayback)?.expansion },
                         backgroundContent = {
                             // Content fills the entire screen, including behind the floating nav bar.
                             HorizontalPager(
@@ -529,7 +548,12 @@ class MainActivity : BaseActivity() {
                                             Toast.makeText(this@MainActivity, "Requesting Rebind...", Toast.LENGTH_SHORT).show()
                                         },
                                         onOpenOnlineLyricRematch = { pushPage(AppPage.OnlineLyricDebug) },
-                                        extraBottomPadding = bottomPadding
+                                        extraBottomPadding = bottomPadding,
+                                        onOpenLyricsPlayback = { anchor, start ->
+                                            if (pageStack.isEmpty()) {
+                                                pushPage(AppPage.LyricsPlayback(PageExpansion.fromWindowBounds(anchor, navigationBounds), start))
+                                            }
+                                        },
                                     )
 
                                     TopLevelDestination.PARSER_RULES -> ParserRuleScreen(
@@ -1342,7 +1366,32 @@ class MainActivity : BaseActivity() {
         showBackButton: Boolean = true,
     ) {
         when (page) {
-            is AppPage.LyricsPlayback -> Unit
+            is AppPage.LyricsPlayback -> {
+                val prefs = remember { AppPreferences.of(this@MainActivity) }
+                var blurEnabled by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)) }
+                var materialStyle by remember { mutableStateOf(AppPreferences.miuixMaterialStyle(prefs)) }
+                DisposableEffect(prefs) {
+                    val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                        when (key) {
+                            AppPreferences.Keys.CARD_BLUR_ENABLED -> blurEnabled = prefs.getBoolean(key, false)
+                            AppPreferences.Keys.MIUIX_MATERIAL_STYLE -> materialStyle = AppPreferences.miuixMaterialStyle(prefs)
+                        }
+                    }
+                    prefs.registerOnSharedPreferenceChangeListener(listener)
+                    onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+                }
+                CompositionLocalProvider(
+                    LocalMiuixBlurEnabled provides blurEnabled,
+                    LocalMiuixMaterialStyle provides materialStyle,
+                    LocalMiuixPopupHostAvailable provides true,
+                ) {
+                    MiuixLyricsPlaybackScreen(
+                        start = page.start,
+                        onBack = onBack,
+                        onOpenOnlineLyricRematch = { onPushPage(AppPage.OnlineLyricDebug) },
+                    )
+                }
+            }
             is AppPage.CustomSettings -> AppUiScreen(
                 onBack = onBack, targetItemKey = page.targetItemKey, onNavigate = onNavigate, showBackButton = showBackButton
             )

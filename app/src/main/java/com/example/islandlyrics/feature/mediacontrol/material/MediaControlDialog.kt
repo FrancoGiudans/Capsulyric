@@ -37,6 +37,8 @@ import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
 import com.example.islandlyrics.feature.main.HomeLyricPreviewDisplay
+import com.example.islandlyrics.feature.main.lyricsPlaybackRequest
+import com.example.islandlyrics.feature.main.miuix.playbackLines
 import com.example.islandlyrics.feature.main.rememberHighlightedLyricPreview
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.feature.main.rememberMediaSessionCards
@@ -165,10 +167,16 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
     val repoAlbumArt by repo.liveAlbumArt.observeAsState()
     val mediaCards = rememberMediaSessionCards(enabledControllers, repoMetadata)
     val whitelistedControllers = mediaCards.controllers
+    val primarySession by MediaMonitorService.primarySessionPlayback.collectAsState()
 
     val repoLyric by repo.liveLyric.observeAsState()
     val repoProgress by repo.liveProgress.observeAsState()
     val repoParsedLyrics by repo.liveParsedLyrics.observeAsState()
+    val playbackRequest = remember(repoMetadata, repoParsedLyrics, primarySession?.token) {
+        repoMetadata.lyricsPlaybackRequest(primarySession?.token)?.takeIf {
+            repoParsedLyrics.playbackLines().isNotEmpty()
+        }
+    }
     val repoCurrentLine by repo.liveCurrentLine.observeAsState()
     val previewWordLine = HomeLyricPreviewDisplay.wordLine(repoCurrentLine, repoParsedLyrics, repoLyric)
     val previewSidecarTimings = remember(repoParsedLyrics, previewWordLine) {
@@ -393,8 +401,23 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
                         }
                     }
 
+                    val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { whitelistedControllers.size })
+                    fun launchFullLyrics() {
+                        val expected = playbackRequest ?: return
+                        val page = whitelistedControllers.getOrNull(pagerState.currentPage) ?: return
+                        if (page.sessionToken != expected.session || activeControllers.none { it.sessionToken == expected.session }) return
+                        val primary = MediaMonitorService.primarySessionPlayback.value?.token
+                        if (repo.liveMetadata.value.lyricsPlaybackRequest(primary) != expected) return
+                        if (repo.liveParsedLyrics.value.playbackLines().isEmpty()) return
+                        context.startActivity(MainActivity.lyricsPlaybackIntent(context, expected))
+                        triggerDismiss()
+                    }
+                    val currentPageToken = whitelistedControllers.getOrNull(pagerState.currentPage)?.sessionToken
+                    val canOpenFullLyrics = currentPageToken != null &&
+                        currentPageToken == mediaCards.primaryToken &&
+                        currentPageToken == playbackRequest?.session
+
                     if (whitelistedControllers.isNotEmpty()) {
-                        val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { whitelistedControllers.size })
                         val sessionTokens = remember(whitelistedControllers) {
                             whitelistedControllers.map { it.sessionToken }
                         }
@@ -484,11 +507,32 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = triggerDismiss,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.media_control_close))
+                    if (canOpenFullLyrics) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = triggerDismiss,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.media_control_close))
+                            }
+                            Button(
+                                onClick = ::launchFullLyrics,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.lyrics_playback_open_short))
+                            }
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = triggerDismiss,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(R.string.media_control_close))
+                        }
                     }
                 }
             }

@@ -73,6 +73,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -112,6 +113,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -155,6 +158,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.feature.main.HomeLyricPreviewDisplay
+import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackStart
+import com.example.islandlyrics.feature.main.miuix.playbackLines
+import com.example.islandlyrics.feature.main.miuix.playbackWriters
 import com.example.islandlyrics.feature.main.rememberHighlightedLyricPreview
 import com.example.islandlyrics.feature.main.rememberHomeMediaCards
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
@@ -193,7 +199,7 @@ private fun statusInactiveColor(): Color {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 @Suppress("UNUSED_PARAMETER")
-fun MainScreen(
+internal fun MainScreen(
     versionText: String,
     isDebugBuild: Boolean,
     onOpenSettings: () -> Unit,
@@ -204,6 +210,7 @@ fun MainScreen(
     onStatusCardTap: () -> Unit,
     onOpenOnlineLyricRematch: () -> Unit,
     extraBottomPadding: Dp = 0.dp,
+    onOpenLyricsPlayback: ((LayoutCoordinates?, LyricsPlaybackStart) -> Unit)? = null,
 ) {
     val repo = remember { LyricRepository.getInstance() }
     val context = LocalContext.current
@@ -277,6 +284,12 @@ fun MainScreen(
 
     val mediaCards = rememberHomeMediaCards(repoMetadata)
     val whitelistedSessions = mediaCards.controllers
+    val playbackStart = remember(repoMetadata, repoParsedLyrics) {
+        val track = repoMetadata
+        val lines = repoParsedLyrics.playbackLines()
+        val writers = repoParsedLyrics.playbackWriters()
+        if (track != null && lines.isNotEmpty()) LyricsPlaybackStart(track, lines, writers) else null
+    }
 
     var listenerEnabled by remember {
         mutableStateOf(
@@ -548,7 +561,9 @@ fun MainScreen(
                                     primaryProgress = repoProgress,
                                     primaryIsPlaying = repoPlaying,
                                     showOnlineRematch = showOnlineRematch,
-                                    onOpenOnlineLyricRematch = onOpenOnlineLyricRematch
+                                    onOpenOnlineLyricRematch = onOpenOnlineLyricRematch,
+                                    playbackStart = playbackStart,
+                                    onOpenLyricsPlayback = onOpenLyricsPlayback
                                 )
                             }
                         }
@@ -609,7 +624,9 @@ fun MainScreen(
                                 primaryProgress = repoProgress,
                                 primaryIsPlaying = repoPlaying,
                                 showOnlineRematch = showOnlineRematch,
-                                onOpenOnlineLyricRematch = onOpenOnlineLyricRematch
+                                onOpenOnlineLyricRematch = onOpenOnlineLyricRematch,
+                                playbackStart = playbackStart,
+                                onOpenLyricsPlayback = onOpenLyricsPlayback
                             )
                         }
                     }
@@ -638,6 +655,8 @@ private fun MaterialSessionPagerSection(
     primaryIsPlaying: Boolean?,
     showOnlineRematch: Boolean,
     onOpenOnlineLyricRematch: () -> Unit,
+    playbackStart: LyricsPlaybackStart? = null,
+    onOpenLyricsPlayback: ((LayoutCoordinates?, LyricsPlaybackStart) -> Unit)? = null,
 ) {
     val sessionTokens = remember(sessions) { sessions.map { it.sessionToken } }
     val pageHeights = remember(compactLandscape) { mutableStateMapOf<Any, Int>() }
@@ -680,6 +699,11 @@ private fun MaterialSessionPagerSection(
                     }
                 },
                 compactLandscape = compactLandscape,
+                onOpenLyricsPlayback = if (isPrimary && onOpenLyricsPlayback != null && playbackStart != null) {
+                    { anchor -> onOpenLyricsPlayback(anchor, playbackStart) }
+                } else {
+                    null
+                },
             )
         }
         if (sessions.size > 1) {
@@ -897,7 +921,9 @@ private fun MediaSessionCard(
     minCardHeight: Dp,
     onHeightMeasured: (Int) -> Unit,
     compactLandscape: Boolean = false,
+    onOpenLyricsPlayback: ((LayoutCoordinates?) -> Unit)? = null,
 ) {
+    var lyricCoordinates by remember(controller) { mutableStateOf<LayoutCoordinates?>(null) }
     var localMetadata by remember(controller) { mutableStateOf(controller.metadata) }
     var localPlaybackState by remember(controller) { mutableStateOf(controller.playbackState) }
 
@@ -1180,6 +1206,7 @@ private fun MediaSessionCard(
                     sidecarTimings = primarySidecarTimings,
                     playbackState = localPlaybackState,
                     fallbackPositionMs = primaryProgress?.position,
+                    modifier = Modifier.onGloballyPositioned { lyricCoordinates = it },
                     emptyText = if (isPrimary) {
                         when {
                             primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
@@ -1240,28 +1267,43 @@ private fun MediaSessionCard(
                     animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                     label = "mainPlayShape"
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RoundTransportButton(R.drawable.ic_skip_previous, stringResource(R.string.action_previous)) { controller.transportControls.skipToPrevious() }
-                    FilledTonalButton(
-                        onClick = { if (isPlaying) controller.transportControls.pause() else controller.transportControls.play() },
-                        shape = RoundedCornerShape(playCorner),
-                        contentPadding = PaddingValues(if (compactLandscape) 12.dp else 18.dp)
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 20.dp else 24.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
-                            contentDescription = if (isPlaying) {
-                                stringResource(R.string.action_pause)
-                            } else {
-                                stringResource(R.string.action_play)
-                            },
-                            modifier = Modifier.size(24.dp)
-                        )
+                        RoundTransportButton(R.drawable.ic_skip_previous, stringResource(R.string.action_previous)) { controller.transportControls.skipToPrevious() }
+                        FilledTonalButton(
+                            onClick = { if (isPlaying) controller.transportControls.pause() else controller.transportControls.play() },
+                            shape = RoundedCornerShape(playCorner),
+                            contentPadding = PaddingValues(if (compactLandscape) 12.dp else 18.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+                                contentDescription = if (isPlaying) {
+                                    stringResource(R.string.action_pause)
+                                } else {
+                                    stringResource(R.string.action_play)
+                                },
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        RoundTransportButton(R.drawable.ic_skip_next, stringResource(R.string.action_next)) { controller.transportControls.skipToNext() }
                     }
-                    RoundTransportButton(R.drawable.ic_skip_next, stringResource(R.string.action_next)) { controller.transportControls.skipToNext() }
+                    if (onOpenLyricsPlayback != null) {
+                        IconButton(
+                            onClick = { onOpenLyricsPlayback(lyricCoordinates) },
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fullscreen,
+                                contentDescription = stringResource(R.string.lyrics_playback_open),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(if (compactLandscape) 20.dp else 24.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1320,6 +1362,7 @@ private fun LyricPanel(
     playbackState: PlaybackState?,
     fallbackPositionMs: Long?,
     emptyText: String,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val copiedText = stringResource(R.string.toast_copied)
@@ -1329,7 +1372,7 @@ private fun LyricPanel(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 118.dp)
             .clickable(enabled = !lyricText.isNullOrBlank()) {
