@@ -142,7 +142,7 @@ fun ParserRuleEditorScreen(
     var state by remember(initialRule) { mutableStateOf(initialRule.toEditorState()) }
     var showOnlineSuggestionDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
-    val templateConfigType = remember { mutableStateOf<ParserRuleSourceConfigType?>(null) }
+    val inlineSourceConfigType = remember { mutableStateOf<ParserRuleSourceConfigType?>(null) }
     val canPersistSourceSettings = !isTemplate && !isNewRule && state.packageName.isNotBlank()
 
     DisposableEffect(canPersistSourceSettings, state.packageName) {
@@ -194,8 +194,8 @@ fun ParserRuleEditorScreen(
     }
 
     fun openSourceConfig(type: ParserRuleSourceConfigType) {
-        if (isTemplate) {
-            templateConfigType.value = type
+        if (isTemplate || isNewRule) {
+            inlineSourceConfigType.value = type
             return
         }
         if (state.packageName.isBlank()) {
@@ -417,11 +417,11 @@ fun ParserRuleEditorScreen(
     }
     }
 
-    if (isTemplate) {
-        val editingTemplateConfigType = templateConfigType.value
+    if (isTemplate || isNewRule) {
+        val editingSourceConfigType = inlineSourceConfigType.value
         PageStackHost(
-            stack = listOfNotNull(editingTemplateConfigType),
-            onPop = { templateConfigType.value = null },
+            stack = listOfNotNull(editingSourceConfigType),
+            onPop = { inlineSourceConfigType.value = null },
             backdropColor = materialPageContainerColor(),
             modifier = Modifier.fillMaxSize(),
             backgroundContent = { editorContent() },
@@ -429,7 +429,7 @@ fun ParserRuleEditorScreen(
                 ParserRuleSourceConfigScreen(
                     configType = configType,
                     initialRule = state.toRule(initialRule),
-                    onBack = { templateConfigType.value = null },
+                    onBack = { inlineSourceConfigType.value = null },
                     onStateChange = { state = it }
                 )
             }

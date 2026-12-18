@@ -97,6 +97,8 @@ class ParserRuleSourceConfigActivity : BaseActivity() {
                 receiveOnlineRomanization = state.receiveOnlineRomanization,
                 onlineLyricProviderOrder = state.onlineLyricProviderOrder.map { it.id },
                 onlineLyricDisabledProviders = state.onlineLyricDisabledProviders.map { it.id }.toSet(),
+                appleMusicStorefrontOverride = state.appleMusicStorefrontOverride,
+                appleMusicLanguageOverride = state.appleMusicLanguageOverride,
                 receiveLyriconTranslation = state.receiveLyriconTranslation,
                 receiveSuperLyricTranslation = state.receiveSuperLyricTranslation,
                 receiveSuperLyricRomanization = state.receiveSuperLyricRomanization,

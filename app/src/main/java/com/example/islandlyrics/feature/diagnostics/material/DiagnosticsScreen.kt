@@ -28,6 +28,7 @@ import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -54,6 +55,7 @@ import com.example.islandlyrics.R
 import com.example.islandlyrics.BuildConfig
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.feature.logviewer.LogViewerActivity
+import com.example.islandlyrics.feature.oobe.OobeActivity
 import com.example.islandlyrics.feature.settings.material.SettingsActionItem
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import java.text.SimpleDateFormat
@@ -134,6 +136,20 @@ fun DiagnosticsScreen(
                             icon = Icons.Default.Info,
                             onClick = {
                                 onOpenLogViewer?.invoke() ?: LogViewerActivity.start(context)
+                            }
+                        )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.diag_reopen_oobe_title),
+                            summary = stringResource(R.string.diag_reopen_oobe_desc),
+                            icon = Icons.Default.Refresh,
+                            onClick = {
+                                context.startActivity(
+                                    Intent(context, OobeActivity::class.java).apply {
+                                        putExtra(OobeActivity.EXTRA_FROM_DIAGNOSTICS, true)
+                                    }
+                                )
                             }
                         )
                     }

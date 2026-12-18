@@ -740,6 +740,7 @@ fun CustomSettingsScreen(
                                     SettingsTextItem(
                                         title = stringResource(R.string.settings_oneui_capsule_color),
                                         value = oneUiColorModeDisplay,
+                                        modifier = settingModifier("key_oneui_capsule_color"),
                                         onClick = { showOneUiCapsuleColorDropdown = true }
                                     )
                                     Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.Center)) {
@@ -813,6 +814,7 @@ fun CustomSettingsScreen(
                                         SettingsTextItem(
                                             title = stringResource(R.string.settings_icon_style),
                                             value = styleDisplayName,
+                                            modifier = settingModifier("key_icon_style"),
                                             onClick = { showIconStyleDropdown = true }
                                         )
                                         Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.Center)) {
@@ -1141,6 +1143,7 @@ fun CustomSettingsScreen(
                                                 SettingsTextItem(
                                                     title = stringResource(R.string.settings_super_island_share_format),
                                                     value = formatDisplayName,
+                                                    modifier = settingModifier("key_super_island_share_format"),
                                                     onClick = { showShareFormatDropdown = true }
                                                 )
                                                 Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.Center)) {
@@ -1324,6 +1327,7 @@ fun CustomSettingsScreen(
                                     title = stringResource(R.string.settings_live_update_show_progress_bar),
                                     subtitle = stringResource(R.string.settings_live_update_show_progress_bar_desc),
                                     checked = liveUpdateShowProgressBar,
+                                    modifier = settingModifier("key_live_update_show_progress_bar"),
                                     onCheckedChange = {
                                         liveUpdateShowProgressBar = it
                                         viewModel.dispatch(CustomSettingsAction.SetLiveUpdateShowProgressBar(it))
@@ -1577,6 +1581,7 @@ fun CustomSettingsScreen(
                                         value = secondaryModesLabel.ifEmpty {
                                             stringResource(R.string.super_island_secondary_text_next_lyric)
                                         },
+                                        modifier = settingModifier("key_super_island_secondary_text_mode"),
                                         onClick = { showSecondaryTextModeDialog = true }
                                     )
                                 }
@@ -1674,6 +1679,7 @@ fun CustomSettingsScreen(
                                             title = stringResource(R.string.settings_super_island_template2_pic_custom_pick),
                                             value = template2CustomPicUri
                                                 ?: stringResource(R.string.settings_super_island_template2_pic_custom_none),
+                                            modifier = settingModifier("key_super_island_template2_pic_custom_pick"),
                                             onClick = { template2PicPickerLauncher.launch(arrayOf("image/*")) }
                                         )
                                     }

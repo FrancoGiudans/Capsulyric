@@ -22,6 +22,7 @@
 
 package com.example.islandlyrics.feature.onlinelyricdebug.material
 
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -84,7 +86,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -96,6 +100,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.network.OfflineModeManager
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.feature.applemusic.AppleMusicSettingsActivity
+import com.example.islandlyrics.feature.cache.CacheManagementActivity
+import com.example.islandlyrics.feature.parserrule.ParserRuleActivity
+import com.example.islandlyrics.feature.settings.material.MaterialLookingForOtherSettings
+import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLink
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugViewModel
@@ -199,7 +210,7 @@ fun OnlineLyricDebugScreen(
         },
         containerColor = materialPageContainerColor()
     ) { padding ->
-        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize().imePadding()) {
             val layoutInfo = LocalAppWindowLayout.current
             val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
             val useTwoPane = layoutInfo.useTwoPanePreview && maxWidth >= 600.dp
@@ -243,7 +254,7 @@ fun OnlineLyricDebugScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
                             onClick = { viewModel.rematchWithCurrentPlayback() },
-                            enabled = !busy && !offlineModeEnabled,
+                            enabled = !busy && !offlineModeEnabled && mediaInfo != null,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -263,7 +274,7 @@ fun OnlineLyricDebugScreen(
                                         viewModel.markCurrentSongInstrumental()
                                     }
                                 },
-                                enabled = !busy,
+                                enabled = !busy && mediaInfo != null,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
@@ -324,7 +335,7 @@ fun OnlineLyricDebugScreen(
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
                             onClick = { viewModel.rematchLyrics() },
-                            enabled = !busy && !offlineModeEnabled,
+                            enabled = !busy && !offlineModeEnabled && mediaInfo != null,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (isFetching) {
@@ -341,7 +352,7 @@ fun OnlineLyricDebugScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = { viewModel.rematchSidecarLyrics() },
-                            enabled = !busy && !offlineModeEnabled,
+                            enabled = !busy && !offlineModeEnabled && mediaInfo != null,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -443,6 +454,34 @@ fun OnlineLyricDebugScreen(
                         }
                     }
                 }
+            }
+            item {
+                MaterialLookingForOtherSettings(
+                    links = listOf(
+                        MaterialOtherSettingLink(
+                            titleRes = R.string.apple_music_settings_title,
+                            action = SettingsSearchAction.Navigate(SettingsNavigationTarget.APPLE_MUSIC),
+                            onClick = {
+                                context.startActivity(Intent(context, AppleMusicSettingsActivity::class.java))
+                            }
+                        ),
+                        MaterialOtherSettingLink(
+                            titleRes = R.string.settings_link_parser_rules,
+                            action = SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES),
+                            onClick = {
+                                context.startActivity(Intent(context, ParserRuleActivity::class.java))
+                            }
+                        ),
+                        MaterialOtherSettingLink(
+                            titleRes = R.string.title_cache_management,
+                            action = SettingsSearchAction.Navigate(SettingsNavigationTarget.CACHE_MANAGEMENT),
+                            onClick = {
+                                context.startActivity(Intent(context, CacheManagementActivity::class.java))
+                            }
+                        ),
+                    ),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
             }
             if (useTwoPane) {
@@ -555,10 +594,11 @@ private fun TrackIdInputCard(
     val error by viewModel.trackIdError.observeAsState()
     val providers = remember { OnlineLyricProvider.defaultOrder().filter { it.supportsTrackId } }
     var provider by rememberSaveable(songKey) {
-        mutableStateOf(OnlineLyricProvider.defaultOrderForPackage(mediaInfo?.packageName).first())
+        mutableStateOf(OnlineLyricProvider.defaultOrderForPackage(mediaInfo?.packageName).first { it.supportsTrackId })
     }
     var input by rememberSaveable(songKey) { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
+    val canFetch = !isFetching && !offlineModeEnabled && !isInstrumental && mediaInfo != null && input.isNotBlank()
     SettingsCard {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
@@ -593,8 +633,17 @@ private fun TrackIdInputCard(
                 enabled = !isFetching,
                 keyboardOptions = KeyboardOptions(
                     autoCorrectEnabled = false,
+                    imeAction = ImeAction.Done,
                     keyboardType = if (provider == OnlineLyricProvider.QQMusic || provider == OnlineLyricProvider.Kugou)
                         KeyboardType.Ascii else KeyboardType.Number
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (canFetch) {
+                            keyboard?.hide()
+                            viewModel.fetchLyricsById(provider, input)
+                        }
+                    }
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -607,7 +656,7 @@ private fun TrackIdInputCard(
             Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = { keyboard?.hide(); viewModel.fetchLyricsById(provider, input) },
-                enabled = !isFetching && !offlineModeEnabled && !isInstrumental && mediaInfo != null && input.isNotBlank(),
+                enabled = canFetch,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(stringResource(if (isFetching) R.string.online_lyric_debug_fetching else R.string.online_lyric_track_id_fetch))
@@ -870,10 +919,12 @@ private fun ResultTextSections(
             Text(it, style = MaterialTheme.typography.bodySmall)
             Spacer(modifier = Modifier.height(14.dp))
         }
-        ResultTextSection(
-            title = stringResource(R.string.online_lyric_debug_result_main_lyrics),
-            text = mainText
-        )
+        if (mainText.isNotBlank()) {
+            ResultTextSection(
+                title = stringResource(R.string.online_lyric_debug_result_main_lyrics),
+                text = mainText
+            )
+        }
         if (translationText.isNotBlank()) {
             Spacer(modifier = Modifier.height(14.dp))
             ResultTextSection(

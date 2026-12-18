@@ -29,7 +29,9 @@ import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.adaptive.LocalAdaptiveHasStartRail
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
+import android.widget.Toast
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 import com.example.islandlyrics.core.logging.AppLogger
 import com.example.islandlyrics.core.logging.LogManager
 import androidx.compose.foundation.layout.*
@@ -38,6 +40,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Download
@@ -76,6 +79,7 @@ fun LogViewerScreen(
     var originalLogs by remember { mutableStateOf<List<LogManager.LogEntry>>(emptyList()) }
     var showRecordLevelMenu by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
     var exportToDownloads by remember { mutableStateOf(false) }
     var recordLevel by remember {
         mutableStateOf(
@@ -159,6 +163,10 @@ fun LogViewerScreen(
                         showExportDialog = true
                     }) {
                         Icon(Icons.Default.Download, contentDescription = stringResource(R.string.log_viewer_save))
+                    }
+                    // Clear
+                    IconButton(onClick = { showClearDialog = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.log_viewer_clear))
                     }
                 },
                 scrollBehavior = topBarScrollBehavior,
@@ -350,8 +358,22 @@ fun LogViewerScreen(
                 contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomPadding + 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                items(logs) { entry ->
-                    LogItem(entry)
+                if (logs.isEmpty()) {
+                    item {
+                        MaterialExpressiveGroup(horizontalPadding = 0.dp) {
+                            item {
+                                ListItem(
+                                    headlineContent = { Text(stringResource(R.string.log_viewer_no_match_title)) },
+                                    supportingContent = { Text(stringResource(R.string.log_viewer_no_match_summary)) },
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(logs) { entry ->
+                        LogItem(entry)
+                    }
                 }
             }
         }
@@ -387,6 +409,35 @@ fun LogViewerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showExportDialog = false }) {
+                    Text(stringResource(R.string.log_viewer_cancel))
+                }
+            }
+        )
+    }
+
+    if (showClearDialog) {
+        val logsClearedMessage = stringResource(R.string.log_viewer_cleared)
+        MaterialBlurAlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text(stringResource(R.string.log_viewer_clear_title)) },
+            text = { Text(stringResource(R.string.log_viewer_clear_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        LogManager.getInstance().clearLog(context)
+                        withContext(Dispatchers.Main) {
+                            originalLogs = emptyList()
+                            logs = emptyList()
+                            Toast.makeText(context, logsClearedMessage, Toast.LENGTH_SHORT).show()
+                            showClearDialog = false
+                        }
+                    }
+                }) {
+                    Text(stringResource(R.string.log_viewer_clear))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) {
                     Text(stringResource(R.string.log_viewer_cancel))
                 }
             }

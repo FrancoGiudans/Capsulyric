@@ -87,11 +87,20 @@ fun LocalLyricDirectoriesSection(
                 )
             }
         } else {
-            directories.forEachIndexed { index, entry ->
+            directories.forEachIndexed { _, entry ->
+                val isExportDir = dirManager.isExportDirectory(entry.uri)
                 item {
                     ListItem(
                     headlineContent = { Text(entry.displayName) },
-                    supportingContent = { Text(stringResource(R.string.settings_local_lyrics_directories)) },
+                    supportingContent = {
+                        Text(
+                            text = stringResource(
+                                if (isExportDir) R.string.local_lyric_export_dir_badge
+                                else R.string.settings_local_lyrics_directories
+                            ),
+                            color = if (isExportDir) MaterialTheme.colorScheme.primary else Color.Unspecified
+                        )
+                    },
                     leadingContent = {
                         Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     },
