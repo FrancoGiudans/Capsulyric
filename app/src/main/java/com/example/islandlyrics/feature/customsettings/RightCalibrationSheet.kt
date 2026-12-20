@@ -150,10 +150,15 @@ internal fun RightCalibrationSheet(miuix: Boolean, onDismiss: () -> Unit) {
     }
 
     val content: @Composable () -> Unit = {
+        val otherModeSaved = store.selected(!ring)?.matches(environment, !ring) == true
         Column(Modifier.fillMaxWidth().heightIn(max = 600.dp)
             .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             WizardText( stringResource(if (ring) R.string.wizard_ring_on else R.string.wizard_ring_off))
             WizardText( stringResource(R.string.wizard_ring_scope))
+            if (otherModeSaved) {
+                WizardText( stringResource(R.string.wizard_other_mode_saved))
+                WizardText( stringResource(R.string.wizard_other_mode_hint))
+            }
             WizardText( stringResource(R.string.wizard_intro))
             if (message.isNotEmpty()) WizardText( message)
             else if (state.message.isNotEmpty()) WizardText( state.message)
@@ -175,8 +180,10 @@ internal fun RightCalibrationSheet(miuix: Boolean, onDismiss: () -> Unit) {
             if (profiles.isNotEmpty()) {
                 WizardText( stringResource(R.string.wizard_saved_profiles))
                 profiles.forEach { profile ->
+                    val matches = profile.matches(environment, ring)
                     WizardButton( (if (store.selected(ring)?.id == profile.id) "✓ " else "") + profile.name,
-                        !starting && !state.running && profile.matches(environment, ring)) { store.save(profile) }
+                        !starting && !state.running && matches) { store.save(profile) }
+                    if (!matches) WizardText( stringResource(R.string.wizard_environment_changed))
                 }
             }
             WizardText( stringResource(R.string.wizard_font_note))

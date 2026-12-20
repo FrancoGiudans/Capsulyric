@@ -74,7 +74,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.example.islandlyrics.R
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
+import com.example.islandlyrics.feature.settings.material.LocalMaterialRelatedSettingsNavigator
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.LocalAvatarCropPreview
 import com.example.islandlyrics.feature.lastfm.firstAvatarGlyph
@@ -396,10 +399,15 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
                     supportingContent = { Text(mergeSubtitle) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
+                val relatedNavigate = LocalMaterialRelatedSettingsNavigator.current
                 ListItem(
                     modifier = Modifier.clickable(role = Role.Button) {
                         state.closeOverlay()
-                        state.openPlayerPermissions(context)
+                        if (relatedNavigate != null) {
+                            relatedNavigate(SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES))
+                        } else {
+                            state.openPlayerPermissions(context)
+                        }
                     },
                     headlineContent = { Text(stringResource(R.string.listening_sync_player_permissions)) },
                     supportingContent = { Text(stringResource(R.string.local_listening_players_hint)) },

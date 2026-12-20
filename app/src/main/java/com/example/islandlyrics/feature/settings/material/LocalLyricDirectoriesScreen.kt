@@ -36,13 +36,19 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.feature.cache.CacheManagementActivity
 import com.example.islandlyrics.feature.locallyrics.LocalLyricDirectoryActivity
+import com.example.islandlyrics.feature.parserrule.ParserRuleActivity
 import com.example.islandlyrics.feature.settings.LocalLyricDirectoriesSection
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
@@ -59,7 +65,10 @@ fun LocalLyricDirectoriesScreen(
 ) {
     val context = LocalContext.current
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = androidx.compose.ui.Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.settings_local_lyrics_title)) },
@@ -70,6 +79,7 @@ fun LocalLyricDirectoriesScreen(
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -106,6 +116,27 @@ fun LocalLyricDirectoriesScreen(
                                     }
                                 )
                             }
+                    )
+                }
+                item {
+                    MaterialLookingForOtherSettings(
+                        links = listOf(
+                            MaterialOtherSettingLink(
+                                titleRes = R.string.settings_link_parser_rules,
+                                action = SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES),
+                                onClick = {
+                                    context.startActivity(Intent(context, ParserRuleActivity::class.java))
+                                }
+                            ),
+                            MaterialOtherSettingLink(
+                                titleRes = R.string.title_cache_management,
+                                action = SettingsSearchAction.Navigate(SettingsNavigationTarget.CACHE_MANAGEMENT),
+                                onClick = {
+                                    context.startActivity(Intent(context, CacheManagementActivity::class.java))
+                                }
+                            ),
+                        ),
+                        modifier = Modifier.padding(top = 12.dp)
                     )
                 }
             }

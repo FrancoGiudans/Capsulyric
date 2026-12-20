@@ -39,7 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -66,17 +68,24 @@ import com.example.islandlyrics.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.applemusic.AppleMusicLoginActivity
 import com.example.islandlyrics.feature.applemusic.AppleMusicWebLoginHelper
+import com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugActivity
+import com.example.islandlyrics.feature.parserrule.ParserRuleEditorActivity
+import com.example.islandlyrics.feature.settings.material.MaterialLookingForOtherSettings
+import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLink
 import com.example.islandlyrics.integration.applemusic.AppleMusicSecureStore
 import com.example.islandlyrics.lyrics.online.provider.AppleMusicStateCache
-import com.example.islandlyrics.feature.settings.material.SettingsCard
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.example.islandlyrics.ui.adaptive.AdaptiveReadableBox
+import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 
 private data class AppleOption(val value: String, val labelRes: Int)
@@ -96,7 +105,14 @@ private val languageOptions = listOf(
     AppleOption("ja", R.string.apple_music_language_ja)
 )
 
-private val AppleMusicStatusSuccess = Color(0xFF2E7D32)
+@Composable
+private fun appleMusicStatusSuccessColor(): Color {
+    return if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        Color(0xFF81C784)
+    } else {
+        Color(0xFF2E7D32)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,19 +127,19 @@ fun AppleMusicSettingsScreen(
 
     val secureStore = remember { AppleMusicSecureStore(context) }
     var mediaUserToken by remember { mutableStateOf(secureStore.getMediaUserToken().orEmpty()) }
-    var mutSaved by remember { mutableStateOf(false) }
+    var mutFeedbackRes by remember { mutableStateOf<Int?>(null) }
 
     fun saveMut() {
         secureStore.saveMediaUserToken(mediaUserToken)
         AppleMusicStateCache.setMediaUserToken(mediaUserToken)
-        mutSaved = true
+        mutFeedbackRes = R.string.apple_music_mut_saved
     }
 
     fun clearMut() {
         mediaUserToken = ""
         secureStore.clearMediaUserToken()
         AppleMusicStateCache.setMediaUserToken("")
-        mutSaved = true
+        mutFeedbackRes = R.string.apple_music_mut_cleared
     }
 
     val webLoginLauncher = rememberLauncherForActivityResult(
@@ -166,7 +182,10 @@ fun AppleMusicSettingsScreen(
     val storefrontCustom = storefront !in storefrontOptions.map { it.value }
     val languageCustom = language !in languageOptions.map { it.value }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0),
         topBar = {
             MaterialBlurTopAppBar(
@@ -178,6 +197,7 @@ fun AppleMusicSettingsScreen(
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -198,152 +218,181 @@ fun AppleMusicSettingsScreen(
                 marginTop = 8.dp
             )
 
-            SettingsCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.apple_music_login_section),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.apple_music_login_explain),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = stringResource(R.string.apple_music_login_expiry),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = stringResource(R.string.apple_music_mut_howto_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.apple_music_mut_howto_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = mediaUserToken,
-                        onValueChange = {
-                            mediaUserToken = it
-                            mutSaved = false
-                        },
-                        label = { Text(stringResource(R.string.apple_music_mut_label)) },
-                        placeholder = { Text(stringResource(R.string.apple_music_mut_hint)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    tokenStatusRes?.let { res ->
+            val successColor = appleMusicStatusSuccessColor()
+            MaterialExpressiveGroup {
+                item {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = stringResource(res),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = when (res) {
-                                R.string.apple_music_mut_status_valid -> AppleMusicStatusSuccess
-                                R.string.apple_music_mut_status_expired -> MaterialTheme.colorScheme.error
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                    if (mutSaved) {
-                        Text(
-                            text = stringResource(R.string.apple_music_mut_saved),
-                            style = MaterialTheme.typography.bodySmall,
+                            text = stringResource(R.string.apple_music_login_section),
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
-                    }
-                    Button(
-                        onClick = { webLoginLauncher.launch(Intent(context, AppleMusicLoginActivity::class.java)) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.apple_music_web_login_button))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { saveMut() },
-                            enabled = mediaUserToken.isNotBlank()
-                        ) {
-                            Text(stringResource(R.string.apple_music_mut_save))
+                        Text(
+                            text = stringResource(R.string.apple_music_login_explain),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = stringResource(R.string.apple_music_login_expiry),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = stringResource(R.string.apple_music_mut_howto_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = stringResource(R.string.apple_music_mut_howto_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = mediaUserToken,
+                            onValueChange = {
+                                mediaUserToken = it
+                                mutFeedbackRes = null
+                            },
+                            label = { Text(stringResource(R.string.apple_music_mut_label)) },
+                            placeholder = { Text(stringResource(R.string.apple_music_mut_hint)) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        tokenStatusRes?.let { res ->
+                            Text(
+                                text = stringResource(res),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = when (res) {
+                                    R.string.apple_music_mut_status_valid -> successColor
+                                    R.string.apple_music_mut_status_expired -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
                         }
-                        OutlinedButton(onClick = { clearMut() }) {
-                            Text(stringResource(R.string.apple_music_mut_clear))
+                        mutFeedbackRes?.let { res ->
+                            Text(
+                                text = stringResource(res),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Button(
+                            onClick = { webLoginLauncher.launch(Intent(context, AppleMusicLoginActivity::class.java)) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(R.string.apple_music_web_login_button))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { saveMut() },
+                                enabled = mediaUserToken.isNotBlank()
+                            ) {
+                                Text(stringResource(R.string.apple_music_mut_save))
+                            }
+                            OutlinedButton(onClick = { clearMut() }) {
+                                Text(stringResource(R.string.apple_music_mut_clear))
+                            }
                         }
                     }
                 }
             }
 
-            SettingsCard {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppleDropdownRow(
-                        title = stringResource(R.string.apple_music_storefront),
-                        value = if (storefrontCustom) {
-                            stringResource(R.string.apple_music_custom_override)
-                        } else {
-                            optionLabel(storefrontOptions, storefront)
-                        },
-                        options = storefrontOptions,
-                        currentValue = storefront,
-                        enabled = mediaUserToken.isBlank(),
-                        onSelect = {
-                            storefront = it.value
-                            save()
-                        },
-                        onSelectCustom = {
-                            if (!storefrontCustom) {
-                                storefront = ""
-                                save()
-                            }
-                        }
-                    )
-                    if (storefrontCustom) {
-                        OutlinedTextField(
-                            value = storefront,
-                            onValueChange = {
-                                storefront = it
+            MaterialExpressiveGroup {
+                item {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppleDropdownRow(
+                            title = stringResource(R.string.apple_music_storefront),
+                            value = if (storefrontCustom) {
+                                stringResource(R.string.apple_music_custom_override)
+                            } else {
+                                optionLabel(storefrontOptions, storefront)
+                            },
+                            options = storefrontOptions,
+                            currentValue = storefront,
+                            enabled = mediaUserToken.isBlank(),
+                            onSelect = {
+                                storefront = it.value
                                 save()
                             },
-                            label = { Text(stringResource(R.string.apple_music_storefront)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    AppleDropdownRow(
-                        title = stringResource(R.string.apple_music_language),
-                        value = if (languageCustom) {
-                            stringResource(R.string.apple_music_custom_override)
-                        } else {
-                            optionLabel(languageOptions, language)
-                        },
-                        options = languageOptions,
-                        currentValue = language,
-                        onSelect = {
-                            language = it.value
-                            save()
-                        },
-                        onSelectCustom = {
-                            if (!languageCustom) {
-                                language = ""
-                                save()
+                            onSelectCustom = {
+                                if (!storefrontCustom) {
+                                    storefront = ""
+                                    save()
+                                }
                             }
+                        )
+                        if (storefrontCustom) {
+                            OutlinedTextField(
+                                value = storefront,
+                                onValueChange = {
+                                    storefront = it
+                                    save()
+                                },
+                                label = { Text(stringResource(R.string.apple_music_storefront)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                    )
-                    if (languageCustom) {
-                        OutlinedTextField(
-                            value = language,
-                            onValueChange = {
-                                language = it
+                        AppleDropdownRow(
+                            title = stringResource(R.string.apple_music_language),
+                            value = if (languageCustom) {
+                                stringResource(R.string.apple_music_custom_override)
+                            } else {
+                                optionLabel(languageOptions, language)
+                            },
+                            options = languageOptions,
+                            currentValue = language,
+                            onSelect = {
+                                language = it.value
                                 save()
                             },
-                            label = { Text(stringResource(R.string.apple_music_language)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                            onSelectCustom = {
+                                if (!languageCustom) {
+                                    language = ""
+                                    save()
+                                }
+                            }
                         )
+                        if (languageCustom) {
+                            OutlinedTextField(
+                                value = language,
+                                onValueChange = {
+                                    language = it
+                                    save()
+                                },
+                                label = { Text(stringResource(R.string.apple_music_language)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }
+
+            MaterialLookingForOtherSettings(
+                links = listOf(
+                    MaterialOtherSettingLink(
+                        titleRes = R.string.settings_link_apple_music_rule,
+                        onClick = {
+                            context.startActivity(
+                                Intent(context, ParserRuleEditorActivity::class.java).apply {
+                                    putExtra(ParserRuleEditorActivity.EXTRA_PACKAGE_NAME, "com.apple.android.music")
+                                    putExtra(ParserRuleEditorActivity.EXTRA_SUGGESTED_NAME, "Apple Music")
+                                }
+                            )
+                        }
+                    ),
+                    MaterialOtherSettingLink(
+                        titleRes = R.string.online_lyric_rematch_title,
+                        action = SettingsSearchAction.Navigate(SettingsNavigationTarget.ONLINE_LYRIC_REMATCH),
+                        onClick = {
+                            context.startActivity(Intent(context, OnlineLyricDebugActivity::class.java))
+                        }
+                    ),
+                ),
+                modifier = Modifier.padding(top = 4.dp)
+            )
             }
         }
     }
@@ -390,7 +439,7 @@ private fun AppleDropdownRow(
             IconButton(onClick = { expanded = true }, enabled = enabled) {
                 Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            MaterialBlurDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEach { option ->
                     DropdownMenuItem(
                         text = { Text(stringResource(option.labelRes)) },

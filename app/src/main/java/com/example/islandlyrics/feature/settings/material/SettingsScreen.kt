@@ -65,6 +65,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -95,7 +96,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -124,6 +124,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
@@ -134,6 +135,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.window.DialogProperties
 import com.example.islandlyrics.lyrics.state.LyricRepository
@@ -155,16 +157,17 @@ import androidx.compose.foundation.background
 import com.example.islandlyrics.ui.adaptive.LocalAdaptiveHasStartRail
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
-import com.example.islandlyrics.ui.material.blur.LocalMaterialBlurRadius
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
-import com.example.islandlyrics.ui.material.blur.materialBlurPanel
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveSwitch
+import com.example.islandlyrics.ui.theme.material.isMaterialTopBarScrolled
 import com.example.islandlyrics.ui.material.search.materialSettingHighlight
 import androidx.core.net.toUri
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 @SuppressLint("BatteryLife")
 @Suppress("UNUSED_PARAMETER")
@@ -178,6 +181,7 @@ internal fun SettingsScreen(
     onOpenCustomSettings: () -> Unit = {},
     onOpenCapsuleNotification: () -> Unit = {},
     onOpenDesktopLyrics: (() -> Unit)? = null,
+    onOpenFullscreenPlayback: (() -> Unit)? = null,
     onOpenCommunity: (() -> Unit)? = null,
     onOpenFaq: (() -> Unit)? = null,
     onOpenAbout: (() -> Unit)? = null,
@@ -579,6 +583,7 @@ internal fun SettingsScreen(
                         SettingsNavigationTarget.CAPSULE_NOTIFICATION -> onOpenCapsuleNotification()
                         SettingsNavigationTarget.APP_UI -> onOpenCustomSettings()
                         SettingsNavigationTarget.DESKTOP_LYRICS -> onOpenDesktopLyrics?.invoke() ?: onOpenCustomSettings()
+                        SettingsNavigationTarget.FULLSCREEN_PLAYBACK -> onOpenFullscreenPlayback?.invoke() ?: onOpenCustomSettings()
                         SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> onOpenLocalLyricDirectories()
                         SettingsNavigationTarget.CACHE_MANAGEMENT -> onOpenCacheManagement?.invoke() ?: Unit
                         SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> onOpenOnlineLyricRematch?.invoke() ?: Unit
@@ -655,7 +660,10 @@ internal fun SettingsScreen(
     }
 
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         snackbarHost = {
             Box(
                 modifier = Modifier
@@ -667,86 +675,91 @@ internal fun SettingsScreen(
             }
         },
         topBar = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                MaterialBlurTopAppBar(
-                    title = { Text(stringResource(R.string.title_app_settings)) },
-                    navigationIcon = if (showBackButton) {
-                        {
-                            IconButton(onClick = { (context as? Activity)?.finish() }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                            }
+            val hasStartRail = LocalAdaptiveHasStartRail.current
+            val searchCutoutInsets = WindowInsets.displayCutout.only(
+                if (hasStartRail) WindowInsetsSides.End else WindowInsetsSides.Horizontal
+            )
+            val isScrolled = isMaterialTopBarScrolled(topBarScrollBehavior)
+            val searchFieldContainerColor by animateColorAsState(
+                targetValue = if (isScrolled) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                label = "settingsSearchFieldContainerColor",
+            )
+            MaterialBlurTopAppBar(
+                title = { Text(stringResource(R.string.title_app_settings)) },
+                navigationIcon = if (showBackButton) {
+                    {
+                        IconButton(onClick = { (context as? Activity)?.finish() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
-                    } else {
-                        {}
-                    },
-                )
-                val hasStartRail = LocalAdaptiveHasStartRail.current
-                val searchCutoutInsets = WindowInsets.displayCutout.only(
-                    if (hasStartRail) WindowInsetsSides.End else WindowInsetsSides.Horizontal
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .materialBlurPanel(
-                            shape = RectangleShape,
-                            radius = maxOf(LocalMaterialBlurRadius.current, 28.dp),
-                            tint = Color.Transparent,
-                            backgroundColor = materialPageContainerColor(),
-                        )
-                        .then(if (isMasterPane) Modifier else Modifier.windowInsetsPadding(searchCutoutInsets)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    TextField(
-                        value = settingsSearchQuery,
-                        onValueChange = {
-                            settingsSearchQuery = it
-                            settingsSearchExpanded = true
-                        },
+                    }
+                } else {
+                    {}
+                },
+                scrollBehavior = topBarScrollBehavior,
+                bottomContent = {
+                    Box(
                         modifier = Modifier
-                            .then(
-                                if (isMasterPane) Modifier.fillMaxWidth()
-                                else Modifier.widthIn(max = layoutInfo.maxReadableWidth).fillMaxWidth()
-                            )
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .heightIn(min = 52.dp)
-                            .onFocusChanged { focusState ->
-                                if (focusState.isFocused) settingsSearchExpanded = true
+                            .fillMaxWidth()
+                            .then(if (isMasterPane) Modifier else Modifier.windowInsetsPadding(searchCutoutInsets)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        TextField(
+                            value = settingsSearchQuery,
+                            onValueChange = {
+                                settingsSearchQuery = it
+                                settingsSearchExpanded = true
                             },
-                        singleLine = true,
-                        shape = RoundedCornerShape(28.dp),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                        ),
-                        placeholder = { Text(stringResource(R.string.settings_search)) },
-                        leadingIcon = {
-                            Icon(Icons.Filled.Search, contentDescription = null)
-                        },
-                        trailingIcon = if (settingsSearchExpanded) {
-                            {
-                                IconButton(
-                                    onClick = {
-                                        settingsSearchQuery = ""
-                                        settingsSearchExpanded = false
-                                        focusManager.clearFocus()
+                            modifier = Modifier
+                                .then(
+                                    if (isMasterPane) Modifier.fillMaxWidth()
+                                    else Modifier.widthIn(max = layoutInfo.maxReadableWidth).fillMaxWidth()
+                                )
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .heightIn(min = 52.dp)
+                                .onFocusChanged { focusState ->
+                                    if (focusState.isFocused) settingsSearchExpanded = true
+                                },
+                            singleLine = true,
+                            shape = RoundedCornerShape(28.dp),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = searchFieldContainerColor,
+                                unfocusedContainerColor = searchFieldContainerColor,
+                                disabledContainerColor = searchFieldContainerColor,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent,
+                                disabledIndicatorColor = Color.Transparent,
+                            ),
+                            placeholder = { Text(stringResource(R.string.settings_search)) },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Search, contentDescription = null)
+                            },
+                            trailingIcon = if (settingsSearchExpanded) {
+                                {
+                                    IconButton(
+                                        onClick = {
+                                            settingsSearchQuery = ""
+                                            settingsSearchExpanded = false
+                                            focusManager.clearFocus()
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = stringResource(R.string.backup_dialog_cancel)
+                                        )
                                     }
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = stringResource(R.string.backup_dialog_cancel)
-                                    )
                                 }
+                            } else {
+                                null
                             }
-                        } else {
-                            null
-                        }
-                    )
-                }
-            }
+                        )
+                    }
+                },
+            )
         },
         containerColor = materialPageContainerColor()
     ) { paddingValues ->
@@ -833,29 +846,31 @@ internal fun SettingsScreen(
                     }
                 } else if (searchResults.isEmpty()) {
                     item {
-                        SettingsCard {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_search_no_results),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = stringResource(R.string.settings_search_no_results_desc),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        MaterialExpressiveGroup {
+                            item {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_search_no_results),
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.settings_search_no_results_desc),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
                 } else {
                     item {
-                        SettingsCard {
+                        MaterialExpressiveGroup {
                             searchResults.forEach { match ->
                                 val summary = buildString {
                                     append(match.breadcrumbText)
@@ -864,21 +879,20 @@ internal fun SettingsScreen(
                                         append(it)
                                     }
                                 }
-                                SettingsActionItem(
-                                    title = match.title,
-                                    summary = summary,
-                                    icon = Icons.Filled.Search,
-                                    onClick = {
-                                        SettingsSearchHistoryStore.addHistory(context, settingsSearchQuery.trim())
-                                        searchHistory = SettingsSearchHistoryStore.getHistory(context)
-                                        settingsSearchExpanded = false
-                                        settingsSearchQuery = ""
-                                        focusManager.clearFocus()
-                                        handleSearchAction(match.item.action)
-                                    }
-                                )
-                                if (match != searchResults.last()) {
-                                    SettingsCardDivider()
+                                item {
+                                    SettingsActionItem(
+                                        title = match.title,
+                                        summary = summary,
+                                        icon = Icons.Filled.Search,
+                                        onClick = {
+                                            SettingsSearchHistoryStore.addHistory(context, settingsSearchQuery.trim())
+                                            searchHistory = SettingsSearchHistoryStore.getHistory(context)
+                                            settingsSearchExpanded = false
+                                            settingsSearchQuery = ""
+                                            focusManager.clearFocus()
+                                            handleSearchAction(match.item.action)
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -896,90 +910,90 @@ internal fun SettingsScreen(
                     ListeningProfileTone.NONE -> null
                 }
                 val profileSelected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LAST_FM
+                val profileContainerColor = if (profileSelected) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    null
+                }
                 Spacer(modifier = Modifier.height(4.dp))
-                SettingsCard {
-                    ListItem(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (profileSelected) {
-                                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f))
-                                } else {
-                                    Modifier
+                MaterialExpressiveGroup {
+                    item(containerColor = profileContainerColor) {
+                        ListItem(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onOpenLastFm?.invoke()
+                                        ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
+                                },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (avatarInitial != null) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.secondaryContainer
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (localAvatar != null) {
+                                        Image(
+                                            bitmap = localAvatar,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else if (avatarInitial != null) {
+                                        Text(
+                                            text = avatarInitial,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.MusicNote,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
                                 }
-                            )
-                            .clickable {
-                                onOpenLastFm?.invoke()
-                                    ?: context.startActivity(Intent(context, LastFmSettingsActivity::class.java))
                             },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (avatarInitial != null) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.secondaryContainer
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (localAvatar != null) {
-                                    Image(
-                                        bitmap = localAvatar,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else if (avatarInitial != null) {
+                            headlineContent = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
                                     Text(
-                                        text = avatarInitial,
+                                        text = listeningProfile.accountName ?: stringResource(R.string.lastfm_title),
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Filled.MusicNote,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                    if (statusDotColor != null) {
+                                        Badge(containerColor = statusDotColor)
+                                    }
                                 }
-                            }
-                        },
-                        headlineContent = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
+                            },
+                            supportingContent = {
                                 Text(
-                                    text = listeningProfile.accountName ?: stringResource(R.string.lastfm_title),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
+                                    text = listeningProfileSubtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                                if (statusDotColor != null) {
-                                    Badge(containerColor = statusDotColor)
-                                }
-                            }
-                        },
-                        supportingContent = {
-                            Text(
-                                text = listeningProfileSubtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(4.dp))
             }
@@ -987,347 +1001,390 @@ internal fun SettingsScreen(
             // ═══ 1. Display & Appearance ═══ (index 1, 2)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_display_appearance_header)) }
             item {
-                SettingsCard {
-                    SettingsActionItem(
-                        title = stringResource(R.string.settings_capsule_notification),
-                        icon = Icons.Filled.MusicNote,
-                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.CAPSULE_NOTIFICATION,
-                        onClick = onOpenCapsuleNotification
-                    )
-                    SettingsCardDivider()
-                    SettingsActionItem(
-                        title = stringResource(R.string.settings_floating_lyrics),
-                        icon = Icons.Filled.Tune,
-                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.DESKTOP_LYRICS,
-                        onClick = {
-                            onOpenDesktopLyrics?.invoke() ?: onOpenCustomSettings()
-                        }
-                    )
-                    SettingsCardDivider()
-                    SettingsActionItem(
-                        title = stringResource(R.string.page_title_personalization),
-                        icon = Icons.Filled.Palette,
-                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.APP_UI,
-                        onClick = onOpenCustomSettings
-                    )
+                MaterialExpressiveGroup {
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_capsule_notification),
+                            icon = Icons.Filled.MusicNote,
+                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.CAPSULE_NOTIFICATION,
+                            onClick = onOpenCapsuleNotification
+                        )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_floating_lyrics),
+                            icon = Icons.Filled.Tune,
+                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.DESKTOP_LYRICS,
+                            onClick = {
+                                onOpenDesktopLyrics?.invoke() ?: onOpenCustomSettings()
+                            }
+                        )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_fullscreen_playback),
+                            icon = Icons.Filled.Fullscreen,
+                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                            onClick = {
+                                onOpenFullscreenPlayback?.invoke() ?: onOpenCustomSettings()
+                            }
+                        )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.page_title_personalization),
+                            icon = Icons.Filled.Palette,
+                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.APP_UI,
+                            onClick = onOpenCustomSettings
+                        )
+                    }
                 }
             }
 
             // ═══ 2. Lyrics & Sources ═══ (index 3, 4)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_lyrics_sources_header)) }
             item {
-                SettingsCard {
-                    SettingsActionItem(
-                        title = stringResource(R.string.settings_local_lyrics_title),
-                        summary = stringResource(R.string.settings_local_lyrics_directories),
-                        icon = Icons.Filled.Folder,
-                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES,
-                        onClick = onOpenLocalLyricDirectories
-                    )
-                    if (!offlineModeEnabled) {
-                        SettingsCardDivider()
+                MaterialExpressiveGroup {
+                    item {
                         SettingsActionItem(
-                            title = stringResource(R.string.online_lyric_rematch_title),
-                            summary = stringResource(R.string.online_lyric_rematch_settings_desc),
-                            icon = Icons.Filled.Refresh,
-                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.ONLINE_LYRIC_REMATCH,
-                            onClick = {
-                                onOpenOnlineLyricRematch?.invoke()
-                                    ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugActivity::class.java))
-                            }
-                        )
-                        SettingsCardDivider()
-                        SettingsActionItem(
-                            title = stringResource(R.string.apple_music_settings_title),
-                            summary = stringResource(R.string.apple_music_settings_summary),
-                            icon = Icons.Filled.Link,
-                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.APPLE_MUSIC,
-                            onClick = {
-                                onNavigateAction?.invoke(SettingsSearchAction.Navigate(SettingsNavigationTarget.APPLE_MUSIC))
-                                    ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.applemusic.AppleMusicSettingsActivity::class.java))
-                            }
+                            title = stringResource(R.string.settings_local_lyrics_title),
+                            summary = stringResource(R.string.settings_local_lyrics_directories),
+                            icon = Icons.Filled.Folder,
+                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES,
+                            onClick = onOpenLocalLyricDirectories
                         )
                     }
-                    SettingsCardDivider()
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.settings_filter_online_lyric_info_lines),
-                        subtitle = stringResource(R.string.settings_filter_online_lyric_info_lines_desc),
-                        checked = filterOnlineLyricInfoLines,
-                        modifier = mainSettingModifier("key_filter_online_lyric_info_lines"),
-                        onCheckedChange = {
-                            filterOnlineLyricInfoLines = it
-                            prefs.edit { putBoolean(AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES, it) }
-                        },
-                        icon = Icons.Filled.FilterAlt
-                    )
+                    if (!offlineModeEnabled) {
+                        item {
+                            SettingsActionItem(
+                                title = stringResource(R.string.online_lyric_rematch_title),
+                                summary = stringResource(R.string.online_lyric_rematch_settings_desc),
+                                icon = Icons.Filled.Refresh,
+                                selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.ONLINE_LYRIC_REMATCH,
+                                onClick = {
+                                    onOpenOnlineLyricRematch?.invoke()
+                                        ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.onlinelyricdebug.OnlineLyricDebugActivity::class.java))
+                                }
+                            )
+                        }
+                        item {
+                            SettingsActionItem(
+                                title = stringResource(R.string.apple_music_settings_title),
+                                summary = stringResource(R.string.apple_music_settings_summary),
+                                icon = Icons.Filled.Link,
+                                selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.APPLE_MUSIC,
+                                onClick = {
+                                    onNavigateAction?.invoke(SettingsSearchAction.Navigate(SettingsNavigationTarget.APPLE_MUSIC))
+                                        ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.applemusic.AppleMusicSettingsActivity::class.java))
+                                }
+                            )
+                        }
+                    }
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.settings_filter_online_lyric_info_lines),
+                            subtitle = stringResource(R.string.settings_filter_online_lyric_info_lines_desc),
+                            checked = filterOnlineLyricInfoLines,
+                            modifier = mainSettingModifier("key_filter_online_lyric_info_lines"),
+                            onCheckedChange = {
+                                filterOnlineLyricInfoLines = it
+                                prefs.edit { putBoolean(AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES, it) }
+                            },
+                            icon = Icons.Filled.FilterAlt
+                        )
+                    }
                 }
             }
 
             // ═══ 3. Players ═══ (index 5, 6)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_players_services_header)) }
             item {
-                SettingsCard {
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.settings_recommend_media_app),
-                        subtitle = stringResource(R.string.settings_recommend_media_app_desc),
-                        checked = recommendMediaAppEnabled,
-                        modifier = mainSettingModifier("key_recommend_media_app"),
-                        onCheckedChange = {
-                            recommendMediaAppEnabled = it
-                            prefs.edit { putBoolean("recommend_media_app", it) }
-                        },
-                        icon = Icons.Filled.AutoAwesome
-                    )
-                    SettingsCardDivider()
+                MaterialExpressiveGroup {
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.settings_recommend_media_app),
+                            subtitle = stringResource(R.string.settings_recommend_media_app_desc),
+                            checked = recommendMediaAppEnabled,
+                            modifier = mainSettingModifier("key_recommend_media_app"),
+                            onCheckedChange = {
+                                recommendMediaAppEnabled = it
+                                prefs.edit { putBoolean("recommend_media_app", it) }
+                            },
+                            icon = Icons.Filled.AutoAwesome
+                        )
+                    }
                     // Extension of the above: proactive notification when an
                     // unconfigured app is detected playing.
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.settings_new_playing_app_alert),
-                        subtitle = stringResource(R.string.settings_new_playing_app_alert_desc),
-                        checked = newPlayingAppAlertEnabled,
-                        modifier = mainSettingModifier("key_new_playing_app_alert"),
-                        onCheckedChange = {
-                            newPlayingAppAlertEnabled = it
-                            prefs.edit { putBoolean(NewPlayingAppNotifier.PREF_ENABLED, it) }
-                            if (it) {
-                                MediaMonitorService.triggerRecheck()
-                            } else {
-                                NewPlayingAppNotifier.cancelAll(context)
-                            }
-                        },
-                        icon = Icons.Filled.NotificationsActive
-                    )
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.settings_new_playing_app_alert),
+                            subtitle = stringResource(R.string.settings_new_playing_app_alert_desc),
+                            checked = newPlayingAppAlertEnabled,
+                            modifier = mainSettingModifier("key_new_playing_app_alert"),
+                            onCheckedChange = {
+                                newPlayingAppAlertEnabled = it
+                                prefs.edit { putBoolean(NewPlayingAppNotifier.PREF_ENABLED, it) }
+                                if (it) {
+                                    MediaMonitorService.triggerRecheck()
+                                } else {
+                                    NewPlayingAppNotifier.cancelAll(context)
+                                }
+                            },
+                            icon = Icons.Filled.NotificationsActive
+                        )
+                    }
                 }
             }
 
             // ═══ 4. Data & Backup ═══ (index 7, 8)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_data_backup_header)) }
             item {
-                SettingsCard {
-                    SettingsActionItem(
-                        title = stringResource(R.string.title_cache_management),
-                        summary = stringResource(R.string.settings_cache_management_desc),
-                        icon = Icons.Filled.Storage,
-                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.CACHE_MANAGEMENT,
-                        onClick = {
-                            onOpenCacheManagement?.invoke()
-                                ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.cache.CacheManagementActivity::class.java))
-                        }
-                    )
-                    SettingsCardDivider()
-                    SettingsActionItem(
-                        title = stringResource(R.string.settings_backup_export),
-                        summary = stringResource(R.string.settings_backup_export_desc),
-                        icon = Icons.Filled.Upload,
-                        onClick = {
-                            if (!thirdPartyImporter.importing) showExportSheet = true
-                        }
-                    )
-                    SettingsCardDivider()
-                    SettingsActionItem(
-                        title = stringResource(R.string.settings_backup_import),
-                        summary = stringResource(R.string.settings_backup_import_desc),
-                        icon = Icons.Filled.Download,
-                        onClick = {
-                            if (!thirdPartyImporter.importing) importSettingsLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
-                        }
-                    )
-                    SettingsCardDivider()
-                    SettingsActionItem(
-                        title = stringResource(R.string.settings_import_other_apps),
-                        summary = stringResource(R.string.settings_import_other_apps_desc),
-                        icon = Icons.Filled.Download,
-                        onClick = { if (canChooseImportSource) thirdPartyImporter.openSources() }
-                    )
+                MaterialExpressiveGroup {
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.title_cache_management),
+                            summary = stringResource(R.string.settings_cache_management_desc),
+                            icon = Icons.Filled.Storage,
+                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.CACHE_MANAGEMENT,
+                            onClick = {
+                                onOpenCacheManagement?.invoke()
+                                    ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.cache.CacheManagementActivity::class.java))
+                            }
+                        )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_backup_export),
+                            summary = stringResource(R.string.settings_backup_export_desc),
+                            icon = Icons.Filled.Upload,
+                            onClick = {
+                                if (!thirdPartyImporter.importing) showExportSheet = true
+                            }
+                        )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_backup_import),
+                            summary = stringResource(R.string.settings_backup_import_desc),
+                            icon = Icons.Filled.Download,
+                            onClick = {
+                                if (!thirdPartyImporter.importing) importSettingsLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
+                            }
+                        )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_import_other_apps),
+                            summary = stringResource(R.string.settings_import_other_apps_desc),
+                            icon = Icons.Filled.Download,
+                            onClick = { if (canChooseImportSource) thirdPartyImporter.openSources() }
+                        )
+                    }
                 }
             }
 
             // ═══ 5. Permissions ═══ (index 9, 10)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_permissions_header)) }
             item {
-                SettingsCard {
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.perm_read_notif),
-                        subtitle = stringResource(R.string.perm_read_notif_desc),
-                        checked = notificationGranted,
-                        enabled = true,
-                        onClick = {
-                            if (notificationGranted) {
-                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                            } else {
-                                showPrivacyDialog = true
-                            }
-                        },
-                        onCheckedChange = {},
-                        icon = Icons.Filled.Notifications
-                    )
-                    SettingsCardDivider()
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.perm_post_notif),
-                        subtitle = stringResource(R.string.perm_post_notif_desc),
-                        checked = postNotificationGranted,
-                        enabled = true,
-                        onClick = { requestPostNotificationPermission() },
-                        onCheckedChange = {},
-                        icon = Icons.Filled.NotificationsActive
-                    )
-                    if (showPostNotificationSettings && !postNotificationGranted) {
-                        SettingsCardDivider()
-                        SettingsActionItem(
-                            title = stringResource(R.string.main_status_open_settings),
-                            icon = Icons.Filled.Settings,
-                            onClick = { openPostNotificationSettings() }
+                MaterialExpressiveGroup {
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.perm_read_notif),
+                            subtitle = stringResource(R.string.perm_read_notif_desc),
+                            checked = notificationGranted,
+                            enabled = true,
+                            onClick = {
+                                if (notificationGranted) {
+                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                } else {
+                                    showPrivacyDialog = true
+                                }
+                            },
+                            onCheckedChange = {},
+                            icon = Icons.Filled.Notifications
                         )
                     }
-                    SettingsCardDivider()
-                    SettingsActionItem(
-                        title = stringResource(R.string.settings_general_battery),
-                        summary = stringResource(R.string.summary_optimize_battery),
-                        icon = Icons.Filled.BatterySaver,
-                        onClick = {
-                            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                data = "package:${context.packageName}".toUri()
-                            }
-                            try {
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
-                                try {
-                                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                                } catch (_: Exception) {}
-                            }
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.perm_post_notif),
+                            subtitle = stringResource(R.string.perm_post_notif_desc),
+                            checked = postNotificationGranted,
+                            enabled = true,
+                            onClick = { requestPostNotificationPermission() },
+                            onCheckedChange = {},
+                            icon = Icons.Filled.NotificationsActive
+                        )
+                    }
+                    if (showPostNotificationSettings && !postNotificationGranted) {
+                        item {
+                            SettingsActionItem(
+                                title = stringResource(R.string.main_status_open_settings),
+                                icon = Icons.Filled.Settings,
+                                onClick = { openPostNotificationSettings() }
+                            )
                         }
-                    )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_general_battery),
+                            summary = stringResource(R.string.summary_optimize_battery),
+                            icon = Icons.Filled.BatterySaver,
+                            onClick = {
+                                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                    data = "package:${context.packageName}".toUri()
+                                }
+                                try {
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {
+                                    try {
+                                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                    } catch (_: Exception) {}
+                                }
+                            }
+                        )
+                    }
                 }
             }
 
             // ═══ 6. General ═══ (index 11, 12)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_general_header)) }
             item {
-                SettingsCard {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        SettingsTextItem(
-                            title = stringResource(R.string.settings_language),
-                            value = currentLangText,
-                            modifier = mainSettingModifier("key_language"),
-                            onClick = { showLanguageDropdown = true },
-                            icon = Icons.Filled.Language
-                        )
-                        Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)) {
-                            MaterialBlurDropdownMenu(
-                                expanded = showLanguageDropdown,
-                                onDismissRequest = { showLanguageDropdown = false }
-                            ) {
-                                val languages = listOf(
-                                    stringResource(R.string.lang_sys_default) to "",
-                                    stringResource(R.string.lang_english) to "en",
-                                    stringResource(R.string.lang_chinese) to "zh-CN",
-                                    stringResource(R.string.lang_chinese_traditional) to "zh-TW",
-                                    stringResource(R.string.lang_japanese) to "ja"
-                                )
-                                languages.forEach { (label, code) ->
-                                    DropdownMenuItem(
-                                        text = { Text(label) },
-                                        onClick = {
-                                            ThemeHelper.setLanguage(context, code)
-                                            (context as? Activity)?.recreate()
-                                            showLanguageDropdown = false
-                                        }
+                MaterialExpressiveGroup {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            SettingsTextItem(
+                                title = stringResource(R.string.settings_language),
+                                value = currentLangText,
+                                modifier = mainSettingModifier("key_language"),
+                                onClick = { showLanguageDropdown = true },
+                                icon = Icons.Filled.Language
+                            )
+                            Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)) {
+                                MaterialBlurDropdownMenu(
+                                    expanded = showLanguageDropdown,
+                                    onDismissRequest = { showLanguageDropdown = false }
+                                ) {
+                                    val languages = listOf(
+                                        stringResource(R.string.lang_sys_default) to "",
+                                        stringResource(R.string.lang_english) to "en",
+                                        stringResource(R.string.lang_chinese) to "zh-CN",
+                                        stringResource(R.string.lang_chinese_traditional) to "zh-TW",
+                                        stringResource(R.string.lang_japanese) to "ja"
                                     )
+                                    languages.forEach { (label, code) ->
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                ThemeHelper.setLanguage(context, code)
+                                                (context as? Activity)?.recreate()
+                                                showLanguageDropdown = false
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                    SettingsCardDivider()
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.settings_hide_recents),
-                        subtitle = stringResource(R.string.settings_hide_recents_desc),
-                        checked = hideRecentsEnabled,
-                        modifier = mainSettingModifier("key_hide_recents"),
-                        onCheckedChange = {
-                            hideRecentsEnabled = it
-                            prefs.edit { putBoolean("hide_recents_enabled", it) }
-                        },
-                        icon = Icons.Filled.VisibilityOff
-                    )
-                    SettingsCardDivider()
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.settings_hide_launcher),
-                        subtitle = stringResource(R.string.settings_hide_launcher_desc),
-                        checked = launcherHidden,
-                        modifier = mainSettingModifier("key_hide_launcher"),
-                        onCheckedChange = { newValue ->
-                            if (newValue) {
-                                showHideLauncherDialog = true
-                            } else {
-                                launcherHidden = false
-                                LauncherAliasManager.setAliasEnabled(context, true)
-                            }
-                        },
-                        icon = Icons.Filled.VisibilityOff
-                    )
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.settings_hide_recents),
+                            subtitle = stringResource(R.string.settings_hide_recents_desc),
+                            checked = hideRecentsEnabled,
+                            modifier = mainSettingModifier("key_hide_recents"),
+                            onCheckedChange = {
+                                hideRecentsEnabled = it
+                                prefs.edit { putBoolean("hide_recents_enabled", it) }
+                            },
+                            icon = Icons.Filled.VisibilityOff
+                        )
+                    }
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.settings_hide_launcher),
+                            subtitle = stringResource(R.string.settings_hide_launcher_desc),
+                            checked = launcherHidden,
+                            modifier = mainSettingModifier("key_hide_launcher"),
+                            onCheckedChange = { newValue ->
+                                if (newValue) {
+                                    showHideLauncherDialog = true
+                                } else {
+                                    launcherHidden = false
+                                    LauncherAliasManager.setAliasEnabled(context, true)
+                                }
+                            },
+                            icon = Icons.Filled.VisibilityOff
+                        )
+                    }
                 }
             }
 
             // ═══ 7. Help & Feedback ═══ (index 13, 14)
             item { SettingsSectionHeader(text = stringResource(R.string.settings_help_about_header)) }
             item {
-                SettingsCard {
-                    SettingsActionItem(
-                        title = stringResource(R.string.faq_title),
-                        summary = stringResource(R.string.summary_faq),
-                        icon = Icons.AutoMirrored.Filled.Help,
-                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.FAQ,
-                        onClick = {
-                            onOpenFaq?.invoke()
-                                ?: context.startActivity(Intent(context, FAQActivity::class.java))
-                        }
-                    )
-                    if (!offlineModeEnabled) {
-                        SettingsCardDivider()
+                MaterialExpressiveGroup {
+                    item {
                         SettingsActionItem(
-                            title = stringResource(R.string.settings_community_header),
-                            icon = Icons.Filled.Info,
-                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.COMMUNITY,
+                            title = stringResource(R.string.faq_title),
+                            summary = stringResource(R.string.summary_faq),
+                            icon = Icons.AutoMirrored.Filled.Help,
+                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.FAQ,
                             onClick = {
-                                onOpenCommunity?.invoke()
+                                onOpenFaq?.invoke()
+                                    ?: context.startActivity(Intent(context, FAQActivity::class.java))
                             }
                         )
                     }
-                    SettingsCardDivider()
-                    SettingsActionItem(
-                        title = stringResource(R.string.settings_about_capsulyric),
-                        icon = Icons.Filled.Info,
-                        selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.ABOUT,
-                        onClick = {
-                            onOpenAbout?.invoke()
-                                ?: context.startActivity(Intent(context, AboutActivity::class.java))
+                    if (!offlineModeEnabled) {
+                        item {
+                            SettingsActionItem(
+                                title = stringResource(R.string.settings_community_header),
+                                icon = Icons.Filled.Info,
+                                selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.COMMUNITY,
+                                onClick = {
+                                    onOpenCommunity?.invoke()
+                                }
+                            )
                         }
-                    )
+                    }
+                    item {
+                        SettingsActionItem(
+                            title = stringResource(R.string.settings_about_capsulyric),
+                            icon = Icons.Filled.Info,
+                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.ABOUT,
+                            onClick = {
+                                onOpenAbout?.invoke()
+                                    ?: context.startActivity(Intent(context, AboutActivity::class.java))
+                            }
+                        )
+                    }
                 }
             }
 
             if (devModeEnabled) {
                 item { SettingsSectionHeader(text = stringResource(R.string.settings_developer_mode_header)) }
                 item {
-                    SettingsCard {
-                        SettingsActionItem(
-                            title = stringResource(R.string.title_diagnostics),
-                            summary = stringResource(R.string.summary_diagnostics),
-                            icon = Icons.Filled.BugReport,
-                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.DIAGNOSTICS,
-                            onClick = onShowDiagnostics
-                        )
-                        SettingsCardDivider()
-                        SettingsActionItem(
-                            title = stringResource(R.string.title_lab),
-                            summary = stringResource(R.string.diag_lab_page_desc),
-                            icon = Icons.Filled.Science,
-                            selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LAB,
-                            onClick = {
-                                onOpenLab?.invoke()
-                                    ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.lab.LabActivity::class.java))
-                            }
-                        )
+                    MaterialExpressiveGroup {
+                        item {
+                            SettingsActionItem(
+                                title = stringResource(R.string.title_diagnostics),
+                                summary = stringResource(R.string.summary_diagnostics),
+                                icon = Icons.Filled.BugReport,
+                                selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.DIAGNOSTICS,
+                                onClick = onShowDiagnostics
+                            )
+                        }
+                        item {
+                            SettingsActionItem(
+                                title = stringResource(R.string.title_lab),
+                                summary = stringResource(R.string.diag_lab_page_desc),
+                                icon = Icons.Filled.Science,
+                                selected = isMasterPane && selectedDetailTarget == SettingsNavigationTarget.LAB,
+                                onClick = {
+                                    onOpenLab?.invoke()
+                                        ?: context.startActivity(Intent(context, com.example.islandlyrics.feature.lab.LabActivity::class.java))
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -2218,14 +2275,14 @@ fun SettingsSwitchItem(
             }
         },
         trailingContent = {
-            Switch(
+            MaterialExpressiveSwitch(
                 checked = checked,
                 onCheckedChange = {
-                if (onClick != null) {
-                    onClick()
-                } else {
-                    onCheckedChange(it)
-                }
+                    if (onClick != null) {
+                        onClick()
+                    } else {
+                        onCheckedChange(it)
+                    }
                 },
                 enabled = enabled
             )

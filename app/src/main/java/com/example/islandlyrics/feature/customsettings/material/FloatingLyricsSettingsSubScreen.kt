@@ -28,7 +28,6 @@ import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.core.content.edit
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -63,10 +62,9 @@ import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
-import com.example.islandlyrics.feature.settings.material.SettingsCard
-import com.example.islandlyrics.feature.settings.material.SettingsCardDivider
 import com.example.islandlyrics.feature.settings.material.SettingsSwitchItem
 import com.example.islandlyrics.feature.settings.material.SettingsTextItem
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsDisplayConfig
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsNeighborAlignment
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRenderer
@@ -196,239 +194,247 @@ fun FloatingLyricsSettingsSubScreen(
     }
 
     val settingsCardContent: @Composable () -> Unit = {
-        SettingsCard {
-        SettingsSwitchItem(
-            title = stringResource(R.string.settings_floating_lyrics_enabled),
-            subtitle = stringResource(R.string.settings_floating_lyrics_enabled_desc),
-            checked = featureEnabled,
-            modifier = settingModifier("key_floating_lyrics_enabled"),
-            onCheckedChange = { enabled ->
-                if (enabled) enableLyrics() else LabFeatureManager.setFloatingLyricsEnabled(context, false)
-            }
-        )
-        SettingsCardDivider()
-        SettingsSwitchItem(
-            title = stringResource(R.string.settings_floating_lyrics_show),
-            subtitle = stringResource(R.string.settings_floating_lyrics_show_desc),
-            checked = featureEnabled && !floatingSession.isHidden,
-            enabled = featureEnabled,
-            modifier = settingModifier("key_floating_lyrics_show"),
-            onCheckedChange = { visible ->
-                if (visible) showLyrics() else FloatingLyricsVisibility.hide(prefs)
-            }
-        )
-
-        SettingsCardDivider()
-        var recoveryMenuExpanded by remember { mutableStateOf(false) }
-        Box {
-            SettingsTextItem(
-                title = stringResource(R.string.settings_floating_recovery),
-                value = stringResource(recovery.label),
-                modifier = settingModifier("key_floating_recovery"),
-                onClick = { recoveryMenuExpanded = true }
-            )
-            MaterialBlurDropdownMenu(
-                expanded = recoveryMenuExpanded,
-                onDismissRequest = { recoveryMenuExpanded = false }
-            ) {
-                FloatingLyricsRecovery.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(option.label)) },
-                        onClick = {
-                            prefs.edit { putString(FloatingLyricsVisibility.RECOVERY, option.value) }
-                            recoveryMenuExpanded = false
-                        }
-                    )
-                }
-            }
-        }
-        SettingsCardDivider()
-        SettingsSwitchItem(
-            title = stringResource(R.string.settings_floating_keep_on_pause),
-            subtitle = stringResource(R.string.settings_floating_keep_on_pause_desc),
-            checked = keepOnPause,
-            modifier = settingModifier("key_floating_keep_on_pause"),
-            onCheckedChange = { value ->
-                prefs.edit { putBoolean(FloatingLyricsVisibility.KEEP_ON_PAUSE, value) }
-            }
-        )
-        SettingsCardDivider()
-        SettingsSwitchItem(
-                title = stringResource(R.string.settings_floating_show_album_art),
-                subtitle = stringResource(R.string.settings_floating_show_album_art_desc),
-                checked = showAlbumArt,
-                modifier = settingModifier("key_floating_show_album_art"),
-                onCheckedChange = {
-                    showAlbumArt = it
-                    prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_SHOW_ALBUM_ART, it) }
-                }
-        )
-
-        SettingsCardDivider()
-        SettingsSwitchItem(
-                title = stringResource(R.string.settings_floating_text_stroke),
-                subtitle = stringResource(R.string.settings_floating_text_stroke_desc),
-                checked = textStroke,
-                modifier = settingModifier("key_floating_text_stroke"),
-                onCheckedChange = {
-                    textStroke = it
-                    prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_TEXT_STROKE, it) }
-                }
-        )
-
-        SettingsCardDivider()
-        SettingsSwitchItem(
-                title = stringResource(R.string.settings_floating_text_background),
-                subtitle = stringResource(R.string.settings_floating_text_background_desc),
-                checked = textBackground,
-                modifier = settingModifier("key_floating_text_background"),
-                onCheckedChange = {
-                    textBackground = it
-                    prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_TEXT_BACKGROUND, it) }
-                }
-        )
-
-        SettingsCardDivider()
-        SettingsSwitchItem(
-                title = stringResource(R.string.settings_floating_show_second_line),
-                subtitle = stringResource(R.string.settings_floating_show_second_line_desc),
-                checked = showSecondLine,
-                modifier = settingModifier("key_floating_show_second_line"),
-                onCheckedChange = {
-                    showSecondLine = it
-                    prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_SHOW_NEIGHBOR_LINE, it) }
-                }
-        )
-
-        if (showSecondLine) {
-                Column(Modifier.padding(start = 12.dp)) {
-                    SettingsCardDivider()
-                    FloatingSecondaryTextSelector(
-                        secondaryTextModes = secondaryTextModes,
-                        onClick = { showSecondaryTextModeDialog.value = true }
-                    )
-                    SettingsCardDivider()
-                    FloatingNeighborAlignmentSelector(
-                        selectedAlignment = neighborAlignment,
-                        onClick = { showNeighborAlignmentDialog.value = true }
-                    )
-                }
-        }
-
-        SettingsCardDivider()
-        SettingsSwitchItem(
-                title = stringResource(R.string.settings_floating_word_highlight),
-                subtitle = stringResource(R.string.settings_floating_word_highlight_desc),
-                checked = wordHighlight,
-                modifier = settingModifier("key_floating_word_highlight"),
-                onCheckedChange = {
-                    wordHighlight = it
-                    prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_WORD_HIGHLIGHT, it) }
-                }
-        )
-
-        SettingsCardDivider()
-        var frameRateMenuExpanded by remember { mutableStateOf(false) }
-        val standardFrameRate = stringResource(R.string.settings_floating_word_animation_fps_value, 30)
-        val highFrameRate = stringResource(R.string.settings_floating_word_animation_fps_value, 60)
-        Box {
-            SettingsTextItem(
-                title = stringResource(R.string.settings_floating_word_animation_fps),
-                subtitle = stringResource(R.string.settings_floating_word_animation_fps_desc),
-                value = if (wordAnimationHighFps) highFrameRate else standardFrameRate,
-                modifier = settingModifier("key_floating_word_animation_fps"),
-                onClick = { frameRateMenuExpanded = true }
-            )
-            MaterialBlurDropdownMenu(
-                expanded = frameRateMenuExpanded,
-                onDismissRequest = { frameRateMenuExpanded = false }
-            ) {
-                listOf(false to standardFrameRate, true to highFrameRate).forEach { (highFps, label) ->
-                    DropdownMenuItem(
-                        text = { Text(label) },
-                        onClick = {
-                            LabFeatureManager.setFloatingWordHighFpsEnabled(context, highFps)
-                            frameRateMenuExpanded = false
-                        }
-                    )
-                }
-            }
-        }
-
-        SettingsCardDivider()
-        SettingsSwitchItem(
-                title = stringResource(R.string.settings_floating_follow_album_color),
-                subtitle = stringResource(R.string.settings_floating_follow_album_color_desc),
-                checked = followAlbumColor,
-                modifier = settingModifier("key_floating_follow_album_color"),
-                onCheckedChange = {
-                    if (it && floatingTextColorEditing) {
-                        customTextColor = floatingTextColorSnapshot
-                        floatingTextColorEditing = false
-                    }
-                    followAlbumColor = it
-                    prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_FOLLOW_ALBUM_COLOR, it) }
-                }
-        )
-
-        if (!followAlbumColor) {
-                SettingsCardDivider()
-                MaterialEditableColorSection(
-                    title = stringResource(R.string.settings_floating_text_color),
-                    color = customTextColor,
-                    isEditing = floatingTextColorEditing,
-                    defaultActionText = stringResource(R.string.settings_color_default),
-                    onStartEditing = {
-                        floatingTextColorSnapshot = customTextColor
-                        floatingTextColorEditing = true
-                    },
-                    onColorChanged = { color ->
-                        customTextColor = color
-                    },
-                    onApply = {
-                        prefs.edit { putInt(FloatingLyricsRenderer.PREF_TEXT_COLOR, customTextColor.toArgb()) }
-                        floatingTextColorEditing = false
-                    },
-                    onCancel = {
-                        customTextColor = floatingTextColorSnapshot
-                        floatingTextColorEditing = false
-                    },
-                    onUseDefault = {
-                        customTextColor = Color.White
-                        floatingTextColorSnapshot = Color.White
-                        prefs.edit { putInt(FloatingLyricsRenderer.PREF_TEXT_COLOR, Color.White.toArgb()) }
-                        floatingTextColorEditing = false
+        MaterialExpressiveGroup {
+            item {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.settings_floating_lyrics_enabled),
+                    subtitle = stringResource(R.string.settings_floating_lyrics_enabled_desc),
+                    checked = featureEnabled,
+                    modifier = settingModifier("key_floating_lyrics_enabled"),
+                    onCheckedChange = { enabled ->
+                        if (enabled) enableLyrics() else LabFeatureManager.setFloatingLyricsEnabled(context, false)
                     }
                 )
-        }
-
-        SettingsCardDivider()
-        ListItem(
-            modifier = settingModifier("key_floating_font_settings").clickable { showFontSettings = true },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            headlineContent = {
-                Text(stringResource(R.string.settings_floating_font_settings), style = MaterialTheme.typography.bodyLarge)
-            },
-            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
-        )
-
-        SettingsCardDivider()
-        TextButton(
-                onClick = {
-                    FloatingLyricsRenderer.resetPosition(context)
-                    Toast.makeText(
-                        context,
-                        R.string.settings_floating_position_reset_toast,
-                        Toast.LENGTH_SHORT
-                    ).show()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .height(48.dp)
-        ) {
-                Text(stringResource(R.string.settings_floating_position_reset))
-        }
+            }
+            item {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.settings_floating_lyrics_show),
+                    subtitle = stringResource(R.string.settings_floating_lyrics_show_desc),
+                    checked = featureEnabled && !floatingSession.isHidden,
+                    enabled = featureEnabled,
+                    modifier = settingModifier("key_floating_lyrics_show"),
+                    onCheckedChange = { visible ->
+                        if (visible) showLyrics() else FloatingLyricsVisibility.hide(prefs)
+                    }
+                )
+            }
+            item {
+                var recoveryMenuExpanded by remember { mutableStateOf(false) }
+                Box {
+                    SettingsTextItem(
+                        title = stringResource(R.string.settings_floating_recovery),
+                        value = stringResource(recovery.label),
+                        modifier = settingModifier("key_floating_recovery"),
+                        onClick = { recoveryMenuExpanded = true }
+                    )
+                    MaterialBlurDropdownMenu(
+                        expanded = recoveryMenuExpanded,
+                        onDismissRequest = { recoveryMenuExpanded = false }
+                    ) {
+                        FloatingLyricsRecovery.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(option.label)) },
+                                onClick = {
+                                    prefs.edit { putString(FloatingLyricsVisibility.RECOVERY, option.value) }
+                                    recoveryMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.settings_floating_keep_on_pause),
+                    subtitle = stringResource(R.string.settings_floating_keep_on_pause_desc),
+                    checked = keepOnPause,
+                    modifier = settingModifier("key_floating_keep_on_pause"),
+                    onCheckedChange = { value ->
+                        prefs.edit { putBoolean(FloatingLyricsVisibility.KEEP_ON_PAUSE, value) }
+                    }
+                )
+            }
+            item {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.settings_floating_show_album_art),
+                    subtitle = stringResource(R.string.settings_floating_show_album_art_desc),
+                    checked = showAlbumArt,
+                    modifier = settingModifier("key_floating_show_album_art"),
+                    onCheckedChange = {
+                        showAlbumArt = it
+                        prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_SHOW_ALBUM_ART, it) }
+                    }
+                )
+            }
+            item {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.settings_floating_text_stroke),
+                    subtitle = stringResource(R.string.settings_floating_text_stroke_desc),
+                    checked = textStroke,
+                    modifier = settingModifier("key_floating_text_stroke"),
+                    onCheckedChange = {
+                        textStroke = it
+                        prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_TEXT_STROKE, it) }
+                    }
+                )
+            }
+            item {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.settings_floating_text_background),
+                    subtitle = stringResource(R.string.settings_floating_text_background_desc),
+                    checked = textBackground,
+                    modifier = settingModifier("key_floating_text_background"),
+                    onCheckedChange = {
+                        textBackground = it
+                        prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_TEXT_BACKGROUND, it) }
+                    }
+                )
+            }
+            item {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.settings_floating_show_second_line),
+                    subtitle = stringResource(R.string.settings_floating_show_second_line_desc),
+                    checked = showSecondLine,
+                    modifier = settingModifier("key_floating_show_second_line"),
+                    onCheckedChange = {
+                        showSecondLine = it
+                        prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_SHOW_NEIGHBOR_LINE, it) }
+                    }
+                )
+            }
+            if (showSecondLine) {
+                item {
+                    Box(Modifier.padding(start = 12.dp)) {
+                        FloatingSecondaryTextSelector(
+                            secondaryTextModes = secondaryTextModes,
+                            onClick = { showSecondaryTextModeDialog.value = true }
+                        )
+                    }
+                }
+                item {
+                    Box(Modifier.padding(start = 12.dp)) {
+                        FloatingNeighborAlignmentSelector(
+                            selectedAlignment = neighborAlignment,
+                            onClick = { showNeighborAlignmentDialog.value = true }
+                        )
+                    }
+                }
+            }
+            item {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.settings_floating_word_highlight),
+                    subtitle = stringResource(R.string.settings_floating_word_highlight_desc),
+                    checked = wordHighlight,
+                    modifier = settingModifier("key_floating_word_highlight"),
+                    onCheckedChange = {
+                        wordHighlight = it
+                        prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_WORD_HIGHLIGHT, it) }
+                    }
+                )
+            }
+            item {
+                var frameRateMenuExpanded by remember { mutableStateOf(false) }
+                val standardFrameRate = stringResource(R.string.settings_floating_word_animation_fps_value, 30)
+                val highFrameRate = stringResource(R.string.settings_floating_word_animation_fps_value, 60)
+                Box {
+                    SettingsTextItem(
+                        title = stringResource(R.string.settings_floating_word_animation_fps),
+                        subtitle = stringResource(R.string.settings_floating_word_animation_fps_desc),
+                        value = if (wordAnimationHighFps) highFrameRate else standardFrameRate,
+                        modifier = settingModifier("key_floating_word_animation_fps"),
+                        onClick = { frameRateMenuExpanded = true }
+                    )
+                    MaterialBlurDropdownMenu(
+                        expanded = frameRateMenuExpanded,
+                        onDismissRequest = { frameRateMenuExpanded = false }
+                    ) {
+                        listOf(false to standardFrameRate, true to highFrameRate).forEach { (highFps, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    LabFeatureManager.setFloatingWordHighFpsEnabled(context, highFps)
+                                    frameRateMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.settings_floating_follow_album_color),
+                    subtitle = stringResource(R.string.settings_floating_follow_album_color_desc),
+                    checked = followAlbumColor,
+                    modifier = settingModifier("key_floating_follow_album_color"),
+                    onCheckedChange = {
+                        if (it && floatingTextColorEditing) {
+                            customTextColor = floatingTextColorSnapshot
+                            floatingTextColorEditing = false
+                        }
+                        followAlbumColor = it
+                        prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_FOLLOW_ALBUM_COLOR, it) }
+                    }
+                )
+            }
+            if (!followAlbumColor) {
+                item {
+                    MaterialEditableColorSection(
+                        title = stringResource(R.string.settings_floating_text_color),
+                        color = customTextColor,
+                        isEditing = floatingTextColorEditing,
+                        defaultActionText = stringResource(R.string.settings_color_default),
+                        onStartEditing = {
+                            floatingTextColorSnapshot = customTextColor
+                            floatingTextColorEditing = true
+                        },
+                        onColorChanged = { color ->
+                            customTextColor = color
+                        },
+                        onApply = {
+                            prefs.edit { putInt(FloatingLyricsRenderer.PREF_TEXT_COLOR, customTextColor.toArgb()) }
+                            floatingTextColorEditing = false
+                        },
+                        onCancel = {
+                            customTextColor = floatingTextColorSnapshot
+                            floatingTextColorEditing = false
+                        },
+                        onUseDefault = {
+                            customTextColor = Color.White
+                            floatingTextColorSnapshot = Color.White
+                            prefs.edit { putInt(FloatingLyricsRenderer.PREF_TEXT_COLOR, Color.White.toArgb()) }
+                            floatingTextColorEditing = false
+                        }
+                    )
+                }
+            }
+            item {
+                ListItem(
+                    modifier = settingModifier("key_floating_font_settings").clickable { showFontSettings = true },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = {
+                        Text(stringResource(R.string.settings_floating_font_settings), style = MaterialTheme.typography.bodyLarge)
+                    },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
+                )
+            }
+            item {
+                TextButton(
+                    onClick = {
+                        FloatingLyricsRenderer.resetPosition(context)
+                        Toast.makeText(
+                            context,
+                            R.string.settings_floating_position_reset_toast,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .height(48.dp)
+                ) {
+                    Text(stringResource(R.string.settings_floating_position_reset))
+                }
+            }
         }
     }
 
@@ -729,6 +735,7 @@ private fun MaterialFloatingSecondaryTextModeDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MaterialSecondaryModeDragRow(
     label: String,
@@ -746,7 +753,7 @@ private fun MaterialSecondaryModeDragRow(
     val rowHeightPx = with(LocalDensity.current) { rowHeight.toPx() }
     val animatedY by animateDpAsState(
         targetValue = rowHeight * index,
-        animationSpec = spring(stiffness = 650f, dampingRatio = 0.85f),
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "secondaryModeReorderY"
     )
     val baseY = if (isDragging) rowHeight * index else animatedY
@@ -770,8 +777,8 @@ private fun MaterialSecondaryModeDragRow(
                 if (isDragging) {
                     Modifier
                         .background(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f),
-                            shape = RoundedCornerShape(8.dp)
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            shape = MaterialTheme.shapes.medium
                         )
                         .padding(horizontal = 12.dp)
                 } else {
