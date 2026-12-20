@@ -46,12 +46,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -64,13 +66,12 @@ import com.example.islandlyrics.core.settings.LabFeatureManager
 import androidx.compose.material3.LinearProgressIndicator
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandColorSource
 import com.example.islandlyrics.feature.customsettings.CustomSettingsActivity
-import com.example.islandlyrics.feature.settings.material.SettingsCard
-import com.example.islandlyrics.feature.settings.material.SettingsCardDivider
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import com.example.islandlyrics.feature.settings.material.SettingsSwitchItem
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 import com.example.islandlyrics.ui.material.search.materialSettingHighlight
 import kotlinx.coroutines.delay
 
@@ -151,7 +152,10 @@ internal fun LabScreen(
     var showAdvancedStyleDialog by remember { mutableStateOf(false) }
     var showLiveUpdateTextLimitsDialog by remember { mutableStateOf(false) }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.title_lab)) },
@@ -162,6 +166,7 @@ internal fun LabScreen(
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -198,202 +203,221 @@ internal fun LabScreen(
 
             item { SettingsSectionHeader(text = stringResource(R.string.diag_lab_category_general)) }
             item {
-                SettingsCard {
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.settings_full_offline_mode),
-                        subtitle = stringResource(R.string.settings_full_offline_mode_desc),
-                        checked = offlineModeEnabled,
-                        modifier = targetModifier("key_full_offline_mode"),
-                        onCheckedChange = { enabled ->
-                            if (enabled) {
-                                showOfflineModeDialog = true
-                            } else {
-                                offlineModeEnabled = false
-                                OfflineModeManager.setEnabled(context, false)
+                MaterialExpressiveGroup {
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.settings_full_offline_mode),
+                            subtitle = stringResource(R.string.settings_full_offline_mode_desc),
+                            checked = offlineModeEnabled,
+                            modifier = targetModifier("key_full_offline_mode"),
+                            onCheckedChange = { enabled ->
+                                if (enabled) {
+                                    showOfflineModeDialog = true
+                                } else {
+                                    offlineModeEnabled = false
+                                    OfflineModeManager.setEnabled(context, false)
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
 
             item { SettingsSectionHeader(text = stringResource(R.string.diag_lab_category_interface)) }
             item {
-                SettingsCard {
-                    if (RomUtils.isXiaomi()) {
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.diag_lab_super_island_advanced_style_title),
-                            subtitle = stringResource(R.string.diag_lab_super_island_advanced_style_desc),
-                            checked = superIslandAdvancedStyleEnabled,
-                            onCheckedChange = { enabled ->
-                                if (enabled) showAdvancedStyleDialog = true
-                                else {
-                                    LabFeatureManager.setSuperIslandAdvancedStyleEnabled(context, false)
-                                    superIslandAdvancedStyleEnabled = false
-                                }
-                            }
-                        )
-                        SettingsCardDivider()
-                        if (RomUtils.isHyperOsVersionAtLeast(3, 0, 0)) {
+                val isXiaomiDevice = RomUtils.isXiaomi()
+                val isHyperOs3 = RomUtils.isHyperOsVersionAtLeast(3, 0, 0)
+                MaterialExpressiveGroup {
+                    if (isXiaomiDevice) {
+                        item {
                             SettingsSwitchItem(
-                                title = stringResource(R.string.diag_lab_super_island_template18_title),
-                                subtitle = stringResource(R.string.diag_lab_super_island_template18_desc),
-                                checked = superIslandTemplate18Enabled,
-                                onCheckedChange = {
-                                    superIslandTemplate18Enabled = it
-                                    LabFeatureManager.setSuperIslandTemplate18Enabled(context, it)
+                                title = stringResource(R.string.diag_lab_super_island_advanced_style_title),
+                                subtitle = stringResource(R.string.diag_lab_super_island_advanced_style_desc),
+                                checked = superIslandAdvancedStyleEnabled,
+                                onCheckedChange = { enabled ->
+                                    if (enabled) showAdvancedStyleDialog = true
+                                    else {
+                                        LabFeatureManager.setSuperIslandAdvancedStyleEnabled(context, false)
+                                        superIslandAdvancedStyleEnabled = false
+                                    }
                                 }
                             )
-                            SettingsCardDivider()
                         }
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.diag_lab_super_island_right_progress_title),
-                            subtitle = stringResource(R.string.diag_lab_super_island_right_progress_desc),
-                            checked = superIslandRightIslandProgressEnabled,
-                            onCheckedChange = {
-                                superIslandRightIslandProgressEnabled = it
-                                LabFeatureManager.setSuperIslandRightIslandProgressLabEnabled(context, it)
+                        if (isHyperOs3) {
+                            item {
+                                SettingsSwitchItem(
+                                    title = stringResource(R.string.diag_lab_super_island_template18_title),
+                                    subtitle = stringResource(R.string.diag_lab_super_island_template18_desc),
+                                    checked = superIslandTemplate18Enabled,
+                                    onCheckedChange = {
+                                        superIslandTemplate18Enabled = it
+                                        LabFeatureManager.setSuperIslandTemplate18Enabled(context, it)
+                                    }
+                                )
                             }
-                        )
-                        SettingsCardDivider()
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.diag_lab_super_island_text_limits_title),
-                            subtitle = stringResource(R.string.diag_lab_super_island_text_limits_desc),
-                            checked = superIslandTextLimitsEnabled,
-                            onCheckedChange = {
-                                superIslandTextLimitsEnabled = it
-                                LabFeatureManager.setSuperIslandTextLimitsEnabled(context, it)
-                            }
-                        )
-                        SettingsCardDivider()
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.diag_lab_super_island_relaxed_text_limits_title),
-                            subtitle = stringResource(R.string.diag_lab_super_island_relaxed_text_limits_desc),
-                            checked = superIslandRelaxedTextLimitsEnabled,
-                            onCheckedChange = {
-                                superIslandRelaxedTextLimitsEnabled = it
-                                LabFeatureManager.setSuperIslandRelaxedTextLimitsEnabled(context, it)
-                            }
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.diag_lab_super_island_smart_contrast_title) +
-                                    ": " + String.format(java.util.Locale.US, "%.1f", superIslandSmartMinContrast),
-                                style = MaterialTheme.typography.bodyLarge
+                        }
+                        item {
+                            SettingsSwitchItem(
+                                title = stringResource(R.string.diag_lab_super_island_right_progress_title),
+                                subtitle = stringResource(R.string.diag_lab_super_island_right_progress_desc),
+                                checked = superIslandRightIslandProgressEnabled,
+                                onCheckedChange = {
+                                    superIslandRightIslandProgressEnabled = it
+                                    LabFeatureManager.setSuperIslandRightIslandProgressLabEnabled(context, it)
+                                }
                             )
-                            Text(
-                                text = stringResource(R.string.diag_lab_super_island_smart_contrast_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        item {
+                            SettingsSwitchItem(
+                                title = stringResource(R.string.diag_lab_super_island_text_limits_title),
+                                subtitle = stringResource(R.string.diag_lab_super_island_text_limits_desc),
+                                checked = superIslandTextLimitsEnabled,
+                                onCheckedChange = {
+                                    superIslandTextLimitsEnabled = it
+                                    LabFeatureManager.setSuperIslandTextLimitsEnabled(context, it)
+                                }
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Slider(
-                                value = superIslandSmartMinContrast,
-                                onValueChange = { raw ->
-                                    val stepped = ((raw * 10f).roundToInt() / 10f)
-                                        .coerceIn(
-                                            SuperIslandColorSource.SMART_CONTRAST_MIN,
-                                            SuperIslandColorSource.SMART_CONTRAST_MAX
+                        }
+                        item {
+                            SettingsSwitchItem(
+                                title = stringResource(R.string.diag_lab_super_island_relaxed_text_limits_title),
+                                subtitle = stringResource(R.string.diag_lab_super_island_relaxed_text_limits_desc),
+                                checked = superIslandRelaxedTextLimitsEnabled,
+                                onCheckedChange = {
+                                    superIslandRelaxedTextLimitsEnabled = it
+                                    LabFeatureManager.setSuperIslandRelaxedTextLimitsEnabled(context, it)
+                                }
+                            )
+                        }
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.diag_lab_super_island_smart_contrast_title) +
+                                        ": " + String.format(java.util.Locale.US, "%.1f", superIslandSmartMinContrast),
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Text(
+                                    text = stringResource(R.string.diag_lab_super_island_smart_contrast_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Slider(
+                                    value = superIslandSmartMinContrast,
+                                    onValueChange = { raw ->
+                                        val stepped = ((raw * 10f).roundToInt() / 10f)
+                                            .coerceIn(
+                                                SuperIslandColorSource.SMART_CONTRAST_MIN,
+                                                SuperIslandColorSource.SMART_CONTRAST_MAX
+                                            )
+                                        superIslandSmartMinContrast = stepped
+                                        SuperIslandColorSource.writeSmartMinContrast(
+                                            AppPreferences.of(context),
+                                            stepped
                                         )
-                                    superIslandSmartMinContrast = stepped
-                                    SuperIslandColorSource.writeSmartMinContrast(
-                                        AppPreferences.of(context),
-                                        stepped
-                                    )
-                                },
-                                valueRange = SuperIslandColorSource.SMART_CONTRAST_MIN..SuperIslandColorSource.SMART_CONTRAST_MAX,
-                                steps = ((SuperIslandColorSource.SMART_CONTRAST_MAX - SuperIslandColorSource.SMART_CONTRAST_MIN) / 0.1f).toInt() - 1
-                            )
+                                    },
+                                    valueRange = SuperIslandColorSource.SMART_CONTRAST_MIN..SuperIslandColorSource.SMART_CONTRAST_MAX,
+                                    steps = ((SuperIslandColorSource.SMART_CONTRAST_MAX - SuperIslandColorSource.SMART_CONTRAST_MIN) / 0.1f).toInt() - 1
+                                )
+                            }
                         }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.diag_lab_super_island_smart_white_title) +
-                                    ": ${(superIslandSmartWhiteRatio * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            Text(
-                                text = stringResource(R.string.diag_lab_super_island_smart_white_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Slider(
-                                value = superIslandSmartWhiteRatio,
-                                onValueChange = { raw ->
-                                    val stepped = ((raw * 20f).roundToInt() / 20f)
-                                        .coerceIn(
-                                            SuperIslandColorSource.SMART_WHITE_RATIO_MIN,
-                                            SuperIslandColorSource.SMART_WHITE_RATIO_MAX
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.diag_lab_super_island_smart_white_title) +
+                                        ": ${(superIslandSmartWhiteRatio * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Text(
+                                    text = stringResource(R.string.diag_lab_super_island_smart_white_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Slider(
+                                    value = superIslandSmartWhiteRatio,
+                                    onValueChange = { raw ->
+                                        val stepped = ((raw * 20f).roundToInt() / 20f)
+                                            .coerceIn(
+                                                SuperIslandColorSource.SMART_WHITE_RATIO_MIN,
+                                                SuperIslandColorSource.SMART_WHITE_RATIO_MAX
+                                            )
+                                        superIslandSmartWhiteRatio = stepped
+                                        SuperIslandColorSource.writeSmartWhiteRatio(
+                                            AppPreferences.of(context),
+                                            stepped
                                         )
-                                    superIslandSmartWhiteRatio = stepped
-                                    SuperIslandColorSource.writeSmartWhiteRatio(
-                                        AppPreferences.of(context),
-                                        stepped
-                                    )
-                                },
-                                valueRange = SuperIslandColorSource.SMART_WHITE_RATIO_MIN..SuperIslandColorSource.SMART_WHITE_RATIO_MAX,
-                                steps = ((SuperIslandColorSource.SMART_WHITE_RATIO_MAX - SuperIslandColorSource.SMART_WHITE_RATIO_MIN) / 0.05f).toInt() - 1
-                            )
+                                    },
+                                    valueRange = SuperIslandColorSource.SMART_WHITE_RATIO_MIN..SuperIslandColorSource.SMART_WHITE_RATIO_MAX,
+                                    steps = ((SuperIslandColorSource.SMART_WHITE_RATIO_MAX - SuperIslandColorSource.SMART_WHITE_RATIO_MIN) / 0.05f).toInt() - 1
+                                )
+                            }
                         }
-                        SettingsCardDivider()
                     }
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.diag_lab_live_update_text_limits_title),
-                        subtitle = stringResource(R.string.diag_lab_live_update_text_limits_desc),
-                        checked = liveUpdateTextLimitsEnabled,
-                        onCheckedChange = { enabled ->
-                            if (enabled) {
-                                showLiveUpdateTextLimitsDialog = true
-                            } else {
-                                LabFeatureManager.setLiveUpdateTextLimitsEnabled(context, false)
-                                liveUpdateTextLimitsEnabled = false
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.diag_lab_live_update_text_limits_title),
+                            subtitle = stringResource(R.string.diag_lab_live_update_text_limits_desc),
+                            checked = liveUpdateTextLimitsEnabled,
+                            onCheckedChange = { enabled ->
+                                if (enabled) {
+                                    showLiveUpdateTextLimitsDialog = true
+                                } else {
+                                    LabFeatureManager.setLiveUpdateTextLimitsEnabled(context, false)
+                                    liveUpdateTextLimitsEnabled = false
+                                }
                             }
-                        }
-                    )
-                    SettingsCardDivider()
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.diag_lab_lyric_visual_center_title),
-                        subtitle = stringResource(R.string.diag_lab_lyric_visual_center_desc),
-                        checked = lyricVisualCenterEnabled,
-                        modifier = targetModifier("key_lyric_visual_center"),
-                        onCheckedChange = { enabled ->
-                            lyricVisualCenterEnabled = enabled
-                            LabFeatureManager.setLyricVisualCenterEnabled(context, enabled)
-                        }
-                    )
-                    SettingsCardDivider()
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.diag_lab_material_blur_title),
-                        subtitle = stringResource(R.string.diag_lab_material_blur_desc),
-                        checked = materialBlurEnabled,
-                        modifier = targetModifier("key_material_page_blur"),
-                        onCheckedChange = {
-                            materialBlurEnabled = it
-                            LabFeatureManager.setMaterialBlurEnabled(context, it)
-                        }
-                    )
+                        )
+                    }
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.diag_lab_lyric_visual_center_title),
+                            subtitle = stringResource(R.string.diag_lab_lyric_visual_center_desc),
+                            checked = lyricVisualCenterEnabled,
+                            modifier = targetModifier("key_lyric_visual_center"),
+                            onCheckedChange = { enabled ->
+                                lyricVisualCenterEnabled = enabled
+                                LabFeatureManager.setLyricVisualCenterEnabled(context, enabled)
+                            }
+                        )
+                    }
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.diag_lab_material_blur_title),
+                            subtitle = stringResource(R.string.diag_lab_material_blur_desc),
+                            checked = materialBlurEnabled,
+                            modifier = targetModifier("key_material_page_blur"),
+                            onCheckedChange = {
+                                materialBlurEnabled = it
+                                LabFeatureManager.setMaterialBlurEnabled(context, it)
+                            }
+                        )
+                    }
                 }
             }
 
             item { SettingsSectionHeader(text = stringResource(R.string.diag_lab_category_updates)) }
             item {
-                SettingsCard {
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.diag_lab_experiment_updates_title),
-                        subtitle = stringResource(R.string.diag_lab_experiment_updates_desc),
-                        checked = experimentUpdatesEnabled,
-                        onCheckedChange = {
-                            experimentUpdatesEnabled = it
-                            LabFeatureManager.setExperimentUpdatesEnabled(context, it)
-                        }
-                    )
+                MaterialExpressiveGroup {
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.diag_lab_experiment_updates_title),
+                            subtitle = stringResource(R.string.diag_lab_experiment_updates_desc),
+                            checked = experimentUpdatesEnabled,
+                            onCheckedChange = {
+                                experimentUpdatesEnabled = it
+                                LabFeatureManager.setExperimentUpdatesEnabled(context, it)
+                            }
+                        )
+                    }
                 }
             }
         }

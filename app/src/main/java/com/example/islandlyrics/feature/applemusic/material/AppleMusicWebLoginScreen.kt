@@ -33,14 +33,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
+import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
+import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +63,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppleMusicWebLoginScreen(onBack: () -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
@@ -105,21 +107,18 @@ fun AppleMusicWebLoginScreen(onBack: () -> Unit, onDone: () -> Unit) {
         }
     }
 
-    Scaffold(
+    MaterialBlurScaffold(
         topBar = {
-            TopAppBar(
+            MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.apple_music_web_login_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = materialPageContainerColor()
     ) { padding ->
         val layoutInfo = LocalAppWindowLayout.current
         val verticalPad = if (layoutInfo.isShortHeight) 8.dp else 16.dp
@@ -142,6 +141,9 @@ fun AppleMusicWebLoginScreen(onBack: () -> Unit, onDone: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (statusRes == R.string.apple_music_web_login_captured) {
+                    LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
                 AndroidView(
                     factory = { webView },
                     modifier = Modifier

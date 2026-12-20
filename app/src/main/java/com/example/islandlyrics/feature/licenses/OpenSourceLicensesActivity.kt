@@ -37,9 +37,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -48,13 +50,17 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Policy
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,9 +78,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.example.islandlyrics.R
-import com.example.islandlyrics.feature.settings.material.SettingsCard
-import com.example.islandlyrics.feature.settings.material.SettingsCardDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
+import com.example.islandlyrics.ui.theme.material.segmentedCardShape
 import com.example.islandlyrics.ui.navigation.BaseActivity
 import com.example.islandlyrics.ui.navigation.PredictiveBackActivity
 import com.example.islandlyrics.ui.theme.material.IslandLyricsMaterialTheme
@@ -104,7 +112,7 @@ class OpenSourceLicensesActivity : BaseActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OpenSourceLicensesScreen(
     onBack: () -> Unit
@@ -122,7 +130,10 @@ private fun OpenSourceLicensesScreen(
     }
     var selectedLibrary by remember { mutableStateOf<Library?>(null) }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.open_source_licenses_title)) },
@@ -131,6 +142,7 @@ private fun OpenSourceLicensesScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -162,32 +174,34 @@ private fun OpenSourceLicensesScreen(
                 )
             }
             item {
-                SettingsCard {
-                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-                        Text(
-                            text = stringResource(R.string.open_source_licenses_page_desc),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        if (libraries == null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.padding(end = 10.dp),
-                                    strokeWidth = 2.dp
-                                )
+                MaterialExpressiveGroup {
+                    item {
+                        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+                            Text(
+                                text = stringResource(R.string.open_source_licenses_page_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            if (libraries == null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    LoadingIndicator(modifier = Modifier.size(20.dp))
+                                    Text(
+                                        text = stringResource(R.string.open_source_licenses_loading),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            } else {
                                 Text(
-                                    text = stringResource(R.string.open_source_licenses_loading),
+                                    text = stringResource(R.string.open_source_licenses_count_format, libraries.orEmpty().size),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
-                        } else {
-                            Text(
-                                text = stringResource(R.string.open_source_licenses_count_format, libraries.orEmpty().size),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
                         }
                     }
                 }
@@ -196,26 +210,38 @@ private fun OpenSourceLicensesScreen(
             item {
                 SettingsSectionHeader(text = stringResource(R.string.open_source_licenses_libraries))
             }
-            item {
-                SettingsCard {
-                    val currentLibraries = libraries
-                    if (currentLibraries == null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 28.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
+            val currentLibraries = libraries
+            if (currentLibraries == null) {
+                item {
+                    MaterialExpressiveGroup {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 28.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ContainedLoadingIndicator()
+                            }
                         }
-                    } else {
-                        currentLibraries.forEachIndexed { index, library ->
-                            if (index > 0) SettingsCardDivider()
-                            LibraryListItem(
-                                library = library,
-                                onClick = { selectedLibrary = library }
-                            )
-                        }
+                    }
+                }
+            } else {
+                itemsIndexed(currentLibraries) { index, library ->
+                    val shape = segmentedCardShape(index, currentLibraries.size)
+                    Surface(
+                        shape = shape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = if (index < currentLibraries.lastIndex) 2.dp else 0.dp)
+                            .clip(shape)
+                    ) {
+                        LibraryListItem(
+                            library = library,
+                            onClick = { selectedLibrary = library }
+                        )
                     }
                 }
             }

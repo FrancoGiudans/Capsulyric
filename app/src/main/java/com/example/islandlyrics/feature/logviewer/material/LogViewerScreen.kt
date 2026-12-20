@@ -26,9 +26,12 @@ import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
+import com.example.islandlyrics.ui.adaptive.LocalAdaptiveHasStartRail
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
+import android.widget.Toast
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 import com.example.islandlyrics.core.logging.AppLogger
 import com.example.islandlyrics.core.logging.LogManager
 import androidx.compose.foundation.layout.*
@@ -37,6 +40,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Download
@@ -45,6 +49,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -73,6 +79,7 @@ fun LogViewerScreen(
     var originalLogs by remember { mutableStateOf<List<LogManager.LogEntry>>(emptyList()) }
     var showRecordLevelMenu by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
     var exportToDownloads by remember { mutableStateOf(false) }
     var recordLevel by remember {
         mutableStateOf(
@@ -123,7 +130,15 @@ fun LogViewerScreen(
         }
     }
 
+    val layoutInfo = LocalAppWindowLayout.current
+    val hasStartRail = LocalAdaptiveHasStartRail.current
+    val filterHorizontalInsets = WindowInsets.displayCutout
+        .union(WindowInsets.navigationBars)
+        .only(if (hasStartRail) WindowInsetsSides.End else WindowInsetsSides.Horizontal)
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.log_viewer_title)) },
@@ -149,6 +164,163 @@ fun LogViewerScreen(
                     }) {
                         Icon(Icons.Default.Download, contentDescription = stringResource(R.string.log_viewer_save))
                     }
+                    // Clear
+                    IconButton(onClick = { showClearDialog = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.log_viewer_clear))
+                    }
+                },
+                scrollBehavior = topBarScrollBehavior,
+                bottomContent = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(filterHorizontalInsets),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .widthIn(max = 1000.dp)
+                                .fillMaxWidth()
+                        ) {
+                            val compactFilterRow = layoutInfo.isLandscape && maxWidth >= 600.dp
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                if (compactFilterRow) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            label = { Text(stringResource(R.string.log_viewer_search)) },
+                                            modifier = Modifier.weight(1f),
+                                            singleLine = true
+                                        )
+                                        FilterChip(
+                                            selected = filterLevel == "ALL",
+                                            onClick = { filterLevel = "ALL" },
+                                            label = { Text(stringResource(R.string.log_viewer_level_all)) }
+                                        )
+                                        FilterChip(
+                                            selected = filterLevel == "E",
+                                            onClick = { filterLevel = "E" },
+                                            label = { Text(stringResource(R.string.log_viewer_level_error)) },
+                                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.errorContainer)
+                                        )
+                                        FilterChip(
+                                            selected = filterLevel == "W",
+                                            onClick = { filterLevel = "W" },
+                                            label = { Text(stringResource(R.string.log_viewer_level_warn)) },
+                                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                                        )
+                                        FilterChip(
+                                            selected = filterLevel == "D",
+                                            onClick = { filterLevel = "D" },
+                                            label = { Text(stringResource(R.string.log_viewer_level_debug)) }
+                                        )
+                                        Box {
+                                            AssistChip(
+                                                onClick = { showRecordLevelMenu = true },
+                                                label = {
+                                                    Text(stringResource(R.string.log_viewer_record_prefix, recordLevelOptions.first { it.first == recordLevel }.second))
+                                                },
+                                                trailingIcon = {
+                                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
+                                                }
+                                            )
+                                            MaterialBlurDropdownMenu(
+                                                expanded = showRecordLevelMenu,
+                                                onDismissRequest = { showRecordLevelMenu = false }
+                                            ) {
+                                                recordLevelOptions.forEach { (level, label) ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(label) },
+                                                        onClick = {
+                                                            recordLevel = level
+                                                            AppPreferences.of(context)
+                                                                .edit()
+                                                                .putString(AppPreferences.Keys.LOG_RECORD_LEVEL, level.preferenceValue)
+                                                                .apply()
+                                                            AppLogger.getInstance().setMinimumLevel(level)
+                                                            showRecordLevelMenu = false
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    OutlinedTextField(
+                                        value = searchQuery,
+                                        onValueChange = { searchQuery = it },
+                                        label = { Text(stringResource(R.string.log_viewer_search)) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = filterLevel == "ALL",
+                                            onClick = { filterLevel = "ALL" },
+                                            label = { Text(stringResource(R.string.log_viewer_level_all)) }
+                                        )
+                                        FilterChip(
+                                            selected = filterLevel == "E",
+                                            onClick = { filterLevel = "E" },
+                                            label = { Text(stringResource(R.string.log_viewer_level_error)) },
+                                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.errorContainer)
+                                        )
+                                        FilterChip(
+                                            selected = filterLevel == "W",
+                                            onClick = { filterLevel = "W" },
+                                            label = { Text(stringResource(R.string.log_viewer_level_warn)) },
+                                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                                        )
+                                        FilterChip(
+                                            selected = filterLevel == "D",
+                                            onClick = { filterLevel = "D" },
+                                            label = { Text(stringResource(R.string.log_viewer_level_debug)) }
+                                        )
+                                    }
+                                    Box(modifier = Modifier.padding(top = 8.dp)) {
+                                        AssistChip(
+                                            onClick = { showRecordLevelMenu = true },
+                                            label = {
+                                                Text(stringResource(R.string.log_viewer_record_prefix, recordLevelOptions.first { it.first == recordLevel }.second))
+                                            },
+                                            trailingIcon = {
+                                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
+                                            }
+                                        )
+                                        MaterialBlurDropdownMenu(
+                                            expanded = showRecordLevelMenu,
+                                            onDismissRequest = { showRecordLevelMenu = false }
+                                        ) {
+                                            recordLevelOptions.forEach { (level, label) ->
+                                                DropdownMenuItem(
+                                                    text = { Text(label) },
+                                                    onClick = {
+                                                        recordLevel = level
+                                                        AppPreferences.of(context)
+                                                            .edit()
+                                                            .putString(AppPreferences.Keys.LOG_RECORD_LEVEL, level.preferenceValue)
+                                                            .apply()
+                                                        AppLogger.getInstance().setMinimumLevel(level)
+                                                        showRecordLevelMenu = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 },
             )
         },
@@ -167,7 +339,6 @@ fun LogViewerScreen(
         },
         containerColor = materialPageContainerColor()
     ) { padding ->
-        val layoutInfo = LocalAppWindowLayout.current
         val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
         val startPadding = padding.calculateStartPadding(layoutDirection)
         val endPadding = padding.calculateEndPadding(layoutDirection)
@@ -177,164 +348,31 @@ fun LogViewerScreen(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter
         ) {
-            BoxWithConstraints(
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = startPadding, top = topPadding, end = endPadding)
+                    .padding(start = startPadding, end = endPadding)
                     .widthIn(max = 1000.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp),
+                contentPadding = PaddingValues(top = topPadding + 4.dp, bottom = bottomPadding + 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                val compactFilterRow = layoutInfo.isLandscape && maxWidth >= 600.dp
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Search & Filter
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        if (compactFilterRow) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    label = { Text(stringResource(R.string.log_viewer_search)) },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true
+                if (logs.isEmpty()) {
+                    item {
+                        MaterialExpressiveGroup(horizontalPadding = 0.dp) {
+                            item {
+                                ListItem(
+                                    headlineContent = { Text(stringResource(R.string.log_viewer_no_match_title)) },
+                                    supportingContent = { Text(stringResource(R.string.log_viewer_no_match_summary)) },
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 )
-                                FilterChip(
-                                    selected = filterLevel == "ALL",
-                                    onClick = { filterLevel = "ALL" },
-                                    label = { Text(stringResource(R.string.log_viewer_level_all)) }
-                                )
-                                FilterChip(
-                                    selected = filterLevel == "E",
-                                    onClick = { filterLevel = "E" },
-                                    label = { Text(stringResource(R.string.log_viewer_level_error)) },
-                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.errorContainer)
-                                )
-                                FilterChip(
-                                    selected = filterLevel == "W",
-                                    onClick = { filterLevel = "W" },
-                                    label = { Text(stringResource(R.string.log_viewer_level_warn)) },
-                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer)
-                                )
-                                FilterChip(
-                                    selected = filterLevel == "D",
-                                    onClick = { filterLevel = "D" },
-                                    label = { Text(stringResource(R.string.log_viewer_level_debug)) }
-                                )
-                                Box {
-                                    AssistChip(
-                                        onClick = { showRecordLevelMenu = true },
-                                        label = {
-                                            Text(stringResource(R.string.log_viewer_record_prefix, recordLevelOptions.first { it.first == recordLevel }.second))
-                                        },
-                                        trailingIcon = {
-                                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
-                                        }
-                                    )
-                                    MaterialBlurDropdownMenu(
-                                        expanded = showRecordLevelMenu,
-                                        onDismissRequest = { showRecordLevelMenu = false }
-                                    ) {
-                                        recordLevelOptions.forEach { (level, label) ->
-                                            DropdownMenuItem(
-                                                text = { Text(label) },
-                                                onClick = {
-                                                    recordLevel = level
-                                                    AppPreferences.of(context)
-                                                        .edit()
-                                                        .putString(AppPreferences.Keys.LOG_RECORD_LEVEL, level.preferenceValue)
-                                                        .apply()
-                                                    AppLogger.getInstance().setMinimumLevel(level)
-                                                    showRecordLevelMenu = false
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                label = { Text(stringResource(R.string.log_viewer_search)) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FilterChip(
-                                    selected = filterLevel == "ALL",
-                                    onClick = { filterLevel = "ALL" },
-                                    label = { Text(stringResource(R.string.log_viewer_level_all)) }
-                                )
-                                FilterChip(
-                                    selected = filterLevel == "E",
-                                    onClick = { filterLevel = "E" },
-                                    label = { Text(stringResource(R.string.log_viewer_level_error)) },
-                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.errorContainer)
-                                )
-                                FilterChip(
-                                    selected = filterLevel == "W",
-                                    onClick = { filterLevel = "W" },
-                                    label = { Text(stringResource(R.string.log_viewer_level_warn)) },
-                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer)
-                                )
-                                FilterChip(
-                                    selected = filterLevel == "D",
-                                    onClick = { filterLevel = "D" },
-                                    label = { Text(stringResource(R.string.log_viewer_level_debug)) }
-                                )
-                            }
-                            Box(modifier = Modifier.padding(top = 8.dp)) {
-                                AssistChip(
-                                    onClick = { showRecordLevelMenu = true },
-                                    label = {
-                                        Text(stringResource(R.string.log_viewer_record_prefix, recordLevelOptions.first { it.first == recordLevel }.second))
-                                    },
-                                    trailingIcon = {
-                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
-                                    }
-                                )
-                                MaterialBlurDropdownMenu(
-                                    expanded = showRecordLevelMenu,
-                                    onDismissRequest = { showRecordLevelMenu = false }
-                                ) {
-                                    recordLevelOptions.forEach { (level, label) ->
-                                        DropdownMenuItem(
-                                            text = { Text(label) },
-                                            onClick = {
-                                                recordLevel = level
-                                                AppPreferences.of(context)
-                                                    .edit()
-                                                    .putString(AppPreferences.Keys.LOG_RECORD_LEVEL, level.preferenceValue)
-                                                    .apply()
-                                                AppLogger.getInstance().setMinimumLevel(level)
-                                                showRecordLevelMenu = false
-                                            }
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
-
-                    // List
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 8.dp),
-                        contentPadding = PaddingValues(bottom = bottomPadding + 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        items(logs) { entry ->
-                            LogItem(entry)
-                        }
+                } else {
+                    items(logs) { entry ->
+                        LogItem(entry)
                     }
                 }
             }
@@ -376,19 +414,51 @@ fun LogViewerScreen(
             }
         )
     }
+
+    if (showClearDialog) {
+        val logsClearedMessage = stringResource(R.string.log_viewer_cleared)
+        MaterialBlurAlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text(stringResource(R.string.log_viewer_clear_title)) },
+            text = { Text(stringResource(R.string.log_viewer_clear_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch(Dispatchers.IO) {
+                        LogManager.getInstance().clearLog(context)
+                        withContext(Dispatchers.Main) {
+                            originalLogs = emptyList()
+                            logs = emptyList()
+                            Toast.makeText(context, logsClearedMessage, Toast.LENGTH_SHORT).show()
+                            showClearDialog = false
+                        }
+                    }
+                }) {
+                    Text(stringResource(R.string.log_viewer_clear))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) {
+                    Text(stringResource(R.string.log_viewer_cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable
 fun LogItem(entry: LogManager.LogEntry) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val warningColor = if (isDark) Color(0xFFFFCA28) else Color(0xFFB26A00)
     val color = when (entry.level) {
         "E" -> MaterialTheme.colorScheme.error
-        "W" -> Color(0xFFFFA000) // Orange-ish
+        "W" -> warningColor
         "D" -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurface
     }
-    
+
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

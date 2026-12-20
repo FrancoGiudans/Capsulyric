@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +58,8 @@ import androidx.navigationevent.OnBackInvokedDefaultInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlin.math.roundToInt
 
+val LocalMaterialExpressiveActive = compositionLocalOf { false }
+
 // Monet-derived palette from seed #3482FF (H≈220°, C≈80 in HCT).
 // Primary palette: H=220, C=40 — toned down from the vivid Miuix blue.
 val MaterialPrimaryLight = Color(0xFF005FAF)   // T40
@@ -70,6 +73,7 @@ val MaterialPageSurfaceDark     = Color(0xFF111318)  // N6
 val MaterialPageSurfaceVariantLight = Color(0xFFDFE2EB)  // NV90
 val MaterialPageSurfaceVariantDark  = Color(0xFF43474E)  // NV30
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -136,8 +140,9 @@ fun AppTheme(
     CompositionLocalProvider(
         LocalNavigationEventDispatcherOwner provides navigationEventDispatcherOwner
     ) {
-        MaterialTheme(
+        MaterialExpressiveTheme(
             colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
             typography = AppTypography,
             shapes = AppShapes,
             content = {
@@ -146,7 +151,8 @@ fun AppTheme(
                 // Text/Icon stay black and become invisible in dark mode. Provide the Material
                 // onBackground so uncolored text/icons adapt to the current theme.
                 CompositionLocalProvider(
-                    LocalContentColor provides colorScheme.onBackground
+                    LocalContentColor provides colorScheme.onBackground,
+                    LocalMaterialExpressiveActive provides true,
                 ) {
                     ProvideAppWindowLayout {
                         MaterialBlurRoot(content = content)
@@ -200,17 +206,27 @@ fun IslandLyricsMaterialTheme(content: @Composable () -> Unit) {
     )
 }
 
-// MD3 shape scale
+// MD3 Expressive shape scale
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(16.dp),
+    largeIncreased = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp),
+    extraLargeIncreased = RoundedCornerShape(32.dp),
+    extraExtraLarge = RoundedCornerShape(48.dp),
 )
 
-// MD3 type scale — explicit so it's easy to customise later
+private val BaseTypography = Typography()
+
+// MD3 Expressive type scale — preserves emphasized typography tokens while customising base scale
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 val AppTypography = Typography(
+    displayLarge = BaseTypography.displayLarge,
+    displayMedium = BaseTypography.displayMedium,
+    displaySmall = BaseTypography.displaySmall,
     headlineLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = 0.sp),
     headlineMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = 0.sp),
     headlineSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 32.sp, letterSpacing = 0.sp),
@@ -223,6 +239,21 @@ val AppTypography = Typography(
     labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
     labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
     labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
+    displayLargeEmphasized = BaseTypography.displayLargeEmphasized,
+    displayMediumEmphasized = BaseTypography.displayMediumEmphasized,
+    displaySmallEmphasized = BaseTypography.displaySmallEmphasized,
+    headlineLargeEmphasized = BaseTypography.headlineLargeEmphasized,
+    headlineMediumEmphasized = BaseTypography.headlineMediumEmphasized,
+    headlineSmallEmphasized = BaseTypography.headlineSmallEmphasized,
+    titleLargeEmphasized = BaseTypography.titleLargeEmphasized,
+    titleMediumEmphasized = BaseTypography.titleMediumEmphasized,
+    titleSmallEmphasized = BaseTypography.titleSmallEmphasized,
+    bodyLargeEmphasized = BaseTypography.bodyLargeEmphasized,
+    bodyMediumEmphasized = BaseTypography.bodyMediumEmphasized,
+    bodySmallEmphasized = BaseTypography.bodySmallEmphasized,
+    labelLargeEmphasized = BaseTypography.labelLargeEmphasized,
+    labelMediumEmphasized = BaseTypography.labelMediumEmphasized,
+    labelSmallEmphasized = BaseTypography.labelSmallEmphasized,
 )
 
 // Default fallback colors — full Monet tonal palette from seed #3482FF.
@@ -333,8 +364,8 @@ private val PureBlackColorScheme = darkColorScheme(
     surfaceBright        = Color(0xFF2D2D2D),
     surfaceContainerLowest  = Color.Black,
     surfaceContainerLow     = Color(0xFF1A1A1A),
-    surfaceContainer        = Color(0xFF242424),
-    surfaceContainerHigh    = Color(0xFF242424),
+    surfaceContainer        = Color(0xFF1F1F1F),
+    surfaceContainerHigh    = Color(0xFF262626),
     surfaceContainerHighest = Color(0xFF2D2D2D),
 )
 

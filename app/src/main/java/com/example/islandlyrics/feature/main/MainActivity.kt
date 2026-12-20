@@ -43,9 +43,11 @@ import com.example.islandlyrics.feature.customsettings.miuix.MiuixCustomSettings
 import com.example.islandlyrics.feature.customsettings.material.AppUiScreen
 import com.example.islandlyrics.feature.customsettings.material.CapsuleNotificationScreen
 import com.example.islandlyrics.feature.customsettings.material.DesktopLyricsScreen
+import com.example.islandlyrics.feature.customsettings.material.FullscreenPlaybackSettingsScreen
 import com.example.islandlyrics.feature.customsettings.miuix.MiuixAppUiScreen
 import com.example.islandlyrics.feature.customsettings.miuix.MiuixCapsuleNotificationScreen
 import com.example.islandlyrics.feature.customsettings.miuix.MiuixDesktopLyricsScreen
+import com.example.islandlyrics.feature.customsettings.miuix.MiuixFullscreenPlaybackSettingsScreen
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
@@ -89,6 +91,7 @@ import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.feature.settings.ReleaseDialogMode
 import com.example.islandlyrics.feature.settings.ReleaseDialogState
 import com.example.islandlyrics.feature.settings.material.AboutScreen
+import com.example.islandlyrics.feature.settings.material.LocalMaterialRelatedSettingsNavigator
 import com.example.islandlyrics.feature.settings.material.SettingsScreen
 import com.example.islandlyrics.feature.settings.material.CommunityScreen
 import com.example.islandlyrics.feature.settings.material.LocalLyricDirectoriesScreen
@@ -458,9 +461,26 @@ class MainActivity : BaseActivity() {
         fun popPage() {
             if (pageStack.isNotEmpty()) pageStack.removeAt(pageStack.lastIndex)
         }
+        fun handleNavigate(action: SettingsSearchAction.Navigate) {
+            action.toAppPage()?.let(::pushPage)
+        }
 
         androidx.compose.runtime.LaunchedEffect(pagerState.currentPage) {
             if (pageStack.isEmpty()) bottomBarVisible = true
+        }
+        LaunchedEffect(pendingOpenLyricsPlayback) {
+            val expected = pendingOpenLyricsPlayback ?: return@LaunchedEffect
+            pendingOpenLyricsPlayback = null
+            val repo = LyricRepository.getInstance()
+            val track = repo.liveMetadata.value ?: return@LaunchedEffect
+            val current = track.lyricsPlaybackRequest(MediaMonitorService.primarySessionPlayback.value?.token)
+            if (current != expected) return@LaunchedEffect
+            val parsed = repo.liveParsedLyrics.value
+            val lines = parsed.playbackLines()
+            val writers = parsed.playbackWriters()
+            if (lines.isNotEmpty() && pageStack.lastOrNull() !is AppPage.LyricsPlayback) {
+                pushPage(AppPage.LyricsPlayback(expansion = null, start = LyricsPlaybackStart(track, lines, writers)))
+            }
         }
 
         val layoutInfo = LocalAppWindowLayout.current
@@ -469,7 +489,9 @@ class MainActivity : BaseActivity() {
         val hasBottomBar = !layoutInfo.useNavigationRail
         val showNavigationRail = layoutInfo.useNavigationRail && !topIsFullScreenLyrics
         val showBottomBar = hasBottomBar && targetBottomBarVisible
+        var navigationBounds by remember { mutableStateOf(Rect.Zero) }
 
+        CompositionLocalProvider(LocalMaterialRelatedSettingsNavigator provides ::handleNavigate) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -484,6 +506,7 @@ class MainActivity : BaseActivity() {
                             pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
                         }
                     },
+                    expandable = layoutInfo.showNavigationRailToggle,
                     expanded = layoutInfo.expandNavigationRailByDefault,
                 )
             }
@@ -500,7 +523,11 @@ class MainActivity : BaseActivity() {
                         backdropColor = MaterialTheme.colorScheme.background,
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background),
+                            .background(MaterialTheme.colorScheme.background)
+                            .onGloballyPositioned {
+                                navigationBounds = it.boundsInWindow()
+                            },
+                        pageExpansion = { (it as? AppPage.LyricsPlayback)?.expansion },
                         backgroundContent = {
                             // Content fills the entire screen, including behind the floating nav bar.
                             HorizontalPager(
@@ -523,7 +550,12 @@ class MainActivity : BaseActivity() {
                                             Toast.makeText(this@MainActivity, "Requesting Rebind...", Toast.LENGTH_SHORT).show()
                                         },
                                         onOpenOnlineLyricRematch = { pushPage(AppPage.OnlineLyricDebug) },
-                                        extraBottomPadding = bottomPadding
+                                        extraBottomPadding = bottomPadding,
+                                        onOpenLyricsPlayback = { anchor, start ->
+                                            if (pageStack.isEmpty()) {
+                                                pushPage(AppPage.LyricsPlayback(PageExpansion.fromWindowBounds(anchor, navigationBounds), start))
+                                            }
+                                        },
                                     )
 
                                     TopLevelDestination.PARSER_RULES -> ParserRuleScreen(
@@ -576,6 +608,7 @@ class MainActivity : BaseActivity() {
                                                         onOpenCustomSettings = { selectSettingsDetail(AppPage.CustomSettings()) },
                                                         onOpenCapsuleNotification = { selectSettingsDetail(AppPage.CapsuleNotification()) },
                                                         onOpenDesktopLyrics = { selectSettingsDetail(AppPage.DesktopLyrics()) },
+                                                        onOpenFullscreenPlayback = { selectSettingsDetail(AppPage.FullscreenPlayback()) },
                                                         onOpenCommunity = { selectSettingsDetail(AppPage.Community) },
                                                         onOpenFaq = { selectSettingsDetail(AppPage.Faq) },
                                                         onOpenAbout = { selectSettingsDetail(AppPage.About) },
@@ -597,7 +630,22 @@ class MainActivity : BaseActivity() {
                                                     )
                                                 },
                                                 endPane = {
-                                                    CompositionLocalProvider(LocalAdaptiveHasStartRail provides true) {
+                                                    val handleEndPaneNavigate: (SettingsSearchAction.Navigate) -> Unit = { action ->
+                                                        action.toAppPage()?.let { targetPage ->
+                                                            if (targetPage is AppPage.LocalLyricDirectory ||
+                                                                targetPage is AppPage.LogViewer ||
+                                                                targetPage is AppPage.ParserRuleEditor
+                                                            ) {
+                                                                navViewModel.settingsDetailSubStack.add(targetPage)
+                                                            } else {
+                                                                selectSettingsDetail(targetPage)
+                                                            }
+                                                        }
+                                                    }
+                                                    CompositionLocalProvider(
+                                                        LocalAdaptiveHasStartRail provides true,
+                                                        LocalMaterialRelatedSettingsNavigator provides handleEndPaneNavigate,
+                                                    ) {
                                                         Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
                                                             key(activeDetail) {
                                                                 MaterialAppPage(
@@ -613,18 +661,7 @@ class MainActivity : BaseActivity() {
                                                                     onPushPage = { pushed ->
                                                                         navViewModel.settingsDetailSubStack.add(pushed)
                                                                     },
-                                                                    onNavigate = { action ->
-                                                                        action.toAppPage()?.let { targetPage ->
-                                                                            if (targetPage is AppPage.LocalLyricDirectory ||
-                                                                                targetPage is AppPage.LogViewer ||
-                                                                                targetPage is AppPage.ParserRuleEditor
-                                                                            ) {
-                                                                                navViewModel.settingsDetailSubStack.add(targetPage)
-                                                                            } else {
-                                                                                selectSettingsDetail(targetPage)
-                                                                            }
-                                                                        }
-                                                                    }
+                                                                    onNavigate = handleEndPaneNavigate
                                                                 )
                                                             }
                                                         }
@@ -644,6 +681,7 @@ class MainActivity : BaseActivity() {
                                                 },
                                                 onOpenCapsuleNotification = { pushPage(AppPage.CapsuleNotification()) },
                                                 onOpenDesktopLyrics = { pushPage(AppPage.DesktopLyrics()) },
+                                                onOpenFullscreenPlayback = { pushPage(AppPage.FullscreenPlayback()) },
                                                 onOpenCommunity = { pushPage(AppPage.Community) },
                                                 onOpenFaq = { pushPage(AppPage.Faq) },
                                                 onOpenAbout = { pushPage(AppPage.About) },
@@ -685,12 +723,13 @@ class MainActivity : BaseActivity() {
                                 page = page,
                                 onBack = ::popPage,
                                 onPushPage = ::pushPage,
-                                onNavigate = { action -> action.toAppPage()?.let(::pushPage) }
+                                onNavigate = ::handleNavigate
                             )
                         }
                     )
                 }
             }
+        }
         }
     }
 
@@ -984,6 +1023,7 @@ class MainActivity : BaseActivity() {
                                                                         onOpenCustomSettings = { selectSettingsDetail(AppPage.CustomSettings()) },
                                                                         onOpenCapsuleNotification = { selectSettingsDetail(AppPage.CapsuleNotification()) },
                                                                         onOpenDesktopLyrics = { selectSettingsDetail(AppPage.DesktopLyrics()) },
+                                                                        onOpenFullscreenPlayback = { selectSettingsDetail(AppPage.FullscreenPlayback()) },
                                                                         onOpenCommunity = { selectSettingsDetail(AppPage.Community) },
                                                                         onOpenFaq = { selectSettingsDetail(AppPage.Faq) },
                                                                         onOpenAbout = { selectSettingsDetail(AppPage.About) },
@@ -1054,6 +1094,7 @@ class MainActivity : BaseActivity() {
                                                             },
                                                             onOpenCapsuleNotification = { pushPage(AppPage.CapsuleNotification()) },
                                                             onOpenDesktopLyrics = { pushPage(AppPage.DesktopLyrics()) },
+                                                            onOpenFullscreenPlayback = { pushPage(AppPage.FullscreenPlayback()) },
                                                             onOpenCommunity = { pushPage(AppPage.Community) },
                                                             onOpenFaq = { pushPage(AppPage.Faq) },
                                                             onOpenAbout = { pushPage(AppPage.About) },
@@ -1331,7 +1372,32 @@ class MainActivity : BaseActivity() {
         showBackButton: Boolean = true,
     ) {
         when (page) {
-            is AppPage.LyricsPlayback -> Unit
+            is AppPage.LyricsPlayback -> {
+                val prefs = remember { AppPreferences.of(this@MainActivity) }
+                var blurEnabled by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)) }
+                var materialStyle by remember { mutableStateOf(AppPreferences.miuixMaterialStyle(prefs)) }
+                DisposableEffect(prefs) {
+                    val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                        when (key) {
+                            AppPreferences.Keys.CARD_BLUR_ENABLED -> blurEnabled = prefs.getBoolean(key, false)
+                            AppPreferences.Keys.MIUIX_MATERIAL_STYLE -> materialStyle = AppPreferences.miuixMaterialStyle(prefs)
+                        }
+                    }
+                    prefs.registerOnSharedPreferenceChangeListener(listener)
+                    onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+                }
+                CompositionLocalProvider(
+                    LocalMiuixBlurEnabled provides blurEnabled,
+                    LocalMiuixMaterialStyle provides materialStyle,
+                    LocalMiuixPopupHostAvailable provides true,
+                ) {
+                    MiuixLyricsPlaybackScreen(
+                        start = page.start,
+                        onBack = onBack,
+                        onOpenOnlineLyricRematch = { onPushPage(AppPage.OnlineLyricDebug) },
+                    )
+                }
+            }
             is AppPage.CustomSettings -> AppUiScreen(
                 onBack = onBack, targetItemKey = page.targetItemKey, onNavigate = onNavigate, showBackButton = showBackButton
             )
@@ -1340,6 +1406,9 @@ class MainActivity : BaseActivity() {
                 onNavigate = onNavigate, showBackButton = showBackButton
             )
             is AppPage.DesktopLyrics -> DesktopLyricsScreen(
+                onBack = onBack, targetItemKey = page.targetItemKey, onNavigate = onNavigate, showBackButton = showBackButton
+            )
+            is AppPage.FullscreenPlayback -> FullscreenPlaybackSettingsScreen(
                 onBack = onBack, targetItemKey = page.targetItemKey, onNavigate = onNavigate, showBackButton = showBackButton
             )
             AppPage.Community -> CommunityScreen(onBack = onBack, showBackButton = showBackButton)
@@ -1376,7 +1445,11 @@ class MainActivity : BaseActivity() {
             AppPage.OnlineLyricDebug -> OnlineLyricDebugScreen(onBack = onBack, showBackButton = showBackButton)
             is AppPage.LastFm -> LastFmSettingsScreen(onBack = onBack, showBackButton = showBackButton, targetItemKey = page.targetItemKey)
             AppPage.AppleMusic -> AppleMusicSettingsScreen(onBack = onBack, showBackButton = showBackButton)
-            AppPage.ParserRules -> ParserRuleScreen(onBack = onBack, showBackButton = showBackButton)
+            AppPage.ParserRules -> ParserRuleScreen(
+                onBack = onBack,
+                showBackButton = showBackButton,
+                onOpenFaq = { onPushPage(AppPage.Faq) },
+            )
             AppPage.CacheManagement -> CacheManagementScreen(onBack = onBack, showBackButton = showBackButton)
             is AppPage.Lab -> LabScreen(
                 onBack = onBack, targetItemKey = page.targetItemKey,
@@ -1467,6 +1540,12 @@ class MainActivity : BaseActivity() {
                 showBackButton = showBackButton,
             )
             is AppPage.DesktopLyrics -> MiuixDesktopLyricsScreen(
+                onBack = onBack,
+                targetItemKey = page.targetItemKey,
+                onNavigate = onNavigate,
+                showBackButton = showBackButton,
+            )
+            is AppPage.FullscreenPlayback -> MiuixFullscreenPlaybackSettingsScreen(
                 onBack = onBack,
                 targetItemKey = page.targetItemKey,
                 onNavigate = onNavigate,
@@ -1594,6 +1673,7 @@ private fun AppPage.toSettingsDetailTarget(): SettingsNavigationTarget? = when (
     is AppPage.CapsuleNotification -> SettingsNavigationTarget.CAPSULE_NOTIFICATION
     is AppPage.CustomSettings -> SettingsNavigationTarget.APP_UI
     is AppPage.DesktopLyrics -> SettingsNavigationTarget.DESKTOP_LYRICS
+    is AppPage.FullscreenPlayback -> SettingsNavigationTarget.FULLSCREEN_PLAYBACK
     AppPage.Community -> SettingsNavigationTarget.COMMUNITY
     AppPage.LocalLyricDirectories, is AppPage.LocalLyricDirectory -> SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES
     AppPage.Faq -> SettingsNavigationTarget.FAQ
@@ -1613,6 +1693,7 @@ internal sealed class AppPage {
     data class CustomSettings(val targetItemKey: String? = null) : AppPage()
     data class CapsuleNotification(val initialTab: CustomSettingsTab? = null, val targetItemKey: String? = null) : AppPage()
     data class DesktopLyrics(val targetItemKey: String? = null) : AppPage()
+    data class FullscreenPlayback(val targetItemKey: String? = null) : AppPage()
     data object Community : AppPage()
     data object LocalLyricDirectories : AppPage()
     data object Faq : AppPage()
@@ -1641,6 +1722,7 @@ private fun SettingsSearchAction.Navigate.toAppPage(): AppPage? = when (target) 
     SettingsNavigationTarget.CAPSULE_NOTIFICATION -> AppPage.CapsuleNotification(tab, targetItemKey)
     SettingsNavigationTarget.APP_UI -> AppPage.CustomSettings(targetItemKey)
     SettingsNavigationTarget.DESKTOP_LYRICS -> AppPage.DesktopLyrics(targetItemKey)
+    SettingsNavigationTarget.FULLSCREEN_PLAYBACK -> AppPage.FullscreenPlayback(targetItemKey)
     SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> AppPage.LocalLyricDirectories
     SettingsNavigationTarget.CACHE_MANAGEMENT -> AppPage.CacheManagement
     SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> AppPage.OnlineLyricDebug

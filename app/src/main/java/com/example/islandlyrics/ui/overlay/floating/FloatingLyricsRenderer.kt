@@ -1072,14 +1072,15 @@ class FloatingLyricsRenderer(
                 gravity = Gravity.CENTER_VERTICAL
             }
             SecondaryTextMode.entries.forEach { mode ->
+                val isSelected = mode.preferenceValue in displayConfig.secondaryTextModes.map { it.preferenceValue }
                 row.addView(buildPopupChip(
                     text = secondaryTextModeLabel(mode),
-                    selected = mode.preferenceValue in displayConfig.secondaryTextModes.map { it.preferenceValue },
+                    selected = isSelected,
                     onClick = {
                         val nextModes = toggleSecondaryTextMode(
                             displayConfig.secondaryTextModes,
                             mode,
-                            mode.preferenceValue in displayConfig.secondaryTextModes.map { it.preferenceValue }
+                            !isSelected
                         ) ?: return@buildPopupChip
                         applyPopupSetting(anchor) {
                             SecondaryTextMode.write(prefs(), PREF_SECONDARY_TEXT_MODES, nextModes)

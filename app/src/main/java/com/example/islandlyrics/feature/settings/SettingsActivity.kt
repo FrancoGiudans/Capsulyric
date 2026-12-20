@@ -59,6 +59,7 @@ import com.example.islandlyrics.feature.settings.miuix.MiuixLocalLyricDirectorie
 import com.example.islandlyrics.feature.customsettings.miuix.MiuixCapsuleNotificationScreen
 import com.example.islandlyrics.feature.customsettings.miuix.MiuixAppUiScreen
 import com.example.islandlyrics.feature.customsettings.miuix.MiuixDesktopLyricsScreen
+import com.example.islandlyrics.feature.customsettings.miuix.MiuixFullscreenPlaybackSettingsScreen
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
@@ -72,6 +73,7 @@ import com.example.islandlyrics.feature.settings.material.LocalLyricDirectoriesS
 import com.example.islandlyrics.feature.customsettings.material.CapsuleNotificationScreen
 import com.example.islandlyrics.feature.customsettings.material.AppUiScreen
 import com.example.islandlyrics.feature.customsettings.material.DesktopLyricsScreen
+import com.example.islandlyrics.feature.customsettings.material.FullscreenPlaybackSettingsScreen
 import com.example.islandlyrics.ui.theme.material.IslandLyricsMaterialTheme
 import android.widget.Toast
 import androidx.activity.compose.setContent
@@ -140,6 +142,7 @@ class SettingsActivity : BaseActivity() {
                             SettingsNavigationTarget.CAPSULE_NOTIFICATION -> pushPage(SettingsPage.CapsuleNotification(initialTab = action.tab, targetItemKey = action.targetItemKey))
                             SettingsNavigationTarget.APP_UI -> pushPage(SettingsPage.CustomSettings(targetItemKey = action.targetItemKey))
                             SettingsNavigationTarget.DESKTOP_LYRICS -> pushPage(SettingsPage.DesktopLyrics(targetItemKey = action.targetItemKey))
+                            SettingsNavigationTarget.FULLSCREEN_PLAYBACK -> pushPage(SettingsPage.FullscreenPlayback(targetItemKey = action.targetItemKey))
                             SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> pushPage(SettingsPage.LocalLyricDirectories)
                             SettingsNavigationTarget.CACHE_MANAGEMENT -> pushPage(SettingsPage.CacheManagement)
                             SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> pushPage(SettingsPage.OnlineLyricDebug)
@@ -176,6 +179,7 @@ class SettingsActivity : BaseActivity() {
                                     onOpenCustomSettings = { pushPage(SettingsPage.CustomSettings()) },
                                     onOpenCapsuleNotification = { pushPage(SettingsPage.CapsuleNotification()) },
                                     onOpenDesktopLyrics = { pushPage(SettingsPage.DesktopLyrics()) },
+                                    onOpenFullscreenPlayback = { pushPage(SettingsPage.FullscreenPlayback()) },
                                     onOpenCommunity = { pushPage(SettingsPage.Community) },
                                     onOpenFaq = { pushPage(SettingsPage.Faq) },
                                     onOpenAbout = { pushPage(SettingsPage.About) },
@@ -226,6 +230,7 @@ class SettingsActivity : BaseActivity() {
                             SettingsNavigationTarget.CAPSULE_NOTIFICATION -> pushPage(SettingsPage.CapsuleNotification(initialTab = action.tab, targetItemKey = action.targetItemKey))
                             SettingsNavigationTarget.APP_UI -> pushPage(SettingsPage.CustomSettings(targetItemKey = action.targetItemKey))
                             SettingsNavigationTarget.DESKTOP_LYRICS -> pushPage(SettingsPage.DesktopLyrics(targetItemKey = action.targetItemKey))
+                            SettingsNavigationTarget.FULLSCREEN_PLAYBACK -> pushPage(SettingsPage.FullscreenPlayback(targetItemKey = action.targetItemKey))
                             SettingsNavigationTarget.LOCAL_LYRIC_DIRECTORIES -> pushPage(SettingsPage.LocalLyricDirectories)
                             SettingsNavigationTarget.CACHE_MANAGEMENT -> pushPage(SettingsPage.CacheManagement)
                             SettingsNavigationTarget.ONLINE_LYRIC_REMATCH -> pushPage(SettingsPage.OnlineLyricDebug)
@@ -261,6 +266,7 @@ class SettingsActivity : BaseActivity() {
                                     onOpenCustomSettings = { pushPage(SettingsPage.CustomSettings()) },
                                     onOpenCapsuleNotification = { pushPage(SettingsPage.CapsuleNotification()) },
                                     onOpenDesktopLyrics = { pushPage(SettingsPage.DesktopLyrics()) },
+                                    onOpenFullscreenPlayback = { pushPage(SettingsPage.FullscreenPlayback()) },
                                     onOpenCommunity = { pushPage(SettingsPage.Community) },
                                     onOpenFaq = { pushPage(SettingsPage.Faq) },
                                     onOpenAbout = { pushPage(SettingsPage.About) },
@@ -322,6 +328,7 @@ class SettingsActivity : BaseActivity() {
             "notification" -> SettingsSearchAction.Navigate(SettingsNavigationTarget.CAPSULE_NOTIFICATION, CustomSettingsTab.NOTIFICATION)
             "app_ui" -> SettingsSearchAction.Navigate(SettingsNavigationTarget.APP_UI)
             "desktop_lyrics" -> SettingsSearchAction.Navigate(SettingsNavigationTarget.DESKTOP_LYRICS)
+            "fullscreen_playback" -> SettingsSearchAction.Navigate(SettingsNavigationTarget.FULLSCREEN_PLAYBACK)
             else -> null
         }
     }
@@ -348,6 +355,11 @@ class SettingsActivity : BaseActivity() {
                 onNavigate = onNavigate
             )
             is SettingsPage.DesktopLyrics -> DesktopLyricsScreen(
+                onBack = onBack,
+                targetItemKey = page.targetItemKey,
+                onNavigate = onNavigate
+            )
+            is SettingsPage.FullscreenPlayback -> FullscreenPlaybackSettingsScreen(
                 onBack = onBack,
                 targetItemKey = page.targetItemKey,
                 onNavigate = onNavigate
@@ -419,6 +431,11 @@ class SettingsActivity : BaseActivity() {
                 onNavigate = onNavigate
             )
             is SettingsPage.DesktopLyrics -> MiuixDesktopLyricsScreen(
+                onBack = onBack,
+                targetItemKey = page.targetItemKey,
+                onNavigate = onNavigate
+            )
+            is SettingsPage.FullscreenPlayback -> MiuixFullscreenPlaybackSettingsScreen(
                 onBack = onBack,
                 targetItemKey = page.targetItemKey,
                 onNavigate = onNavigate
@@ -590,6 +607,7 @@ private sealed class SettingsPage {
     data class CustomSettings(val targetItemKey: String? = null) : SettingsPage()
     data class CapsuleNotification(val initialTab: CustomSettingsTab? = null, val targetItemKey: String? = null) : SettingsPage()
     data class DesktopLyrics(val targetItemKey: String? = null) : SettingsPage()
+    data class FullscreenPlayback(val targetItemKey: String? = null) : SettingsPage()
     data object Community : SettingsPage()
     data object LocalLyricDirectories : SettingsPage()
     data object Faq : SettingsPage()

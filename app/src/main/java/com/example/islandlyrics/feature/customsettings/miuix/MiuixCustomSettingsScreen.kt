@@ -58,7 +58,6 @@ import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.runtime.service.LyricService
 import com.example.islandlyrics.feature.main.MainActivity
-import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackSettings
 import com.example.islandlyrics.feature.main.miuix.MiuixHomeColorSettings
 import com.example.islandlyrics.feature.mediacontrol.miuix.MiuixMediaControlSettings
 import com.example.islandlyrics.feature.mediacontrol.miuix.MiuixMediaControlTopMenuBottomSheet
@@ -602,12 +601,11 @@ fun MiuixCustomSettingsScreen(
                                 "key_home_lyric_color_source", "key_home_lyric_custom_color",
                                 "key_home_progress_color", "key_home_progress_color_source",
                                 "key_home_progress_custom_color" -> 6
-                                "key_fullscreen_playback" -> 8
                                 "key_media_control_dialog", "key_media_control_top_menu",
                                 "key_media_control_top_menu_items", "key_media_control_lyric_color",
                                 "key_media_control_lyric_color_source", "key_media_control_lyric_custom_color",
                                 "key_media_control_progress_color", "key_media_control_progress_color_source",
-                                "key_media_control_progress_custom_color" -> 10
+                                "key_media_control_progress_custom_color" -> 8
                                 else -> null
                             }
                             CustomSettingsTab.CAPSULE -> when (key) {
@@ -1880,15 +1878,6 @@ fun MiuixCustomSettingsScreen(
                                     )
                                 }
                             }
-                            item { SmallTitle(text = stringResource(R.string.settings_fullscreen_playback)) }
-                            item {
-                                Card(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-                                        .then(settingModifier("key_fullscreen_playback")),
-                                ) {
-                                    LyricsPlaybackSettings(prefs)
-                                }
-                            }
                             item { SmallTitle(text = stringResource(R.string.settings_media_control_dialog)) }
                             item {
                                 Card(
@@ -1924,6 +1913,12 @@ fun MiuixCustomSettingsScreen(
                                             action = SettingsSearchAction.Navigate(
                                                 target = SettingsNavigationTarget.DESKTOP_LYRICS
                                             )
+                                        ),
+                                        OtherSettingLink(
+                                            titleRes = R.string.settings_fullscreen_playback,
+                                            action = SettingsSearchAction.Navigate(
+                                                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK
+                                            )
                                         )
                                     ),
                                     onNavigate = handleNavigate,
@@ -1954,6 +1949,12 @@ fun MiuixCustomSettingsScreen(
                                             action = SettingsSearchAction.Navigate(
                                                 target = SettingsNavigationTarget.CAPSULE_NOTIFICATION,
                                                 tab = CustomSettingsTab.NOTIFICATION
+                                            )
+                                        ),
+                                        OtherSettingLink(
+                                            titleRes = R.string.settings_fullscreen_playback,
+                                            action = SettingsSearchAction.Navigate(
+                                                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK
                                             )
                                         ),
                                         OtherSettingLink(
@@ -1998,6 +1999,12 @@ fun MiuixCustomSettingsScreen(
                                         action = SettingsSearchAction.Navigate(
                                             target = SettingsNavigationTarget.CAPSULE_NOTIFICATION,
                                             tab = CustomSettingsTab.NOTIFICATION
+                                        )
+                                    ),
+                                    OtherSettingLink(
+                                        titleRes = R.string.settings_fullscreen_playback,
+                                        action = SettingsSearchAction.Navigate(
+                                            target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK
                                         )
                                     ),
                                     OtherSettingLink(

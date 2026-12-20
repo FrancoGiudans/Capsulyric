@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -41,12 +42,20 @@ import androidx.compose.material.icons.filled.Poll
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -63,6 +72,8 @@ import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroupScope
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,7 +100,10 @@ fun CommunityScreen(
         }
     }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     MaterialBlurScaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             MaterialBlurTopAppBar(
                 title = { Text(stringResource(R.string.settings_community_header)) },
@@ -100,6 +114,7 @@ fun CommunityScreen(
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
             )
         },
         containerColor = materialPageContainerColor()
@@ -115,6 +130,9 @@ fun CommunityScreen(
             } else {
                 0.dp
             }
+            val announcementSectionTitle = stringResource(R.string.community_announcement_title)
+            val pollSectionTitle = stringResource(R.string.community_poll_title)
+            val openInBrowserText = stringResource(R.string.community_open_in_browser)
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = paddingValues.adaptiveContentPadding(
@@ -125,45 +143,49 @@ fun CommunityScreen(
                 )
             ) {
                 item {
-                    SettingsCard {
+                    MaterialExpressiveGroup {
                         if (!offlineModeEnabled) {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                SettingsTextItem(
-                                    title = stringResource(R.string.diag_lab_feed_source_title),
-                                    value = if (feedSourcePriority == LabFeatureManager.FEED_SOURCE_GITEE) {
-                                        stringResource(R.string.diag_lab_feed_source_gitee)
-                                    } else {
-                                        stringResource(R.string.diag_lab_feed_source_github)
-                                    },
-                                    onClick = { showFeedSourceDropdown = true }
-                                )
-                                Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)) {
-                                    MaterialBlurDropdownMenu(
-                                        expanded = showFeedSourceDropdown,
-                                        onDismissRequest = { showFeedSourceDropdown = false }
-                                    ) {
-                                        listOf(
-                                            LabFeatureManager.FEED_SOURCE_GITHUB to stringResource(R.string.diag_lab_feed_source_github),
-                                            LabFeatureManager.FEED_SOURCE_GITEE to stringResource(R.string.diag_lab_feed_source_gitee)
-                                        ).forEach { (sourceKey, sourceLabel) ->
-                                            DropdownMenuItem(
-                                                text = { Text(sourceLabel) },
-                                                onClick = {
-                                                    feedSourcePriority = sourceKey
-                                                    LabFeatureManager.setFeedSourcePriority(context, sourceKey)
-                                                    showFeedSourceDropdown = false
-                                                }
-                                            )
+                            item {
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    SettingsTextItem(
+                                        title = stringResource(R.string.diag_lab_feed_source_title),
+                                        value = if (feedSourcePriority == LabFeatureManager.FEED_SOURCE_GITEE) {
+                                            stringResource(R.string.diag_lab_feed_source_gitee)
+                                        } else {
+                                            stringResource(R.string.diag_lab_feed_source_github)
+                                        },
+                                        onClick = { showFeedSourceDropdown = true }
+                                    )
+                                    Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.CenterEnd)) {
+                                        MaterialBlurDropdownMenu(
+                                            expanded = showFeedSourceDropdown,
+                                            onDismissRequest = { showFeedSourceDropdown = false }
+                                        ) {
+                                            listOf(
+                                                LabFeatureManager.FEED_SOURCE_GITHUB to stringResource(R.string.diag_lab_feed_source_github),
+                                                LabFeatureManager.FEED_SOURCE_GITEE to stringResource(R.string.diag_lab_feed_source_gitee)
+                                            ).forEach { (sourceKey, sourceLabel) ->
+                                                DropdownMenuItem(
+                                                    text = { Text(sourceLabel) },
+                                                    onClick = {
+                                                        feedSourcePriority = sourceKey
+                                                        LabFeatureManager.setFeedSourcePriority(context, sourceKey)
+                                                        showFeedSourceDropdown = false
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
-                            SettingsCardDivider()
                         }
-                        CommunitySection(
+                        addCommunitySectionItems(
                             communityFeed = communityFeed,
                             communityFeedLoaded = communityFeedLoaded,
-                            onCommunityItemClick = { communityDialogState = it }
+                            announcementSectionTitle = announcementSectionTitle,
+                            pollSectionTitle = pollSectionTitle,
+                            openInBrowserText = openInBrowserText,
+                            onCommunityItemClick = { communityDialogState = it },
                         )
                     }
                 }
@@ -186,63 +208,83 @@ fun CommunityScreen(
     }
 }
 
-@Composable
-private fun CommunitySection(
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun MaterialExpressiveGroupScope.addCommunitySectionItems(
     communityFeed: CommunityFeed?,
     communityFeedLoaded: Boolean,
-    onCommunityItemClick: (CommunityDialogState) -> Unit
+    announcementSectionTitle: String,
+    pollSectionTitle: String,
+    openInBrowserText: String,
+    onCommunityItemClick: (CommunityDialogState) -> Unit,
 ) {
-    val announcementSectionTitle = stringResource(R.string.community_announcement_title)
-    val pollSectionTitle = stringResource(R.string.community_poll_title)
-
     if (!communityFeedLoaded) {
-        SettingsActionItem(
-            title = stringResource(R.string.community_loading_title),
-            summary = stringResource(R.string.community_loading_desc),
-            icon = Icons.Filled.Campaign,
-            onClick = {}
-        )
+        item {
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                leadingContent = {
+                    LoadingIndicator(modifier = Modifier.size(24.dp))
+                },
+                headlineContent = {
+                    Text(
+                        text = stringResource(R.string.community_loading_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                },
+                supportingContent = {
+                    Text(
+                        text = stringResource(R.string.community_loading_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            )
+        }
         return
     }
 
     val announcements = communityFeed?.announcements ?: emptyList()
     val polls = communityFeed?.polls ?: emptyList()
     if (announcements.isNotEmpty() || polls.isNotEmpty()) {
-        announcements.forEachIndexed { index, announcement ->
-            if (index > 0) SettingsCardDivider()
-            CommunityActionItem(
-                title = announcementSectionTitle,
-                item = announcement,
-                fallbackSummary = stringResource(R.string.community_open_in_browser),
-                icon = Icons.Filled.Campaign,
-                onClick = { onCommunityItemClick(CommunityDialogState(announcementSectionTitle, announcement)) }
-            )
+        announcements.forEach { announcement ->
+            item {
+                CommunityActionItem(
+                    title = announcementSectionTitle,
+                    item = announcement,
+                    fallbackSummary = openInBrowserText,
+                    icon = Icons.Filled.Campaign,
+                    onClick = { onCommunityItemClick(CommunityDialogState(announcementSectionTitle, announcement)) }
+                )
+            }
         }
-        polls.forEachIndexed { index, poll ->
-            if (index > 0 || announcements.isNotEmpty()) SettingsCardDivider()
-            CommunityActionItem(
-                title = pollSectionTitle,
-                item = poll,
-                fallbackSummary = stringResource(R.string.community_open_in_browser),
-                icon = Icons.Filled.Poll,
-                onClick = { onCommunityItemClick(CommunityDialogState(pollSectionTitle, poll)) }
-            )
+        polls.forEach { poll ->
+            item {
+                CommunityActionItem(
+                    title = pollSectionTitle,
+                    item = poll,
+                    fallbackSummary = openInBrowserText,
+                    icon = Icons.Filled.Poll,
+                    onClick = { onCommunityItemClick(CommunityDialogState(pollSectionTitle, poll)) }
+                )
+            }
         }
         return
     }
 
-    SettingsActionItem(
-        title = if (communityFeed?.status == CommunityFeedStatus.UNAVAILABLE) {
-            stringResource(R.string.community_unavailable_title)
-        } else {
-            stringResource(R.string.community_empty_title)
-        },
-        summary = if (communityFeed?.status == CommunityFeedStatus.UNAVAILABLE) {
-            stringResource(R.string.community_unavailable_desc)
-        } else {
-            stringResource(R.string.community_empty_desc)
-        },
-        icon = Icons.Filled.Info,
-        onClick = {}
-    )
+    item {
+        SettingsActionItem(
+            title = if (communityFeed?.status == CommunityFeedStatus.UNAVAILABLE) {
+                stringResource(R.string.community_unavailable_title)
+            } else {
+                stringResource(R.string.community_empty_title)
+            },
+            summary = if (communityFeed?.status == CommunityFeedStatus.UNAVAILABLE) {
+                stringResource(R.string.community_unavailable_desc)
+            } else {
+                stringResource(R.string.community_empty_desc)
+            },
+            icon = Icons.Filled.Info,
+            onClick = {}
+        )
+    }
 }
