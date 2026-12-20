@@ -14,8 +14,15 @@ android {
         minSdk = 35
     }
 
+    val previewJvmTarget = providers.gradleProperty("composePreviewJvmTarget").orNull
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_26
-        targetCompatibility = JavaVersion.VERSION_27
+        if (!previewJvmTarget.isNullOrBlank()) {
+            val targetVersion = JavaVersion.toVersion(previewJvmTarget.trim())
+            sourceCompatibility = targetVersion
+            targetCompatibility = targetVersion
+        } else {
+            sourceCompatibility = JavaVersion.VERSION_26
+            targetCompatibility = JavaVersion.VERSION_27
+        }
     }
 }
