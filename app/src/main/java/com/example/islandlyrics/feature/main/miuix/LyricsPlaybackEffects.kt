@@ -8,11 +8,14 @@ package com.example.islandlyrics.feature.main.miuix
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
@@ -29,13 +32,66 @@ import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.overlay.model.WordProgressCalculator
 import top.yukonga.miuix.kmp.basic.Text
+
+@Composable
+internal fun FadingEdgeSingleLineText(
+    text: String,
+    color: Color,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign = TextAlign.Start,
+    fadeWidth: Dp = 28.dp,
+) {
+    var overflows by remember(text, style, textAlign) { mutableStateOf(false) }
+    Text(
+        text = text,
+        color = color,
+        style = style,
+        textAlign = textAlign,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        onTextLayout = { result ->
+            val clipped = result.didOverflowWidth || result.hasVisualOverflow
+            if (overflows != clipped) overflows = clipped
+        },
+        modifier = modifier
+            .graphicsLayer {
+                compositingStrategy = if (overflows) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            }
+            .drawWithContent {
+                drawContent()
+                if (overflows && size.width > 0f) {
+                    val fadePx = fadeWidth.toPx().coerceAtMost(size.width * 0.4f)
+                    val isRtl = layoutDirection == LayoutDirection.Rtl
+                    val brush = if (isRtl) {
+                        Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, Color.Black),
+                            startX = 0f,
+                            endX = fadePx,
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            colors = listOf(Color.Black, Color.Transparent),
+                            startX = size.width - fadePx,
+                            endX = size.width,
+                        )
+                    }
+                    drawRect(brush = brush, blendMode = BlendMode.DstIn)
+                }
+            },
+    )
+}
 
 internal fun Modifier.fadeLyricsAroundBars(top: Dp, bottom: State<Dp>, feather: Dp, bottomFeather: Dp = feather): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
