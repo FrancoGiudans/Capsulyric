@@ -1389,53 +1389,89 @@ private fun MiuixMediaSessionCard(
                     }
                 }
         ) {
-            if (lyric != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "Lyric:", fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 32.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = stringResource(R.string.tap_to_copy_hint),
-                        fontSize = 10.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f)
+                        text = "Lyric:",
+                        fontSize = 14.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    if (lyric != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.tap_to_copy_hint),
+                            fontSize = 10.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (onOpenLyricsPlayback != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        onClick = { onOpenLyricsPlayback(lyricCoordinates) },
+                        backgroundColor = MiuixTheme.colorScheme.secondaryContainer,
+                        cornerRadius = 16.dp,
+                        minWidth = 32.dp,
+                        minHeight = 32.dp,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.FullScreen),
+                            contentDescription = stringResource(R.string.lyrics_playback_open),
+                            tint = MiuixTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            when {
+                lyric != null -> {
+                    MiuixHomeLyricText(
+                        preview = lyric,
+                        wordLine = primaryWordLine,
+                        sidecarTimings = primarySidecarTimings,
+                        color = animatedLyricColor,
+                        playbackState = localPlaybackState,
+                        fallbackPositionMs = primaryProgress?.position,
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                MiuixHomeLyricText(
-                    preview = lyric,
-                    wordLine = primaryWordLine,
-                    sidecarTimings = primarySidecarTimings,
-                    color = animatedLyricColor,
-                    playbackState = localPlaybackState,
-                    fallbackPositionMs = primaryProgress?.position,
-                )
-            } else if (isPrimary) {
-                Text(text = "Lyric:", fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = when {
-                        primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
-                        primaryHasTimeline -> stringResource(
-                            R.string.main_lyrics_sync_placeholder_fmt,
-                            formatPlaybackTime(position),
-                            formatPlaybackTime(duration)
-                        )
-                        primaryLyricResolveState == LyricRepository.LyricResolveState.NOT_FOUND ->
-                            stringResource(R.string.main_lyrics_not_found)
-                        else -> stringResource(R.string.main_waiting_for_lyrics)
-                    },
-                    fontSize = 15.sp,
-                    fontStyle = FontStyle.Italic,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
-            } else {
-                Text(text = "Lyric:", fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.main_lyrics_unavailable),
-                    fontSize = 15.sp,
-                    fontStyle = FontStyle.Italic,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
+                isPrimary -> {
+                    Text(
+                        text = when {
+                            primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
+                            primaryHasTimeline -> stringResource(
+                                R.string.main_lyrics_sync_placeholder_fmt,
+                                formatPlaybackTime(position),
+                                formatPlaybackTime(duration)
+                            )
+                            primaryLyricResolveState == LyricRepository.LyricResolveState.NOT_FOUND ->
+                                stringResource(R.string.main_lyrics_not_found)
+                            else -> stringResource(R.string.main_waiting_for_lyrics)
+                        },
+                        fontSize = 15.sp,
+                        fontStyle = FontStyle.Italic,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+                else -> {
+                    Text(
+                        text = stringResource(R.string.main_lyrics_unavailable),
+                        fontSize = 15.sp,
+                        fontStyle = FontStyle.Italic,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
             }
         }
     }
@@ -1482,50 +1518,35 @@ private fun MiuixMediaSessionCard(
     val controlsRowContent: @Composable () -> Unit = {
         val playSize = if (compactLandscape) 44.dp else 56.dp
         val iconSize = if (compactLandscape) 26.dp else 32.dp
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 20.dp else 24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { controller.transportControls.skipToPrevious() }) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_skip_previous), contentDescription = stringResource(R.string.action_previous),
-                        tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(iconSize)
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        if (isPlaying) controller.transportControls.pause()
-                        else controller.transportControls.play()
-                    },
-                    modifier = Modifier.size(playSize).background(animatedAccent, CircleShape)
-                ) {
-                    Icon(
-                        painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
-                        contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
-                        tint = Color.White, modifier = Modifier.size(iconSize)
-                    )
-                }
-                IconButton(onClick = { controller.transportControls.skipToNext() }) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_skip_next), contentDescription = stringResource(R.string.action_next),
-                        tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(iconSize)
-                    )
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 20.dp else 24.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { controller.transportControls.skipToPrevious() }) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_skip_previous), contentDescription = stringResource(R.string.action_previous),
+                    tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(iconSize)
+                )
             }
-            if (onOpenLyricsPlayback != null) {
-                IconButton(
-                    onClick = { onOpenLyricsPlayback(lyricCoordinates) },
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                ) {
-                    Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.FullScreen),
-                        contentDescription = stringResource(R.string.lyrics_playback_open),
-                        tint = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(if (compactLandscape) 18.dp else 22.dp),
-                    )
-                }
+            IconButton(
+                onClick = {
+                    if (isPlaying) controller.transportControls.pause()
+                    else controller.transportControls.play()
+                },
+                modifier = Modifier.size(playSize).background(animatedAccent, CircleShape)
+            ) {
+                Icon(
+                    painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+                    contentDescription = stringResource(if (isPlaying) R.string.action_pause else R.string.action_play),
+                    tint = Color.White, modifier = Modifier.size(iconSize)
+                )
+            }
+            IconButton(onClick = { controller.transportControls.skipToNext() }) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_skip_next), contentDescription = stringResource(R.string.action_next),
+                    tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(iconSize)
+                )
             }
         }
     }
@@ -1577,7 +1598,7 @@ private fun MiuixMediaSessionCard(
                 } else {
                     trackHeaderContent()
                     Spacer(modifier = Modifier.height(20.dp))
-                    lyricBlockContent(Modifier.fillMaxWidth().height(90.dp))
+                    lyricBlockContent(Modifier.fillMaxWidth().heightIn(min = 96.dp))
                     rematchButtonContent(Modifier.padding(top = 12.dp))
                 }
             }

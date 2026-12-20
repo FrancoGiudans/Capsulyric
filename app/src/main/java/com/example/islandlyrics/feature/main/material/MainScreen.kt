@@ -1206,6 +1206,7 @@ private fun MediaSessionCard(
                     sidecarTimings = primarySidecarTimings,
                     playbackState = localPlaybackState,
                     fallbackPositionMs = primaryProgress?.position,
+                    onOpenLyricsPlayback = onOpenLyricsPlayback?.let { open -> { open(lyricCoordinates) } },
                     modifier = Modifier.onGloballyPositioned { lyricCoordinates = it },
                     emptyText = if (isPrimary) {
                         when {
@@ -1267,43 +1268,28 @@ private fun MediaSessionCard(
                     animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                     label = "mainPlayShape"
                 )
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 20.dp else 24.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 20.dp else 24.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RoundTransportButton(R.drawable.ic_skip_previous, stringResource(R.string.action_previous)) { controller.transportControls.skipToPrevious() }
+                    FilledTonalButton(
+                        onClick = { if (isPlaying) controller.transportControls.pause() else controller.transportControls.play() },
+                        shape = RoundedCornerShape(playCorner),
+                        contentPadding = PaddingValues(if (compactLandscape) 12.dp else 18.dp)
                     ) {
-                        RoundTransportButton(R.drawable.ic_skip_previous, stringResource(R.string.action_previous)) { controller.transportControls.skipToPrevious() }
-                        FilledTonalButton(
-                            onClick = { if (isPlaying) controller.transportControls.pause() else controller.transportControls.play() },
-                            shape = RoundedCornerShape(playCorner),
-                            contentPadding = PaddingValues(if (compactLandscape) 12.dp else 18.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
-                                contentDescription = if (isPlaying) {
-                                    stringResource(R.string.action_pause)
-                                } else {
-                                    stringResource(R.string.action_play)
-                                },
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        RoundTransportButton(R.drawable.ic_skip_next, stringResource(R.string.action_next)) { controller.transportControls.skipToNext() }
+                        Icon(
+                            painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+                            contentDescription = if (isPlaying) {
+                                stringResource(R.string.action_pause)
+                            } else {
+                                stringResource(R.string.action_play)
+                            },
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
-                    if (onOpenLyricsPlayback != null) {
-                        IconButton(
-                            onClick = { onOpenLyricsPlayback(lyricCoordinates) },
-                            modifier = Modifier.align(Alignment.CenterEnd)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Fullscreen,
-                                contentDescription = stringResource(R.string.lyrics_playback_open),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(if (compactLandscape) 20.dp else 24.dp)
-                            )
-                        }
-                    }
+                    RoundTransportButton(R.drawable.ic_skip_next, stringResource(R.string.action_next)) { controller.transportControls.skipToNext() }
                 }
             }
 
@@ -1362,6 +1348,7 @@ private fun LyricPanel(
     playbackState: PlaybackState?,
     fallbackPositionMs: Long?,
     emptyText: String,
+    onOpenLyricsPlayback: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1384,10 +1371,50 @@ private fun LyricPanel(
             }
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(imageVector = Icons.Filled.AutoAwesome, contentDescription = null, tint = lyricColor, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = stringResource(R.string.main_current_lyric_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 32.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = lyricColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.main_current_lyric_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (onOpenLyricsPlayback != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        onClick = onOpenLyricsPlayback,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fullscreen,
+                                contentDescription = stringResource(R.string.lyrics_playback_open),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(8.dp))
             when {
