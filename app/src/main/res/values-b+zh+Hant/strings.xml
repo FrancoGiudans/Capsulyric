@@ -71,6 +71,10 @@
     <string name="settings_media_control_progress_color_source_desc">選擇進度條的取色方式。</string>
     <string name="settings_media_control_progress_custom_color">自訂進度條顏色</string>
     <string name="settings_media_control_color_source_smart_desc">自動調整專輯封面顏色與背景的對比度，兼顧淺色與深色模式可讀性。</string>
+    <string name="settings_home_lyric_color">首頁歌詞文字顏色</string>
+    <string name="settings_home_lyric_color_desc">為首頁播放卡片中的歌詞文字套用自訂著色。</string>
+    <string name="settings_home_progress_color">首頁進度條顏色</string>
+    <string name="settings_home_progress_color_desc">為首頁播放卡片中的進度條套用自訂著色。</string>
     <string name="settings_filter_online_lyric_info_lines">過濾線上歌詞多餘資訊</string>
     <string name="settings_filter_online_lyric_info_lines_desc">自動隱藏開頭或結尾的歌名、作詞作曲、製作人員及版權聲明，並提取詞曲作者</string>
     <string name="lyrics_playback_show_controls">顯示播放控制項</string>

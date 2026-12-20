@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -118,6 +119,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.feature.main.HomeLyricPreviewDisplay
+import com.example.islandlyrics.feature.mediacontrol.miuix.MediaControlColorSource
 import com.example.islandlyrics.feature.main.rememberHighlightedLyricPreview
 import com.example.islandlyrics.feature.main.rememberHomeMediaCards
 import com.example.islandlyrics.core.update.UpdateChecker
@@ -161,6 +163,7 @@ internal fun MiuixMainScreen(
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
     val prefs = remember { AppPreferences.of(context) }
+    val homeColorConfig = MiuixHomeColorPreferences.observe(prefs)
     val onlineLyricCacheStore = remember(context) { OnlineLyricCacheStore(context) }
     var dynamicThemeEnabled by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_DYNAMIC_COLOR, false)) }
     var homeLyricPreviewDisplayModes by remember {
@@ -521,6 +524,7 @@ internal fun MiuixMainScreen(
                                     compactLandscape = compactLandscape,
                                     primaryToken = mediaCards.primaryToken,
                                     dynamicThemeEnabled = dynamicThemeEnabled,
+                                    homeColorConfig = homeColorConfig,
                                     primaryMetadata = repoMetadata,
                                     primaryLyricPreview = primaryLyricPreview,
                                     primaryWordLine = previewWordLine,
@@ -579,6 +583,7 @@ internal fun MiuixMainScreen(
                                 compactLandscape = false,
                                 primaryToken = mediaCards.primaryToken,
                                 dynamicThemeEnabled = dynamicThemeEnabled,
+                                homeColorConfig = homeColorConfig,
                                 primaryMetadata = repoMetadata,
                                 primaryLyricPreview = primaryLyricPreview,
                                 primaryWordLine = previewWordLine,
@@ -619,6 +624,7 @@ private fun MiuixSessionPagerSection(
     compactLandscape: Boolean,
     primaryToken: Any?,
     dynamicThemeEnabled: Boolean,
+    homeColorConfig: MiuixHomeColorConfig,
     primaryMetadata: LyricRepository.MediaInfo?,
     primaryLyricPreview: HomeLyricPreviewDisplay.Preview?,
     primaryWordLine: LyricLine?,
@@ -657,6 +663,7 @@ private fun MiuixSessionPagerSection(
                 controller = controller,
                 isPrimary = isPrimary,
                 dynamicThemeEnabled = dynamicThemeEnabled,
+                homeColorConfig = homeColorConfig,
                 primaryMetadata = if (isPrimary) primaryMetadata else null,
                 primaryLyric = if (isPrimary) primaryLyricPreview else null,
                 primaryWordLine = primaryWordLine.takeIf { isPrimary },
@@ -1063,6 +1070,7 @@ private fun MiuixMediaSessionCard(
     controller: MediaController,
     isPrimary: Boolean,
     dynamicThemeEnabled: Boolean,
+    homeColorConfig: MiuixHomeColorConfig = MiuixHomeColorConfig(),
     primaryMetadata: LyricRepository.MediaInfo?,
     primaryLyric: HomeLyricPreviewDisplay.Preview?,
     primaryWordLine: LyricLine?,
@@ -1131,24 +1139,94 @@ private fun MiuixMediaSessionCard(
     val copiedText = stringResource(R.string.toast_copied)
     val openApp = { openMediaApp(context, controller, appName) }
 
-    // ── Palette accent from album art ──
-    val dominantColor by produceState<Color?>(initialValue = null, key1 = albumArt, key2 = dynamicThemeEnabled) {
-        value = if (dynamicThemeEnabled) {
+    // ── Palette accent & custom color overrides ──
+    val needsAlbumArtPalette = dynamicThemeEnabled ||
+        (homeColorConfig.lyricColorEnabled &&
+            homeColorConfig.lyricColorSource != MediaControlColorSource.CUSTOM) ||
+        (homeColorConfig.progressColorEnabled &&
+            homeColorConfig.progressColorSource != MediaControlColorSource.CUSTOM)
+    val dominantColorRgb by produceState<Int?>(
+        initialValue = null,
+        key1 = albumArt,
+        key2 = needsAlbumArtPalette,
+    ) {
+        value = if (needsAlbumArtPalette) {
             albumArt?.let { bmp ->
                 withContext(Dispatchers.Default) {
                     val palette = Palette.from(bmp).generate()
                     val swatch = palette.vibrantSwatch ?: palette.mutedSwatch ?: palette.dominantSwatch
-                    swatch?.rgb?.let { Color(it) }
+                    swatch?.rgb
                 }
             }
         } else {
             null
         }
     }
+    val primaryColor = MiuixTheme.colorScheme.primary
+    val targetAccent = if (dynamicThemeEnabled && dominantColorRgb != null) {
+        Color(dominantColorRgb!!)
+    } else {
+        primaryColor
+    }
     val animatedAccent by animateColorAsState(
-        targetValue = dominantColor ?: MiuixTheme.colorScheme.primary,
+        targetValue = targetAccent,
         animationSpec = tween(600),
         label = "accent"
+    )
+    val cardBackgroundArgb = MiuixTheme.colorScheme.surfaceContainer.toArgb()
+    val primaryArgb = primaryColor.toArgb()
+    val accentArgb = targetAccent.toArgb()
+    val targetLyricColor = remember(
+        homeColorConfig.lyricColorEnabled,
+        homeColorConfig.lyricColorSource,
+        homeColorConfig.lyricCustomColor,
+        dominantColorRgb,
+        cardBackgroundArgb,
+        primaryArgb,
+        accentArgb,
+    ) {
+        Color(
+            MediaControlColorSource.resolveColor(
+                enabled = homeColorConfig.lyricColorEnabled,
+                source = homeColorConfig.lyricColorSource,
+                albumColor = dominantColorRgb,
+                customColor = homeColorConfig.lyricCustomColor,
+                backgroundColor = cardBackgroundArgb,
+                defaultColor = accentArgb,
+                albumFallbackColor = primaryArgb,
+            ),
+        )
+    }
+    val animatedLyricColor by animateColorAsState(
+        targetValue = targetLyricColor,
+        animationSpec = tween(600),
+        label = "homeLyricColor"
+    )
+    val targetProgressColor = remember(
+        homeColorConfig.progressColorEnabled,
+        homeColorConfig.progressColorSource,
+        homeColorConfig.progressCustomColor,
+        dominantColorRgb,
+        cardBackgroundArgb,
+        primaryArgb,
+        accentArgb,
+    ) {
+        Color(
+            MediaControlColorSource.resolveColor(
+                enabled = homeColorConfig.progressColorEnabled,
+                source = homeColorConfig.progressColorSource,
+                albumColor = dominantColorRgb,
+                customColor = homeColorConfig.progressCustomColor,
+                backgroundColor = cardBackgroundArgb,
+                defaultColor = accentArgb,
+                albumFallbackColor = primaryArgb,
+            ),
+        )
+    }
+    val animatedProgressColor by animateColorAsState(
+        targetValue = targetProgressColor,
+        animationSpec = tween(600),
+        label = "homeProgressColor"
     )
 
     var isDragging by remember { mutableStateOf(false) }
@@ -1326,7 +1404,7 @@ private fun MiuixMediaSessionCard(
                     preview = lyric,
                     wordLine = primaryWordLine,
                     sidecarTimings = primarySidecarTimings,
-                    color = animatedAccent,
+                    color = animatedLyricColor,
                     playbackState = localPlaybackState,
                     fallbackPositionMs = primaryProgress?.position,
                 )
@@ -1394,7 +1472,10 @@ private fun MiuixMediaSessionCard(
             },
             modifier = Modifier.fillMaxWidth(),
             height = if (compactLandscape) 10.dp else 12.dp,
-            colors = SliderDefaults.sliderColors(foregroundColor = animatedAccent, thumbColor = animatedAccent)
+            colors = SliderDefaults.sliderColors(
+                foregroundColor = animatedProgressColor,
+                thumbColor = animatedProgressColor,
+            )
         )
     }
 

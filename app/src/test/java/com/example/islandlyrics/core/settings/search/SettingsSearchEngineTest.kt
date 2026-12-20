@@ -286,4 +286,21 @@ class SettingsSearchEngineTest {
             assertEquals(targetKey, action.targetItemKey)
         }
     }
+
+    @Test
+    fun homeColorSettingsSearch_isMiuixOnlyAndTargetsAppUiTab() {
+        val itemsById = SettingsSearchRegistry.getAllItems().associateBy { it.id }
+        val expected = mapOf(
+            "pref_home_lyric_color" to "key_home_lyric_color",
+            "pref_home_progress_color" to "key_home_progress_color",
+        )
+        expected.forEach { (id, targetKey) ->
+            val item = itemsById.getValue(id)
+            assertEquals(setOf(SettingsUiVariant.MIUIX), item.supportedVariants)
+            val action = item.action as SettingsSearchAction.Navigate
+            assertEquals(SettingsNavigationTarget.APP_UI, action.target)
+            assertEquals(CustomSettingsTab.APP_UI, action.tab)
+            assertEquals(targetKey, action.targetItemKey)
+        }
+    }
 }

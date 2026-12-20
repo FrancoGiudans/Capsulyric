@@ -157,4 +157,21 @@ class MiuixMediaControlPreferencesTest {
         val uiStyleCollected = BackupCategories.collectKeysForLeafIds(keys.toSet(), setOf("appearance_ui_style"))
         assertEquals(keys.toSet(), uiStyleCollected)
     }
+
+    @Test
+    fun backupCategories_mapsAllHomeColorKeysUnderAppearance() {
+        val keys = listOf(
+            AppPreferences.Keys.HOME_LYRIC_COLOR_ENABLED,
+            AppPreferences.Keys.HOME_LYRIC_COLOR_SOURCE,
+            AppPreferences.Keys.HOME_LYRIC_CUSTOM_COLOR,
+            AppPreferences.Keys.HOME_PROGRESS_COLOR_ENABLED,
+            AppPreferences.Keys.HOME_PROGRESS_COLOR_SOURCE,
+            AppPreferences.Keys.HOME_PROGRESS_CUSTOM_COLOR,
+        )
+        keys.forEach { key ->
+            assertEquals("Expected APPEARANCE backup category for $key", BackupCategories.APPEARANCE, BackupCategories.categoryForKey(key))
+        }
+        val uiStyleCollected = BackupCategories.collectKeysForLeafIds(keys.toSet(), setOf("appearance_ui_style"))
+        assertEquals(keys.toSet(), uiStyleCollected)
+    }
 }

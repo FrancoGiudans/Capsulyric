@@ -71,6 +71,10 @@
     <string name="settings_media_control_progress_color_source_desc">Choose how the progress bar color is determined.</string>
     <string name="settings_media_control_progress_custom_color">Custom Progress Bar Color</string>
     <string name="settings_media_control_color_source_smart_desc">Automatically adjusts album art color contrast for readability in both light and dark modes.</string>
+    <string name="settings_home_lyric_color">Home Lyric Text Color</string>
+    <string name="settings_home_lyric_color_desc">Customize the color of lyric text on the home playback card.</string>
+    <string name="settings_home_progress_color">Home Progress Bar Color</string>
+    <string name="settings_home_progress_color_desc">Customize the color of the progress bar on the home playback card.</string>
     <string name="settings_filter_online_lyric_info_lines">Filter extra info in online lyrics</string>
     <string name="settings_filter_online_lyric_info_lines_desc">Hide leading or trailing credits, titles, and copyright lines while extracting songwriter info.</string>
     <string name="lyrics_playback_show_controls">Show playback controls</string>

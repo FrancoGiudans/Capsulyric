@@ -522,6 +522,32 @@ object SettingsSearchRegistry {
                 targetItemKey = "key_home_lyric_preview"
             )
         ),
+        SettingsSearchItem(
+            id = "pref_home_lyric_color",
+            titleRes = R.string.settings_home_lyric_color,
+            summaryRes = R.string.settings_home_lyric_color_desc,
+            breadcrumbResList = listOf(R.string.page_title_personalization, R.string.settings_personalization_content_header),
+            keywords = listOf("首页歌词颜色", "首页歌词文本颜色", "歌词颜色", "智能取色", "专辑封面取色", "自定义取色"),
+            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.APP_UI,
+                tab = CustomSettingsTab.APP_UI,
+                targetItemKey = "key_home_lyric_color"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_home_progress_color",
+            titleRes = R.string.settings_home_progress_color,
+            summaryRes = R.string.settings_home_progress_color_desc,
+            breadcrumbResList = listOf(R.string.page_title_personalization, R.string.settings_personalization_content_header),
+            keywords = listOf("首页进度条颜色", "进度条颜色", "进度条着色", "智能取色", "专辑封面取色", "自定义取色"),
+            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.APP_UI,
+                tab = CustomSettingsTab.APP_UI,
+                targetItemKey = "key_home_progress_color"
+            )
+        ),
 
         SettingsSearchItem(
             id = "pref_fullscreen_playback",

@@ -71,6 +71,10 @@
     <string name="settings_media_control_progress_color_source_desc">進捗バーの色の取得方法を選択します。</string>
     <string name="settings_media_control_progress_custom_color">カスタム進捗バーカラー</string>
     <string name="settings_media_control_color_source_smart_desc">ライト・ダークモードの背景に合わせてアルバムアートの色コントラストを自動調整します。</string>
+    <string name="settings_home_lyric_color">ホーム画面の歌詞テキストの色</string>
+    <string name="settings_home_lyric_color_desc">ホーム画面の再生カードの歌詞テキストにカスタムカラーを適用します。</string>
+    <string name="settings_home_progress_color">ホーム画面の進捗バーの色</string>
+    <string name="settings_home_progress_color_desc">ホーム画面の再生カードの進捗バーにカスタムカラーを適用します。</string>
     <string name="settings_filter_online_lyric_info_lines">オンライン歌詞の余分な情報を除外</string>
     <string name="settings_filter_online_lyric_info_lines_desc">先頭や末尾の曲名・クレジット・著作権表示を自動的に隠し、作詞作曲者を抽出します</string>
     <string name="lyrics_playback_show_controls">再生コントロールを表示</string>
