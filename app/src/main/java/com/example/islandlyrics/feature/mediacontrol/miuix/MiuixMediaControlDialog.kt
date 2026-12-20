@@ -116,7 +116,6 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.palette.graphics.Palette
@@ -183,6 +182,8 @@ fun MiuixMediaControlDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val prefs = remember(context) { AppPreferences.of(context) }
+    val mediaControlConfig = MiuixMediaControlPreferences.observe(prefs)
     val hostLifecycleOwner = LocalLifecycleOwner.current
     var activeControllers by remember { mutableStateOf<List<MediaController>>(emptyList()) }
     var statusMessage by remember { mutableStateOf(context.getString(R.string.media_control_scanning)) }
@@ -611,89 +612,103 @@ fun MiuixMediaControlDialog(
 
                             Spacer(modifier = Modifier.weight(1f))
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (isCurrentPagePrimary && showOnlineLyricRematch) {
-                                    IconButton(
-                                        onClick = {
-                                            context.startActivity(Intent(context, OnlineLyricDebugActivity::class.java))
-                                            triggerDismiss()
-                                        },
-                                        minWidth = 36.dp,
-                                        minHeight = 36.dp,
-                                    ) {
-                                        Icon(
-                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
-                                            contentDescription = stringResource(R.string.online_lyric_rematch_entry),
-                                            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-
-                                if (restoreDesktopLyrics != null) {
-                                    IconButton(
-                                        onClick = restoreDesktopLyrics,
-                                        minWidth = 36.dp,
-                                        minHeight = 36.dp,
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_desktop_lyrics),
-                                            contentDescription = stringResource(R.string.settings_floating_lyrics_show),
-                                            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
-                                            modifier = Modifier.size(19.dp),
-                                        )
-                                    }
-                                }
-
-                                IconButton(
-                                    onClick = launchHomeApp,
-                                    minWidth = 36.dp,
-                                    minHeight = 36.dp,
+                            if (mediaControlConfig.topMenuEnabled) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        painter = painterResource(R.mipmap.ic_launcher_monochrome),
-                                        contentDescription = stringResource(R.string.app_name),
-                                        tint = MiuixTheme.colorScheme.onSurfaceSecondary,
-                                        modifier = Modifier.requiredSize(30.dp),
-                                    )
-                                }
+                                    mediaControlConfig.topMenuItems.forEach { action ->
+                                        when (action) {
+                                            MediaControlQuickAction.REMATCH -> {
+                                                if (isCurrentPagePrimary && showOnlineLyricRematch) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            context.startActivity(Intent(context, OnlineLyricDebugActivity::class.java))
+                                                            triggerDismiss()
+                                                        },
+                                                        minWidth = 36.dp,
+                                                        minHeight = 36.dp,
+                                                    ) {
+                                                        Icon(
+                                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                                                            contentDescription = stringResource(R.string.online_lyric_rematch_entry),
+                                                            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
 
-                                if (isHyperOsSupported) {
-                                    IconButton(
-                                        onClick = launchMiPlay,
-                                        minWidth = 36.dp,
-                                        minHeight = 36.dp,
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_miplay),
-                                            contentDescription = stringResource(R.string.action_miplay),
-                                            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
-                                            modifier = Modifier.size(19.dp),
-                                        )
+                                            MediaControlQuickAction.DESKTOP_LYRICS -> {
+                                                if (restoreDesktopLyrics != null) {
+                                                    IconButton(
+                                                        onClick = restoreDesktopLyrics,
+                                                        minWidth = 36.dp,
+                                                        minHeight = 36.dp,
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.ic_desktop_lyrics),
+                                                            contentDescription = stringResource(R.string.settings_floating_lyrics_show),
+                                                            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                                            modifier = Modifier.size(19.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            MediaControlQuickAction.OPEN_APP -> {
+                                                IconButton(
+                                                    onClick = launchHomeApp,
+                                                    minWidth = 36.dp,
+                                                    minHeight = 36.dp,
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(R.mipmap.ic_launcher_monochrome),
+                                                        contentDescription = stringResource(R.string.app_name),
+                                                        tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                                        modifier = Modifier.requiredSize(30.dp),
+                                                    )
+                                                }
+                                            }
+
+                                            MediaControlQuickAction.MIPLAY -> {
+                                                if (isHyperOsSupported) {
+                                                    IconButton(
+                                                        onClick = launchMiPlay,
+                                                        minWidth = 36.dp,
+                                                        minHeight = 36.dp,
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(R.drawable.ic_miplay),
+                                                            contentDescription = stringResource(R.string.action_miplay),
+                                                            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                                            modifier = Modifier.size(19.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
-                                }
 
-                                if (BuildConfig.DEBUG) {
-                                    IconButton(
-                                        onClick = {
-                                            Toast.makeText(
-                                                context,
-                                                "$statusMessage (Whitelisted: ${enabledControllers.size})",
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                        },
-                                        minWidth = 36.dp,
-                                        minHeight = 36.dp,
-                                    ) {
-                                        Icon(
-                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Info),
-                                            contentDescription = stringResource(R.string.media_status),
-                                            tint = MiuixTheme.colorScheme.onSurfaceSecondary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                    if (BuildConfig.DEBUG) {
+                                        IconButton(
+                                            onClick = {
+                                                Toast.makeText(
+                                                    context,
+                                                    "$statusMessage (Whitelisted: ${enabledControllers.size})",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            },
+                                            minWidth = 36.dp,
+                                            minHeight = 36.dp,
+                                        ) {
+                                            Icon(
+                                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Info),
+                                                contentDescription = stringResource(R.string.media_status),
+                                                tint = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -746,6 +761,8 @@ fun MiuixMediaControlDialog(
                                         primaryIsInstrumental = isPrimary && isCurrentTrackInstrumental,
                                         compactLandscape = isCompactLandscape,
                                         isDark = isDark,
+                                        mediaControlConfig = mediaControlConfig,
+                                        surfaceColor = colorScheme.surface,
                                         hostLifecycleOwner = hostLifecycleOwner,
                                         modifier = Modifier.onSizeChanged { size ->
                                             if (pageHeights[controller.sessionToken] != size.height) {
@@ -870,6 +887,8 @@ private fun MiuixMediaSessionLayout(
     primaryIsInstrumental: Boolean,
     compactLandscape: Boolean = false,
     isDark: Boolean,
+    mediaControlConfig: MiuixMediaControlConfig,
+    surfaceColor: Color,
     hostLifecycleOwner: LifecycleOwner,
     modifier: Modifier = Modifier,
     onOpenApp: (() -> Unit)? = null,
@@ -973,25 +992,80 @@ private fun MiuixMediaSessionLayout(
     var pendingSeekStartedAt by remember(sessionStateKey) { mutableLongStateOf(0L) }
     var seekOriginPosition by remember(sessionStateKey) { mutableLongStateOf(-1L) }
 
-    val dominantColor by produceState<Color?>(initialValue = null, key1 = albumArtBitmap) {
-        value = albumArtBitmap?.let { bmp ->
-            withContext(Dispatchers.Default) {
-                val palette = Palette.from(bmp).generate()
-                val swatch = palette.vibrantSwatch ?: palette.mutedSwatch ?: palette.dominantSwatch
-                swatch?.rgb?.let { Color(it) }
+    val needsAlbumArtColor = (mediaControlConfig.lyricColorEnabled &&
+        mediaControlConfig.lyricColorSource != MediaControlColorSource.CUSTOM) ||
+        (mediaControlConfig.progressColorEnabled &&
+            mediaControlConfig.progressColorSource != MediaControlColorSource.CUSTOM)
+    val dominantColor by produceState<Int?>(
+        initialValue = null,
+        key1 = albumArtBitmap,
+        key2 = needsAlbumArtColor,
+    ) {
+        value = if (!needsAlbumArtColor) {
+            null
+        } else {
+            albumArtBitmap?.let { bmp ->
+                withContext(Dispatchers.Default) {
+                    val palette = Palette.from(bmp).generate()
+                    val swatch = palette.vibrantSwatch ?: palette.mutedSwatch ?: palette.dominantSwatch
+                    swatch?.rgb
+                }
             }
         }
     }
-    val fallbackAccent = MiuixTheme.colorScheme.primary
-    val accessibleAccent = remember(dominantColor, fallbackAccent, isDark) {
-        dominantColor?.let {
-            resolveAccessibleAccentColor(it, fallbackAccent, isDark)
-        } ?: fallbackAccent
+    val defaultOnSurfaceArgb = MiuixTheme.colorScheme.onSurface.toArgb()
+    val primaryArgb = MiuixTheme.colorScheme.primary.toArgb()
+    val surfaceArgb = surfaceColor.toArgb()
+    val targetLyricColor = remember(
+        mediaControlConfig.lyricColorEnabled,
+        mediaControlConfig.lyricColorSource,
+        mediaControlConfig.lyricCustomColor,
+        dominantColor,
+        surfaceArgb,
+        defaultOnSurfaceArgb,
+        primaryArgb,
+    ) {
+        Color(
+            MediaControlColorSource.resolveColor(
+                enabled = mediaControlConfig.lyricColorEnabled,
+                source = mediaControlConfig.lyricColorSource,
+                albumColor = dominantColor,
+                customColor = mediaControlConfig.lyricCustomColor,
+                backgroundColor = surfaceArgb,
+                defaultColor = defaultOnSurfaceArgb,
+                albumFallbackColor = primaryArgb,
+            ),
+        )
     }
-    val animatedAccent by animateColorAsState(
-        targetValue = accessibleAccent,
+    val animatedLyricColor by animateColorAsState(
+        targetValue = targetLyricColor,
         animationSpec = tween(500),
-        label = "accent",
+        label = "lyricColor",
+    )
+    val targetProgressColor = remember(
+        mediaControlConfig.progressColorEnabled,
+        mediaControlConfig.progressColorSource,
+        mediaControlConfig.progressCustomColor,
+        dominantColor,
+        surfaceArgb,
+        defaultOnSurfaceArgb,
+    ) {
+        Color(
+            MediaControlColorSource.resolveColor(
+                enabled = mediaControlConfig.progressColorEnabled,
+                source = mediaControlConfig.progressColorSource,
+                albumColor = dominantColor,
+                customColor = mediaControlConfig.progressCustomColor,
+                backgroundColor = surfaceArgb,
+                defaultColor = defaultOnSurfaceArgb,
+                albumFallbackColor = defaultOnSurfaceArgb,
+            ),
+        )
+    }
+    val animatedProgressColor by animateColorAsState(
+        targetValue = targetProgressColor,
+        animationSpec = tween(500),
+        label = "progressColor",
     )
 
     val openApp = { openMediaApp(context, controller, appName, onOpened = onOpenApp) }
@@ -1247,7 +1321,7 @@ private fun MiuixMediaSessionLayout(
                         preview = primaryLyric,
                         wordLine = primaryWordLine,
                         sidecarTimings = primarySidecarTimings,
-                        color = animatedAccent,
+                        color = animatedLyricColor,
                         playbackState = playbackState,
                         fallbackPositionMs = primaryProgress?.position,
                         hostLifecycleOwner = hostLifecycleOwner,
@@ -1258,7 +1332,7 @@ private fun MiuixMediaSessionLayout(
                 effectiveLyric != null -> {
                     MiuixMediaLyricLine(
                         text = AnnotatedString(effectiveLyric),
-                        color = animatedAccent,
+                        color = animatedLyricColor,
                         fontSize = primaryFontSize,
                         lineHeight = primaryLineHeight,
                         fontWeight = FontWeight.Medium,
@@ -1332,7 +1406,7 @@ private fun MiuixMediaSessionLayout(
                         controller.transportControls.seekTo(pendingSeekPosition)
                     }
                 },
-                activeColor = MiuixTheme.colorScheme.onSurface,
+                activeColor = animatedProgressColor,
                 trackColor = MiuixTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.22f else 0.14f),
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -1472,23 +1546,6 @@ private fun MiuixMediaLyricLine(
         maxLines = lines,
         overflow = TextOverflow.Ellipsis,
     )
-}
-
-private fun resolveAccessibleAccentColor(
-    raw: Color,
-    fallback: Color,
-    isDark: Boolean,
-): Color {
-    val hsl = FloatArray(3)
-    ColorUtils.colorToHSL(raw.toArgb(), hsl)
-    if (hsl[1] < 0.08f) return fallback
-    hsl[1] = hsl[1].coerceIn(0.38f, 0.85f)
-    hsl[2] = if (isDark) {
-        hsl[2].coerceIn(0.58f, 0.78f)
-    } else {
-        hsl[2].coerceIn(0.30f, 0.48f)
-    }
-    return Color(ColorUtils.HSLToColor(hsl))
 }
 
 private fun isOnlineLyricSource(apiPath: String?): Boolean {

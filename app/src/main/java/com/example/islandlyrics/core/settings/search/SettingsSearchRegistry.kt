@@ -542,6 +542,45 @@ object SettingsSearchRegistry {
                 targetItemKey = "key_fullscreen_playback"
             )
         ),
+        SettingsSearchItem(
+            id = "pref_media_control_top_menu",
+            titleRes = R.string.settings_media_control_top_menu,
+            summaryRes = R.string.settings_media_control_top_menu_desc,
+            breadcrumbResList = listOf(R.string.page_title_personalization, R.string.settings_media_control_dialog),
+            keywords = listOf("媒体控制弹窗", "顶部快捷菜单", "快捷操作", "小米妙播", "桌面歌词", "重匹配"),
+            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.APP_UI,
+                tab = CustomSettingsTab.APP_UI,
+                targetItemKey = "key_media_control_top_menu"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_media_control_lyric_color",
+            titleRes = R.string.settings_media_control_lyric_color,
+            summaryRes = R.string.settings_media_control_lyric_color_desc,
+            breadcrumbResList = listOf(R.string.page_title_personalization, R.string.settings_media_control_dialog),
+            keywords = listOf("媒体控制弹窗", "歌词文本颜色", "歌词颜色", "智能取色", "专辑封面取色", "自定义取色"),
+            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.APP_UI,
+                tab = CustomSettingsTab.APP_UI,
+                targetItemKey = "key_media_control_lyric_color"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_media_control_progress_color",
+            titleRes = R.string.settings_media_control_progress_color,
+            summaryRes = R.string.settings_media_control_progress_color_desc,
+            breadcrumbResList = listOf(R.string.page_title_personalization, R.string.settings_media_control_dialog),
+            keywords = listOf("媒体控制弹窗", "进度条颜色", "进度条着色", "智能取色", "专辑封面取色", "自定义取色"),
+            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.APP_UI,
+                tab = CustomSettingsTab.APP_UI,
+                targetItemKey = "key_media_control_progress_color"
+            )
+        ),
 
         // 实验室设置项 (Laboratory Settings)
         SettingsSearchItem(

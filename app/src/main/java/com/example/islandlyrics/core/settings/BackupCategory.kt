@@ -160,6 +160,7 @@ object BackupCategories {
             AppPreferences.Keys.MIUIX_MATERIAL_STYLE,
             "home_lyric_preview_display_modes", "home_lyric_preview_secondary_modes",
             "fullscreen_playback_*",
+            "media_control_*",
             AppPreferences.Keys.MIUIX_THEME_COLOR_SOURCE, "material_theme_*",
             AppPreferences.Keys.MATERIAL_BLUR_RADIUS_DP
         ),
@@ -178,7 +179,8 @@ object BackupCategories {
                 AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE,
                 "home_lyric_preview_display_modes",
                 "home_lyric_preview_secondary_modes",
-                "fullscreen_playback_*"
+                "fullscreen_playback_*",
+                "media_control_*"
             ))
         )
     )
