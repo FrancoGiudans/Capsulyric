@@ -35,18 +35,14 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -93,9 +89,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -103,15 +96,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -121,7 +109,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -155,6 +142,7 @@ import com.example.islandlyrics.runtime.media.openMediaApp
 import com.example.islandlyrics.runtime.service.MediaMonitorService
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.WindowSizeTier
+import com.example.islandlyrics.ui.miuix.HyperOsMediaSeekBar
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurEdgeSize
 import com.example.islandlyrics.ui.miuix.blur.isMiuixBlurEdgeHighlightActive
@@ -1344,7 +1332,8 @@ private fun MiuixMediaSessionLayout(
                         controller.transportControls.seekTo(pendingSeekPosition)
                     }
                 },
-                isDark = isDark,
+                activeColor = MiuixTheme.colorScheme.onSurface,
+                trackColor = MiuixTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.22f else 0.14f),
             )
             Spacer(modifier = Modifier.height(2.dp))
             Row(
@@ -1399,105 +1388,6 @@ private fun MiuixMediaSessionLayout(
             ProgressSection()
             Spacer(modifier = Modifier.height(12.dp))
             LyricBlock(modifier = Modifier.fillMaxWidth())
-        }
-    }
-}
-
-@Composable
-private fun HyperOsMediaSeekBar(
-    value: Float,
-    enabled: Boolean,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: () -> Unit,
-    isDark: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val hapticFeedback = LocalHapticFeedback.current
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
-    val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
-    var isInteracting by remember { mutableStateOf(false) }
-
-    val trackHeight by animateDpAsState(
-        targetValue = if (isInteracting) 12.dp else 6.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
-        label = "seekTrackHeight",
-    )
-    val activeColor = MiuixTheme.colorScheme.onSurface
-    val trackColor = MiuixTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.22f else 0.14f)
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(24.dp)
-            .pointerInput(enabled, isRtl) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    isInteracting = true
-                    val widthPx = size.width.coerceAtLeast(1).toFloat()
-                    val downRaw = (down.position.x / widthPx).coerceIn(0f, 1f)
-                    val downFraction = if (isRtl) 1f - downRaw else downRaw
-                    currentOnValueChange(downFraction)
-                    var lastEdge = when {
-                        downFraction <= 0f -> -1
-                        downFraction >= 1f -> 1
-                        else -> 0
-                    }
-
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.changedToUpIgnoreConsumed()) {
-                                change.consume()
-                                break
-                            }
-                            if (change.isConsumed) break
-                            change.consume()
-                            val raw = (change.position.x / widthPx).coerceIn(0f, 1f)
-                            val fraction = if (isRtl) 1f - raw else raw
-                            val newEdge = when {
-                                fraction <= 0f -> -1
-                                fraction >= 1f -> 1
-                                else -> 0
-                            }
-                            if (newEdge != 0 && newEdge != lastEdge) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                            lastEdge = newEdge
-                            currentOnValueChange(fraction)
-                        }
-                    } finally {
-                        isInteracting = false
-                        currentOnValueChangeFinished()
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val trackH = trackHeight.toPx()
-            val topY = (size.height - trackH) / 2f
-            val corner = CornerRadius(trackH / 2f, trackH / 2f)
-
-            drawRoundRect(
-                color = trackColor,
-                topLeft = Offset(0f, topY),
-                size = Size(size.width, trackH),
-                cornerRadius = corner,
-            )
-
-            val clamped = value.coerceIn(0f, 1f)
-            val fillWidth = (trackH + (size.width - trackH) * clamped).coerceIn(trackH, size.width)
-            val fillLeft = if (isRtl) size.width - fillWidth else 0f
-            drawRoundRect(
-                color = activeColor,
-                topLeft = Offset(fillLeft, topY),
-                size = Size(fillWidth, trackH),
-                cornerRadius = corner,
-            )
         }
     }
 }
