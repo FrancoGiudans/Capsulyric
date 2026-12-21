@@ -1120,7 +1120,7 @@ class MainActivity : BaseActivity() {
 
                                     if (hasBottomBar) {
                                         if (useGlassNavBar) {
-                                            // Keep the latest target selected while the pager catches up, including drag reversals.
+                                            // Keep the tapped tab selected while the pager animation catches up.
                                             var pendingDestination by remember(pagerState) {
                                                 mutableStateOf<TopLevelDestination?>(null)
                                             }
@@ -1140,7 +1140,17 @@ class MainActivity : BaseActivity() {
                                                 ) {
                                                     MiuixTopLevelLiquidGlassNavigationBar(
                                                         currentDestination = destination,
-                                                        onNavigate = { pendingDestination = it },
+                                                        onNavigate = {
+                                                            if (showBottomBar && it != destination) pendingDestination = it
+                                                        },
+                                                        onDragNavigate = {
+                                                            if (showBottomBar) {
+                                                                // A reversal can arrive before recomposition. Always apply
+                                                                // the latest crossing, superseding any tap animation.
+                                                                pendingDestination = null
+                                                                pagerState.requestScrollToPage(it.ordinal)
+                                                            }
+                                                        },
                                                         backdrop = if (blurEnabled) backdrop else null,
                                                     )
                                                 }
