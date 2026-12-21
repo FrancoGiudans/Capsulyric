@@ -53,11 +53,12 @@ internal fun FadingEdgeSingleLineText(
     fadeWidth: Dp = 28.dp,
 ) {
     var overflows by remember(text, style, textAlign) { mutableStateOf(false) }
+    val effectiveTextAlign = if (overflows) TextAlign.Start else textAlign
     Text(
         text = text,
         color = color,
         style = style,
-        textAlign = textAlign,
+        textAlign = effectiveTextAlign,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Clip,

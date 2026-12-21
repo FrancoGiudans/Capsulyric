@@ -1091,7 +1091,7 @@ private fun LandscapePlaybackPanel(
                     }
                 },
                 { LyricsPlaybackCover(cover, Modifier, cornerRadius = 16.dp) },
-                { LyricsPlaybackTrackInfo(title, artist, Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+                { LyricsPlaybackTrackInfo(title, artist, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fadingEdge = true) },
                 controls,
             ),
         ) { (back, artwork, metadata, transport), constraints ->
