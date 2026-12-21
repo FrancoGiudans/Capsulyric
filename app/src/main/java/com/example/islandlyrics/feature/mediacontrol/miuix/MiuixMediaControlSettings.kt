@@ -274,13 +274,13 @@ internal fun MiuixMediaControlTopMenuBottomSheet(
         mutableStateOf(MediaControlQuickAction.orderForEditing(persistedItems, isHyperOsSupported))
     }
     var selectedItems by remember {
-        mutableStateOf(persistedItems.filter { it in availableActions }.ifEmpty { availableActions })
+        mutableStateOf(MediaControlQuickAction.selectedForEditing(persistedItems, isHyperOsSupported))
     }
 
     LaunchedEffect(show, persistedItems, availableActions) {
         if (show) {
             itemOrder = MediaControlQuickAction.orderForEditing(persistedItems, isHyperOsSupported)
-            selectedItems = persistedItems.filter { it in availableActions }.ifEmpty { availableActions }
+            selectedItems = MediaControlQuickAction.selectedForEditing(persistedItems, isHyperOsSupported)
         }
     }
 
@@ -300,7 +300,11 @@ internal fun MiuixMediaControlTopMenuBottomSheet(
         endAction = {
             IconButton(
                 onClick = {
-                    val committed = itemOrder.filter { it in selectedItems }
+                    val committed = MediaControlQuickAction.mergeEditedSelection(
+                        persisted = persistedItems,
+                        editedVisibleSelected = itemOrder.filter { it in selectedItems },
+                        isHyperOsSupported = isHyperOsSupported,
+                    )
                     MiuixMediaControlPreferences.setTopMenuItems(prefs, committed)
                     onDismiss()
                 },

@@ -65,6 +65,206 @@ class MiuixMediaControlPreferencesTest {
     }
 
     @Test
+    fun selectedForEditing_preservesEmptyVisibleSelectionWhenOnlyUnsupportedActionPersisted() {
+        assertEquals(
+            emptyList<MediaControlQuickAction>(),
+            MediaControlQuickAction.selectedForEditing(
+                persisted = listOf(MediaControlQuickAction.MIPLAY),
+                isHyperOsSupported = false,
+            ),
+        )
+        assertEquals(
+            listOf(MediaControlQuickAction.OPEN_APP),
+            MediaControlQuickAction.selectedForEditing(
+                persisted = listOf(MediaControlQuickAction.MIPLAY, MediaControlQuickAction.OPEN_APP),
+                isHyperOsSupported = false,
+            ),
+        )
+        assertEquals(
+            MediaControlQuickAction.availableEntries(isHyperOsSupported = false),
+            MediaControlQuickAction.selectedForEditing(
+                persisted = emptyList(),
+                isHyperOsSupported = false,
+            ),
+        )
+    }
+
+    @Test
+    fun mergeEditedSelection_preservesUnsupportedMiPlayPresenceAndRelativePosition() {
+        // Default order, no-op confirm
+        assertEquals(
+            MediaControlQuickAction.DEFAULT_ORDER,
+            MediaControlQuickAction.mergeEditedSelection(
+                persisted = MediaControlQuickAction.DEFAULT_ORDER,
+                editedVisibleSelected = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.DESKTOP_LYRICS,
+                    MediaControlQuickAction.OPEN_APP,
+                ),
+                isHyperOsSupported = false,
+            ),
+        )
+        // Leading MIPLAY, no-op confirm
+        assertEquals(
+            listOf(
+                MediaControlQuickAction.MIPLAY,
+                MediaControlQuickAction.OPEN_APP,
+                MediaControlQuickAction.REMATCH,
+            ),
+            MediaControlQuickAction.mergeEditedSelection(
+                persisted = listOf(
+                    MediaControlQuickAction.MIPLAY,
+                    MediaControlQuickAction.OPEN_APP,
+                    MediaControlQuickAction.REMATCH,
+                ),
+                editedVisibleSelected = listOf(
+                    MediaControlQuickAction.OPEN_APP,
+                    MediaControlQuickAction.REMATCH,
+                ),
+                isHyperOsSupported = false,
+            ),
+        )
+        // Middle MIPLAY, no-op confirm
+        assertEquals(
+            listOf(
+                MediaControlQuickAction.REMATCH,
+                MediaControlQuickAction.MIPLAY,
+                MediaControlQuickAction.OPEN_APP,
+            ),
+            MediaControlQuickAction.mergeEditedSelection(
+                persisted = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.MIPLAY,
+                    MediaControlQuickAction.OPEN_APP,
+                ),
+                editedVisibleSelected = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.OPEN_APP,
+                ),
+                isHyperOsSupported = false,
+            ),
+        )
+        // Middle MIPLAY, reorder visible items
+        assertEquals(
+            listOf(
+                MediaControlQuickAction.OPEN_APP,
+                MediaControlQuickAction.MIPLAY,
+                MediaControlQuickAction.REMATCH,
+            ),
+            MediaControlQuickAction.mergeEditedSelection(
+                persisted = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.MIPLAY,
+                    MediaControlQuickAction.OPEN_APP,
+                ),
+                editedVisibleSelected = listOf(
+                    MediaControlQuickAction.OPEN_APP,
+                    MediaControlQuickAction.REMATCH,
+                ),
+                isHyperOsSupported = false,
+            ),
+        )
+        // Middle MIPLAY, uncheck OPEN_APP
+        assertEquals(
+            listOf(
+                MediaControlQuickAction.REMATCH,
+                MediaControlQuickAction.MIPLAY,
+            ),
+            MediaControlQuickAction.mergeEditedSelection(
+                persisted = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.MIPLAY,
+                    MediaControlQuickAction.OPEN_APP,
+                ),
+                editedVisibleSelected = listOf(MediaControlQuickAction.REMATCH),
+                isHyperOsSupported = false,
+            ),
+        )
+        // Trailing MIPLAY, add DESKTOP_LYRICS
+        assertEquals(
+            listOf(
+                MediaControlQuickAction.REMATCH,
+                MediaControlQuickAction.OPEN_APP,
+                MediaControlQuickAction.DESKTOP_LYRICS,
+                MediaControlQuickAction.MIPLAY,
+            ),
+            MediaControlQuickAction.mergeEditedSelection(
+                persisted = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.OPEN_APP,
+                    MediaControlQuickAction.MIPLAY,
+                ),
+                editedVisibleSelected = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.OPEN_APP,
+                    MediaControlQuickAction.DESKTOP_LYRICS,
+                ),
+                isHyperOsSupported = false,
+            ),
+        )
+        // Hidden-only MIPLAY, no-op confirm
+        assertEquals(
+            listOf(MediaControlQuickAction.MIPLAY),
+            MediaControlQuickAction.mergeEditedSelection(
+                persisted = listOf(MediaControlQuickAction.MIPLAY),
+                editedVisibleSelected = emptyList(),
+                isHyperOsSupported = false,
+            ),
+        )
+        // Hidden-only MIPLAY, check OPEN_APP
+        assertEquals(
+            listOf(
+                MediaControlQuickAction.OPEN_APP,
+                MediaControlQuickAction.MIPLAY,
+            ),
+            MediaControlQuickAction.mergeEditedSelection(
+                persisted = listOf(MediaControlQuickAction.MIPLAY),
+                editedVisibleSelected = listOf(MediaControlQuickAction.OPEN_APP),
+                isHyperOsSupported = false,
+            ),
+        )
+    }
+
+    @Test
+    fun mergeEditedSelection_doesNotResurrectDisabledMiPlayAndAllowsRemovalWhenSupported() {
+        assertEquals(
+            listOf(
+                MediaControlQuickAction.REMATCH,
+                MediaControlQuickAction.OPEN_APP,
+            ),
+            MediaControlQuickAction.mergeEditedSelection(
+                persisted = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.OPEN_APP,
+                ),
+                editedVisibleSelected = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.OPEN_APP,
+                ),
+                isHyperOsSupported = false,
+            ),
+        )
+        assertEquals(
+            listOf(
+                MediaControlQuickAction.REMATCH,
+                MediaControlQuickAction.OPEN_APP,
+            ),
+            MediaControlQuickAction.mergeEditedSelection(
+                persisted = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.MIPLAY,
+                    MediaControlQuickAction.OPEN_APP,
+                ),
+                editedVisibleSelected = listOf(
+                    MediaControlQuickAction.REMATCH,
+                    MediaControlQuickAction.OPEN_APP,
+                ),
+                isHyperOsSupported = true,
+            ),
+        )
+    }
+
+    @Test
     fun colorSource_normalizeAndResolvePureKotlinBranches() {
         val defaultColor = 0xFF112233.toInt()
         val albumFallback = 0xFF223344.toInt()

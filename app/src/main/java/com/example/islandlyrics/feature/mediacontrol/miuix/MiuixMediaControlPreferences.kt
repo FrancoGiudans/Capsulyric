@@ -65,6 +65,60 @@ internal enum class MediaControlQuickAction(
             available.forEach { result.add(it) }
             return result.toList()
         }
+
+        fun selectedForEditing(
+            persisted: List<MediaControlQuickAction>,
+            isHyperOsSupported: Boolean,
+        ): List<MediaControlQuickAction> {
+            val available = availableEntries(isHyperOsSupported)
+            val availableSet = available.toSet()
+            val persistedDistinct = persisted.distinct()
+            val visibleSelected = persistedDistinct.filter { it in availableSet }
+            val hasHiddenPersisted = persistedDistinct.any { it !in availableSet }
+            return if (visibleSelected.isNotEmpty() || hasHiddenPersisted) {
+                visibleSelected
+            } else {
+                available
+            }
+        }
+
+        fun mergeEditedSelection(
+            persisted: List<MediaControlQuickAction>,
+            editedVisibleSelected: List<MediaControlQuickAction>,
+            isHyperOsSupported: Boolean,
+        ): List<MediaControlQuickAction> {
+            val available = availableEntries(isHyperOsSupported)
+            val availableSet = available.toSet()
+            val visibleCommitted = editedVisibleSelected.filter { it in availableSet }.distinct()
+            val persistedDistinct = persisted.distinct()
+            val hiddenPersisted = persistedDistinct.filter { it !in availableSet }
+            if (hiddenPersisted.isEmpty()) {
+                return visibleCommitted.ifEmpty { DEFAULT_ORDER }
+            }
+
+            val lastVisibleIndex = persistedDistinct.indexOfLast { it in availableSet }
+            val visibleQueue = ArrayDeque(visibleCommitted)
+            val result = ArrayList<MediaControlQuickAction>(visibleCommitted.size + hiddenPersisted.size)
+            val trailingHidden = mutableListOf<MediaControlQuickAction>()
+
+            persistedDistinct.forEachIndexed { index, item ->
+                if (item !in availableSet) {
+                    if (index > lastVisibleIndex) {
+                        trailingHidden.add(item)
+                    } else {
+                        result.add(item)
+                    }
+                } else if (visibleQueue.isNotEmpty()) {
+                    result.add(visibleQueue.removeFirst())
+                }
+            }
+            while (visibleQueue.isNotEmpty()) {
+                result.add(visibleQueue.removeFirst())
+            }
+            result.addAll(trailingHidden)
+
+            return result.distinct().ifEmpty { DEFAULT_ORDER }
+        }
     }
 }
 
