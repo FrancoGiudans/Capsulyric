@@ -223,7 +223,9 @@ internal fun MainScreen(
     val repoParsedLyrics by repo.liveParsedLyrics.observeAsState()
     val repoCurrentLine by repo.liveCurrentLine.observeAsState()
     val repoLyricResolveState by repo.liveLyricResolveState.observeAsState(LyricRepository.LyricResolveState.PENDING)
-    val previewWordLine = HomeLyricPreviewDisplay.wordLine(repoCurrentLine, repoParsedLyrics, repoLyric)
+    val timeline = remember(repoParsedLyrics) { HomeLyricPreviewDisplay.Timeline(repoParsedLyrics) }
+    val frame = timeline.frame(repoCurrentLine, repoProgress?.position)
+    val previewWordLine = HomeLyricPreviewDisplay.wordLine(frame.current, repoParsedLyrics, repoLyric)
     val previewSidecarTimings = remember(repoParsedLyrics, previewWordLine) {
         repoParsedLyrics?.sidecarTimings?.forLine(previewWordLine)
     }
@@ -232,17 +234,6 @@ internal fun MainScreen(
     val onlineLyricCacheStore = remember(context) { OnlineLyricCacheStore(context) }
     var homeLyricPreviewDisplayModes by remember {
         mutableStateOf(HomeLyricPreviewDisplay.read(prefs))
-    }
-    val repoNextLine = remember(repoParsedLyrics, repoCurrentLine) {
-        val lines = repoParsedLyrics?.lines
-        if (lines.isNullOrEmpty() || repoCurrentLine == null) {
-            null
-        } else {
-            val index = lines.indexOfFirst {
-                it === repoCurrentLine || it.startTime == repoCurrentLine?.startTime
-            }
-            if (index >= 0 && index + 1 < lines.size) lines[index + 1] else null
-        }
     }
     var isCurrentTrackInstrumental by remember { mutableStateOf(false) }
 
@@ -412,11 +403,10 @@ internal fun MainScreen(
             isOnlineLyricSource(repoLyric?.apiPath) ||
             isOnlineLyricSource(repoParsedLyrics?.apiPath) ||
             (repoLyric?.lyric.isNullOrBlank() && repoParsedLyrics?.lines.isNullOrEmpty()))
-    val primaryLyricPreview = HomeLyricPreviewDisplay.preview(
+    val primaryLyricPreview = HomeLyricPreviewDisplay.homePreview(
         modes = homeLyricPreviewDisplayModes,
-        currentLine = repoCurrentLine,
+        frame = frame,
         lyricInfo = repoLyric,
-        nextLine = repoNextLine
     )
     val primaryLyricSourceText = run {
         val activeParsed = repoParsedLyrics?.takeIf { it.lines.isNotEmpty() }
@@ -1211,11 +1201,7 @@ private fun MediaSessionCard(
                     emptyText = if (isPrimary) {
                         when {
                             primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
-                            primaryHasTimeline -> stringResource(
-                                R.string.main_lyrics_sync_placeholder_fmt,
-                                formatPlaybackTime(position),
-                                formatPlaybackTime(duration)
-                            )
+                            primaryHasTimeline -> ""
                             primaryLyricResolveState == LyricRepository.LyricResolveState.NOT_FOUND ->
                                 stringResource(R.string.main_lyrics_not_found)
                             else -> stringResource(R.string.main_waiting_for_lyrics)
@@ -1418,7 +1404,7 @@ private fun LyricPanel(
             }
             Spacer(modifier = Modifier.height(8.dp))
             when {
-                preview != null && !lyricText.isNullOrBlank() -> {
+                preview != null -> {
                     val highlighted = rememberHighlightedLyricPreview(
                         preview = preview,
                         wordLine = wordLine,
@@ -1427,7 +1413,7 @@ private fun LyricPanel(
                         fallbackPositionMs = fallbackPositionMs,
                         sidecarTimings = sidecarTimings,
                     )
-                    if (preview.secondary == null) {
+                    if (preview.secondaryText == null) {
                         Text(
                             text = highlighted,
                             style = MaterialTheme.typography.titleMedium,
@@ -1454,7 +1440,9 @@ private fun LyricPanel(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = stringResource(R.string.tap_to_copy_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (lyricText != null) {
+                        Text(text = stringResource(R.string.tap_to_copy_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 else -> {
                     Text(
@@ -1590,13 +1578,6 @@ private fun formatPrimaryLyricSource(
 
 private fun isOnlineLyricSource(apiPath: String?): Boolean {
     return apiPath == "Online API" || apiPath == "Online Cache"
-}
-
-private fun formatPlaybackTime(ms: Long): String {
-    val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%02d:%02d".format(minutes, seconds)
 }
 
 private fun isPlaybackActive(state: PlaybackState?): Boolean {

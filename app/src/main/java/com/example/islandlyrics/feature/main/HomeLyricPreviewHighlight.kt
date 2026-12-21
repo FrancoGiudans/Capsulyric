@@ -7,6 +7,9 @@ package com.example.islandlyrics.feature.main
 
 import android.media.session.PlaybackState
 import android.os.SystemClock
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -111,14 +114,17 @@ internal fun rememberHighlightedLyricPreviewState(
     val secondaryProgress = remember(secondary, positionMs) {
         if (secondary == null || positionMs == null) null else WordProgressCalculator.compute(secondary, positionMs)
     }
-    val annotated = remember(preview, progress, color, secondaryProgress) {
-        highlightLyricPreview(preview, progress, color, secondaryProgress)
+    val gapProgress = preview.gapProgress?.let {
+        animateFloatAsState(it, tween(250, easing = LinearEasing), label = "Lyric gap").value
+    }
+    val annotated = remember(preview, progress, color, secondaryProgress, gapProgress) {
+        highlightLyricPreview(preview, progress, color, secondaryProgress, gapProgress)
     }
     return remember(preview, annotated, progress, secondaryProgress) {
         HighlightedLyricPreviewState(
             annotated = annotated,
             primaryText = annotated.subSequence(0, preview.primary.length),
-            secondaryText = preview.secondary?.let {
+            secondaryText = preview.secondaryText?.let {
                 annotated.subSequence(preview.primary.length + 1, annotated.length)
             },
             primaryProgress = progress,
@@ -167,17 +173,27 @@ internal fun highlightLyricPreview(
     progress: LyricPresentation.WordProgress?,
     color: Color,
     secondaryProgress: LyricPresentation.WordProgress? = null,
+    gapProgress: Float? = preview.gapProgress,
 ): AnnotatedString = buildAnnotatedString {
-    appendHighlightedLyric(preview.primary, progress, color)
+    if (gapProgress == null) {
+        appendHighlightedLyric(preview.primary, progress, color)
+    } else {
+        append(preview.primary)
+        repeat(3) { index ->
+            val light = (gapProgress * 3f - index).coerceIn(0f, 1f)
+            val dotColor = color.copy(alpha = color.alpha * (0.28f + 0.72f * light))
+            addStyle(SpanStyle(color = dotColor), index * 2, index * 2 + 1)
+        }
+    }
     val unsungColor = color.copy(alpha = color.alpha * WordProgressCalculator.UNSUNG_ALPHA)
-    preview.secondary?.let {
+    preview.secondaryText?.let { text ->
         append('\n')
         val start = length
-        if (it.mode == SecondaryTextMode.NEXT_LYRIC) {
-            append(it.text)
+        if (preview.secondary?.mode == SecondaryTextMode.NEXT_LYRIC) {
+            append(text)
             addStyle(SpanStyle(color = unsungColor), start, length)
         } else {
-            appendHighlightedLyric(it.text, secondaryProgress, color)
+            appendHighlightedLyric(text, secondaryProgress, color)
         }
     }
 }

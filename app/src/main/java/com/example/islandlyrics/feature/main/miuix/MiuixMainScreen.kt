@@ -208,20 +208,11 @@ internal fun MiuixMainScreen(
     val repoParsedLyrics by repo.liveParsedLyrics.observeAsState()
     val repoCurrentLine by repo.liveCurrentLine.observeAsState()
     val repoLyricResolveState by repo.liveLyricResolveState.observeAsState(LyricRepository.LyricResolveState.PENDING)
-    val previewWordLine = HomeLyricPreviewDisplay.wordLine(repoCurrentLine, repoParsedLyrics, repoLyric)
+    val timeline = remember(repoParsedLyrics) { HomeLyricPreviewDisplay.Timeline(repoParsedLyrics) }
+    val frame = timeline.frame(repoCurrentLine, repoProgress?.position)
+    val previewWordLine = HomeLyricPreviewDisplay.wordLine(frame.current, repoParsedLyrics, repoLyric)
     val previewSidecarTimings = remember(repoParsedLyrics, previewWordLine) {
         repoParsedLyrics?.sidecarTimings?.forLine(previewWordLine)
-    }
-    val repoNextLine = remember(repoParsedLyrics, repoCurrentLine) {
-        val lines = repoParsedLyrics?.lines
-        if (lines.isNullOrEmpty() || repoCurrentLine == null) {
-            null
-        } else {
-            val index = lines.indexOfFirst {
-                it === repoCurrentLine || it.startTime == repoCurrentLine?.startTime
-            }
-            if (index >= 0 && index + 1 < lines.size) lines[index + 1] else null
-        }
     }
 
     DisposableEffect(prefs) {
@@ -467,11 +458,10 @@ internal fun MiuixMainScreen(
                 isOnlineLyricSource(repoLyric?.apiPath) ||
                 isOnlineLyricSource(repoParsedLyrics?.apiPath) ||
                 (repoLyric?.lyric.isNullOrBlank() && repoParsedLyrics?.lines.isNullOrEmpty()))
-        val primaryLyricPreview = HomeLyricPreviewDisplay.preview(
+        val primaryLyricPreview = HomeLyricPreviewDisplay.homePreview(
             modes = homeLyricPreviewDisplayModes,
-            currentLine = repoCurrentLine,
+            frame = frame,
             lyricInfo = repoLyric,
-            nextLine = repoNextLine
         )
         val primaryLyricSourceText = run {
             val activeParsed = repoParsedLyrics?.takeIf { it.lines.isNotEmpty() }
@@ -1415,7 +1405,7 @@ private fun MiuixMediaSessionCard(
         Column(
             modifier = lyricModifier
                 .onGloballyPositioned { lyricCoordinates = it }
-                .clickable(enabled = lyric != null) {
+                .clickable(enabled = !lyric?.text.isNullOrBlank()) {
                     lyric?.let {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Lyric", it.text))
@@ -1486,11 +1476,7 @@ private fun MiuixMediaSessionCard(
                     Text(
                         text = when {
                             primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
-                            primaryHasTimeline -> stringResource(
-                                R.string.main_lyrics_sync_placeholder_fmt,
-                                formatPlaybackTime(position),
-                                formatPlaybackTime(duration)
-                            )
+                            primaryHasTimeline -> ""
                             primaryLyricResolveState == LyricRepository.LyricResolveState.NOT_FOUND ->
                                 stringResource(R.string.main_lyrics_not_found)
                             else -> stringResource(R.string.main_waiting_for_lyrics)
@@ -1742,7 +1728,7 @@ private fun MiuixHomeLyricText(
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val maxWidthPx = constraints.maxWidth.coerceAtLeast(1)
         val secondaryText = state.secondaryText
-        val secondaryMeta = preview.secondary
+        val secondaryMeta = preview.secondaryText
         if (secondaryText == null || secondaryMeta == null) {
             val singleBlockMaxLines = if (compactLandscape) 2 else 3
             val exceedsCapacity = remember(preview.primary, primaryStyle, maxWidthPx, singleBlockMaxLines) {
@@ -1787,9 +1773,9 @@ private fun MiuixHomeLyricText(
                     constraints = Constraints(maxWidth = maxWidthPx),
                 ).hasVisualOverflow
             }
-            val secondaryExceeds = remember(secondaryMeta.text, secondaryStyle, maxWidthPx) {
+            val secondaryExceeds = remember(secondaryMeta, secondaryStyle, maxWidthPx) {
                 textMeasurer.measure(
-                    text = secondaryMeta.text,
+                    text = secondaryMeta,
                     style = secondaryStyle,
                     maxLines = 1,
                     constraints = Constraints(maxWidth = maxWidthPx),
@@ -1831,7 +1817,7 @@ private fun MiuixHomeLyricText(
                             style = secondaryStyle,
                             color = color.copy(alpha = color.alpha * secondaryAlpha),
                             wordProgress = state.secondaryProgress,
-                            allowMarquee = isPlaying && secondaryMeta.mode != SecondaryTextMode.NEXT_LYRIC,
+                            allowMarquee = isPlaying && preview.secondary?.mode != SecondaryTextMode.NEXT_LYRIC,
                         )
                     } else {
                         Text(

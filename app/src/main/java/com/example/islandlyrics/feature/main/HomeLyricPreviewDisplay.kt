@@ -25,7 +25,13 @@ package com.example.islandlyrics.feature.main
 import android.content.SharedPreferences
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.feature.main.miuix.activeInterlude
+import com.example.islandlyrics.feature.main.miuix.formatPlaybackWriters
+import com.example.islandlyrics.feature.main.miuix.playbackInterludes
+import com.example.islandlyrics.feature.main.miuix.playbackLines
+import com.example.islandlyrics.feature.main.miuix.playbackWriters
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
 
@@ -93,10 +99,68 @@ object HomeLyricPreviewDisplay {
 
     internal data class Preview(
         val primary: String,
-        val secondary: SecondaryTextResolver.Resolved?
+        val secondary: SecondaryTextResolver.Resolved?,
+        val writersText: String? = null,
+        val gapProgress: Float? = null,
     ) {
+        val secondaryText: String? get() = secondary?.text ?: writersText
         val text: String
-            get() = secondary?.let { "$primary\n${it.text}" } ?: primary
+            get() = if (gapProgress != null) secondaryText.orEmpty()
+            else secondaryText?.let { "$primary\n$it" } ?: primary
+    }
+
+    internal data class Frame(
+        val current: LyricLine?,
+        val next: LyricLine?,
+        val gapProgress: Float? = null,
+        val writersText: String? = null,
+    )
+
+    internal class Timeline(parsed: LyricRepository.ParsedLyricsInfo?) {
+        private val lines = parsed.playbackLines()
+        private val interludes = lines.playbackInterludes()
+        private val writersText = formatPlaybackWriters(parsed.playbackWriters())
+
+        fun frame(active: LyricLine?, position: Long?): Frame {
+            if (lines.isEmpty()) return Frame(active, null)
+            // 长间隔中服务会清空当前行。保留时间轴中的下一句，并沿用全屏歌词的间奏判断。
+            val index = when {
+                position != null -> {
+                    val found = lines.binarySearchBy(position) { it.startTime }
+                    if (found < 0) -found - 2 else found
+                }
+                active != null -> lines.indexOfFirst { it.startTime == active.startTime }
+                else -> return Frame(null, null)
+            }
+            val next = lines.getOrNull(index + 1)
+            if (position != null) {
+                interludes.activeInterlude(index, position)?.let { gap ->
+                    val progress = (position - gap.startTime).toFloat() / (gap.endTime - gap.startTime)
+                    return Frame(null, next, gapProgress = progress)
+                }
+            }
+            val current = lines.getOrNull(index) ?: return Frame(null, null)
+            return Frame(
+                current = active?.takeIf { it.startTime == current.startTime } ?: current,
+                next = next,
+                writersText = writersText.takeIf { next == null },
+            )
+        }
+    }
+
+    internal fun homePreview(
+        modes: List<SecondaryTextMode>,
+        frame: Frame,
+        lyricInfo: LyricRepository.LyricInfo?,
+    ): Preview? {
+        if (frame.gapProgress != null) {
+            val upcoming = frame.next?.takeIf { SecondaryTextMode.NEXT_LYRIC in modes }?.let {
+                SecondaryTextResolver.Resolved(SecondaryTextMode.NEXT_LYRIC, it.text)
+            }
+            return Preview("● ● ●", upcoming, gapProgress = frame.gapProgress)
+        }
+        val result = preview(modes, frame.current, lyricInfo, frame.next) ?: return null
+        return if (frame.writersText != null && result.secondary == null) result.copy(writersText = frame.writersText) else result
     }
 
     internal fun wordLine(
