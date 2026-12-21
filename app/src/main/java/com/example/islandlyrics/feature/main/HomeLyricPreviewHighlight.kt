@@ -32,6 +32,14 @@ import kotlinx.coroutines.delay
 
 private const val LyricHighlightIntervalMs = 33L
 
+internal data class HighlightedLyricPreviewState(
+    val annotated: AnnotatedString,
+    val primaryText: AnnotatedString,
+    val secondaryText: AnnotatedString?,
+    val primaryProgress: LyricPresentation.WordProgress?,
+    val secondaryProgress: LyricPresentation.WordProgress?,
+)
+
 @Composable
 internal fun rememberHighlightedLyricPreview(
     preview: HomeLyricPreviewDisplay.Preview,
@@ -40,7 +48,24 @@ internal fun rememberHighlightedLyricPreview(
     playbackState: PlaybackState?,
     fallbackPositionMs: Long?,
     sidecarTimings: LineSidecarTimings? = null,
-): AnnotatedString {
+): AnnotatedString = rememberHighlightedLyricPreviewState(
+    preview = preview,
+    wordLine = wordLine,
+    color = color,
+    playbackState = playbackState,
+    fallbackPositionMs = fallbackPositionMs,
+    sidecarTimings = sidecarTimings,
+).annotated
+
+@Composable
+internal fun rememberHighlightedLyricPreviewState(
+    preview: HomeLyricPreviewDisplay.Preview,
+    wordLine: LyricLine?,
+    color: Color,
+    playbackState: PlaybackState?,
+    fallbackPositionMs: Long?,
+    sidecarTimings: LineSidecarTimings? = null,
+): HighlightedLyricPreviewState {
     val line = wordLine?.takeIf {
         !it.syllables.isNullOrEmpty() && preview.primary == it.text
     }
@@ -86,9 +111,55 @@ internal fun rememberHighlightedLyricPreview(
     val secondaryProgress = remember(secondary, positionMs) {
         if (secondary == null || positionMs == null) null else WordProgressCalculator.compute(secondary, positionMs)
     }
-    return remember(preview, progress, color, secondaryProgress) {
+    val annotated = remember(preview, progress, color, secondaryProgress) {
         highlightLyricPreview(preview, progress, color, secondaryProgress)
     }
+    return remember(preview, annotated, progress, secondaryProgress) {
+        HighlightedLyricPreviewState(
+            annotated = annotated,
+            primaryText = annotated.subSequence(0, preview.primary.length),
+            secondaryText = preview.secondary?.let {
+                annotated.subSequence(preview.primary.length + 1, annotated.length)
+            },
+            primaryProgress = progress,
+            secondaryProgress = secondaryProgress,
+        )
+    }
+}
+
+internal fun activeWordAnchorChar(
+    progress: LyricPresentation.WordProgress?,
+    textLength: Int,
+): Float? {
+    if (progress == null || textLength <= 0) return null
+    if (progress.syllables.isEmpty()) {
+        return progress.lineProgress.coerceIn(0f, 1f) * textLength
+    }
+    var previousEnd = 0
+    for (syllable in progress.syllables) {
+        val start = syllable.charStart.coerceIn(0, textLength)
+        val end = syllable.charEnd.coerceIn(start, textLength)
+        if (syllable.progress < 1f) {
+            return if (syllable.progress > 0f) {
+                start + (end - start) * syllable.progress
+            } else {
+                previousEnd.toFloat()
+            }
+        }
+        previousEnd = end
+    }
+    return textLength.toFloat()
+}
+
+internal fun computeWordFollowScrollOffset(
+    activeX: Float,
+    viewportWidth: Float,
+    contentWidth: Float,
+    anchorFraction: Float = 0.42f,
+): Float {
+    if (contentWidth <= viewportWidth || viewportWidth <= 0f) return 0f
+    val maxScroll = (contentWidth - viewportWidth).coerceAtLeast(0f)
+    return (activeX - viewportWidth * anchorFraction).coerceIn(0f, maxScroll)
 }
 
 internal fun highlightLyricPreview(

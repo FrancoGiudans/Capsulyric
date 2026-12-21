@@ -45,6 +45,8 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.core.graphics.createBitmap
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -74,17 +76,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -107,9 +115,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
@@ -119,12 +133,23 @@ import top.yukonga.miuix.kmp.icon.symbol.FullScreen
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.feature.main.HighlightedLyricPreviewState
 import com.example.islandlyrics.feature.main.HomeLyricPreviewDisplay
+import com.example.islandlyrics.feature.main.activeWordAnchorChar
+import com.example.islandlyrics.feature.main.computeWordFollowScrollOffset
+import com.example.islandlyrics.feature.main.highlightLyricPreview
 import com.example.islandlyrics.feature.mediacontrol.miuix.MediaControlColorSource
-import com.example.islandlyrics.feature.main.rememberHighlightedLyricPreview
+import com.example.islandlyrics.feature.main.rememberHighlightedLyricPreviewState
 import com.example.islandlyrics.feature.main.rememberHomeMediaCards
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SyllableInfo
+import com.example.islandlyrics.ui.overlay.model.LyricPresentation
+import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
+import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
+import com.example.islandlyrics.ui.overlay.model.WordProgressCalculator
 import com.example.islandlyrics.core.update.UpdateChecker
 import com.example.islandlyrics.feature.update.miuix.MiuixUpdateDialog
 import kotlinx.coroutines.delay
@@ -133,6 +158,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val StatusActive = Color(0xFF4CAF50)
 private val StatusInactive = Color(0xFFF44336)
@@ -1452,6 +1478,8 @@ private fun MiuixMediaSessionCard(
                         color = animatedLyricColor,
                         playbackState = localPlaybackState,
                         fallbackPositionMs = primaryProgress?.position,
+                        compactLandscape = compactLandscape,
+                        isPlaying = isPlaying,
                     )
                 }
                 isPrimary -> {
@@ -1637,12 +1665,12 @@ private fun MiuixMediaSessionCard(
                             trackHeaderContent()
                             rematchButtonContent(Modifier.padding(top = 8.dp))
                         }
-                        lyricBlockContent(Modifier.weight(0.55f).heightIn(min = 64.dp))
+                        lyricBlockContent(Modifier.weight(0.55f).heightIn(min = 82.dp))
                     }
                 } else {
                     trackHeaderContent()
                     Spacer(modifier = Modifier.height(20.dp))
-                    lyricBlockContent(Modifier.fillMaxWidth().heightIn(min = 96.dp))
+                    lyricBlockContent(Modifier.fillMaxWidth().heightIn(min = 110.dp))
                     rematchButtonContent(Modifier.padding(top = 12.dp))
                 }
             }
@@ -1672,30 +1700,283 @@ private fun MiuixHomeLyricText(
     color: Color,
     playbackState: PlaybackState?,
     fallbackPositionMs: Long?,
+    compactLandscape: Boolean,
+    isPlaying: Boolean,
+    previewStateOverride: HighlightedLyricPreviewState? = null,
 ) {
-    val highlighted = rememberHighlightedLyricPreview(preview, wordLine, color, playbackState, fallbackPositionMs, sidecarTimings)
-    if (preview.secondary == null) {
-        MiuixHomeLyricLine(highlighted, color, lines = 2)
-    } else {
-        Column {
-            MiuixHomeLyricLine(highlighted.subSequence(0, preview.primary.length), color, lines = 1)
-            MiuixHomeLyricLine(highlighted.subSequence(preview.primary.length + 1, highlighted.length), color, lines = 1)
+    val state = previewStateOverride ?: rememberHighlightedLyricPreviewState(
+        preview = preview,
+        wordLine = wordLine,
+        color = color,
+        playbackState = playbackState,
+        fallbackPositionMs = fallbackPositionMs,
+        sidecarTimings = sidecarTimings,
+    )
+    val baseStyle = MiuixTheme.textStyles.main
+    val primaryStyle = remember(baseStyle, compactLandscape) {
+        baseStyle.copy(
+            fontSize = if (compactLandscape) 16.sp else 18.sp,
+            lineHeight = if (compactLandscape) 22.sp else 24.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+    val secondaryStyle = remember(baseStyle, compactLandscape) {
+        baseStyle.copy(
+            fontSize = if (compactLandscape) 13.sp else 14.sp,
+            lineHeight = if (compactLandscape) 18.sp else 20.sp,
+            fontWeight = FontWeight.Normal,
+        )
+    }
+    val secondaryAlpha = if (preview.secondary?.mode == SecondaryTextMode.NEXT_LYRIC) 1f else 0.76f
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val slotGap = 4.dp
+    val primarySlotHeight = with(density) {
+        if (compactLandscape) 22.sp.toDp() else 48.sp.toDp()
+    }
+    val secondarySlotHeight = with(density) {
+        if (compactLandscape) 18.sp.toDp() else 20.sp.toDp()
+    }
+    val totalSlotHeight = primarySlotHeight + slotGap + secondarySlotHeight
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val maxWidthPx = constraints.maxWidth.coerceAtLeast(1)
+        val secondaryText = state.secondaryText
+        val secondaryMeta = preview.secondary
+        if (secondaryText == null || secondaryMeta == null) {
+            val singleBlockMaxLines = if (compactLandscape) 2 else 3
+            val exceedsCapacity = remember(preview.primary, primaryStyle, maxWidthPx, singleBlockMaxLines) {
+                textMeasurer.measure(
+                    text = preview.primary,
+                    style = primaryStyle,
+                    maxLines = singleBlockMaxLines,
+                    constraints = Constraints(maxWidth = maxWidthPx),
+                ).hasVisualOverflow
+            }
+            if (exceedsCapacity) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(totalSlotHeight),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    MiuixScrollingLyricLine(
+                        text = state.primaryText,
+                        style = primaryStyle,
+                        color = color,
+                        wordProgress = state.primaryProgress,
+                        allowMarquee = isPlaying,
+                    )
+                }
+            } else {
+                Text(
+                    text = state.primaryText,
+                    style = primaryStyle,
+                    color = color,
+                    minLines = singleBlockMaxLines,
+                    maxLines = singleBlockMaxLines,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.fillMaxWidth().height(totalSlotHeight),
+                )
+            }
+        } else {
+            val primaryMaxLines = if (compactLandscape) 1 else 2
+            val primaryExceeds = remember(preview.primary, primaryStyle, maxWidthPx, primaryMaxLines) {
+                textMeasurer.measure(
+                    text = preview.primary,
+                    style = primaryStyle,
+                    maxLines = primaryMaxLines,
+                    constraints = Constraints(maxWidth = maxWidthPx),
+                ).hasVisualOverflow
+            }
+            val secondaryExceeds = remember(secondaryMeta.text, secondaryStyle, maxWidthPx) {
+                textMeasurer.measure(
+                    text = secondaryMeta.text,
+                    style = secondaryStyle,
+                    maxLines = 1,
+                    constraints = Constraints(maxWidth = maxWidthPx),
+                ).hasVisualOverflow
+            }
+            Column(modifier = Modifier.fillMaxWidth().height(totalSlotHeight)) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(primarySlotHeight),
+                    contentAlignment = if (primaryExceeds) Alignment.CenterStart else Alignment.TopStart,
+                ) {
+                    if (primaryExceeds) {
+                        MiuixScrollingLyricLine(
+                            text = state.primaryText,
+                            style = primaryStyle,
+                            color = color,
+                            wordProgress = state.primaryProgress,
+                            allowMarquee = isPlaying,
+                        )
+                    } else {
+                        Text(
+                            text = state.primaryText,
+                            style = primaryStyle,
+                            color = color,
+                            minLines = primaryMaxLines,
+                            maxLines = primaryMaxLines,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(slotGap))
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(secondarySlotHeight),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (secondaryExceeds) {
+                        MiuixScrollingLyricLine(
+                            text = secondaryText,
+                            style = secondaryStyle,
+                            color = color.copy(alpha = color.alpha * secondaryAlpha),
+                            wordProgress = state.secondaryProgress,
+                            allowMarquee = isPlaying && secondaryMeta.mode != SecondaryTextMode.NEXT_LYRIC,
+                        )
+                    } else {
+                        Text(
+                            text = secondaryText,
+                            style = secondaryStyle,
+                            color = color.copy(alpha = color.alpha * secondaryAlpha),
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun MiuixHomeLyricLine(text: AnnotatedString, color: Color, lines: Int) {
-    Text(
-        text = text,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Normal,
-        minLines = lines,
-        maxLines = lines,
-        overflow = TextOverflow.Ellipsis,
-        color = color,
-        lineHeight = 24.sp,
-    )
+private fun MiuixScrollingLyricLine(
+    text: AnnotatedString,
+    style: TextStyle,
+    color: Color,
+    wordProgress: LyricPresentation.WordProgress?,
+    allowMarquee: Boolean,
+    modifier: Modifier = Modifier,
+    fadeWidth: Dp = 24.dp,
+) {
+    val density = LocalDensity.current
+    var textLayout by remember(text.text, style) { mutableStateOf<TextLayoutResult?>(null) }
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    val scrollAnimatable = remember(text.text) { Animatable(0f) }
+    var snappedInitial by remember(text.text) { mutableStateOf(false) }
+
+    val contentWidthPx = textLayout?.size?.width?.toFloat() ?: 0f
+    val maxScrollPx = (contentWidthPx - viewportWidthPx.toFloat()).coerceAtLeast(0f)
+    val targetWordScrollPx = remember(textLayout, viewportWidthPx, contentWidthPx, wordProgress) {
+        val layout = textLayout ?: return@remember 0f
+        if (maxScrollPx <= 1f || text.isEmpty()) return@remember 0f
+        val anchorChar = activeWordAnchorChar(wordProgress, text.length) ?: return@remember 0f
+        val floorIndex = anchorChar.toInt().coerceIn(0, text.length)
+        val ceilIndex = (floorIndex + 1).coerceIn(0, text.length)
+        val fraction = (anchorChar - floorIndex).coerceIn(0f, 1f)
+        val startX = layout.getHorizontalPosition(floorIndex, usePrimaryDirection = true)
+        val endX = layout.getHorizontalPosition(ceilIndex, usePrimaryDirection = true)
+        val activeX = startX + (endX - startX) * fraction
+        computeWordFollowScrollOffset(
+            activeX = activeX,
+            viewportWidth = viewportWidthPx.toFloat(),
+            contentWidth = contentWidthPx,
+        )
+    }
+
+    LaunchedEffect(text.text, targetWordScrollPx, wordProgress != null) {
+        if (wordProgress != null) {
+            if (!snappedInitial) {
+                scrollAnimatable.snapTo(targetWordScrollPx)
+                snappedInitial = true
+            } else {
+                scrollAnimatable.animateTo(targetWordScrollPx, tween(140))
+            }
+        }
+    }
+
+    LaunchedEffect(text.text, maxScrollPx, allowMarquee, wordProgress == null) {
+        if (wordProgress != null || !allowMarquee || maxScrollPx <= 1f) {
+            if (wordProgress == null) scrollAnimatable.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val speedPxPerSec = with(density) { 36.dp.toPx() }.coerceAtLeast(1f)
+        val durationMs = ((maxScrollPx / speedPxPerSec) * 1000f).roundToInt().coerceAtLeast(800)
+        while (true) {
+            scrollAnimatable.snapTo(0f)
+            delay(800L)
+            scrollAnimatable.animateTo(
+                targetValue = maxScrollPx,
+                animationSpec = tween(durationMillis = durationMs, easing = LinearEasing),
+            )
+            delay(1200L)
+        }
+    }
+
+    val currentScrollPx = when {
+        maxScrollPx <= 1f -> 0f
+        wordProgress != null -> if (snappedInitial) scrollAnimatable.value else targetWordScrollPx
+        allowMarquee -> scrollAnimatable.value
+        else -> 0f
+    }.coerceIn(0f, maxScrollPx)
+
+    Layout(
+        modifier = modifier
+            .fillMaxWidth()
+            .clipToBounds()
+            .graphicsLayer {
+                compositingStrategy = if (maxScrollPx > 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            }
+            .drawWithContent {
+                drawContent()
+                if (maxScrollPx > 1f && size.width > 0f) {
+                    val fadePx = fadeWidth.toPx().coerceAtMost(size.width * 0.45f)
+                    val leftFadeStrength = (currentScrollPx / fadePx).coerceIn(0f, 1f)
+                    val rightFadeStrength = ((maxScrollPx - currentScrollPx) / fadePx).coerceIn(0f, 1f)
+                    val leftStop = (fadePx / size.width).coerceIn(0f, 0.45f)
+                    val rightStop = (1f - leftStop).coerceIn(leftStop, 1f)
+                    val startColor = Color.Black.copy(alpha = 1f - leftFadeStrength)
+                    val endColor = Color.Black.copy(alpha = 1f - rightFadeStrength)
+                    val isRtl = layoutDirection == LayoutDirection.Rtl
+                    val mask = if (isRtl) {
+                        Brush.horizontalGradient(
+                            0f to endColor,
+                            leftStop to Color.Black,
+                            rightStop to Color.Black,
+                            1f to startColor,
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            0f to startColor,
+                            leftStop to Color.Black,
+                            rightStop to Color.Black,
+                            1f to endColor,
+                        )
+                    }
+                    drawRect(brush = mask, blendMode = BlendMode.DstIn)
+                }
+            },
+        content = {
+            Text(
+                text = text,
+                style = style,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Visible,
+                onTextLayout = { textLayout = it },
+            )
+        },
+    ) { measurables, constraints ->
+        val viewportWidth = constraints.maxWidth
+        if (viewportWidthPx != viewportWidth) viewportWidthPx = viewportWidth
+        val placeable = measurables.single().measure(
+            constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity),
+        )
+        layout(viewportWidth, placeable.height) {
+            placeable.placeRelative(x = -currentScrollPx.roundToInt(), y = 0)
+        }
+    }
 }
 
 private fun formatPrimaryLyricSource(
@@ -1737,6 +2018,382 @@ private fun drawableToBitmap(drawable: Drawable): Bitmap {
     drawable.setBounds(0, 0, canvas.width, canvas.height)
     drawable.draw(canvas)
     return bitmap
+}
+
+@Composable
+private fun MiuixHomeMediaCardPreviewShell(
+    title: String,
+    artist: String,
+    preview: HomeLyricPreviewDisplay.Preview,
+    previewState: HighlightedLyricPreviewState,
+    compactLandscape: Boolean,
+    accentColor: Color = MiuixTheme.colorScheme.primary,
+    positionMs: Long = 72_000L,
+    durationMs: Long = 218_000L,
+) {
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val cardPadding = if (compactLandscape) 16.dp else 20.dp
+    val timestampStyle = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum")
+
+    val header: @Composable () -> Unit = {
+        val artSize = if (compactLandscape) 60.dp else 80.dp
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = if (compactLandscape) 64.dp else 84.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(artSize)
+                    .clip(RoundedCornerShape(if (compactLandscape) 12.dp else 16.dp))
+                    .background(accentColor.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_music_note),
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(if (compactLandscape) 24.dp else 32.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(if (compactLandscape) 12.dp else 16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = if (compactLandscape) 17.sp else 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(if (compactLandscape) 2.dp else 4.dp))
+                Text(
+                    text = artist,
+                    fontSize = if (compactLandscape) 14.sp else 16.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(if (compactLandscape) 2.dp else 4.dp))
+                Text(
+                    text = "Apple Music · QQ音乐 [在线]",
+                    fontSize = 12.sp,
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
+    val lyricBlock: @Composable (Modifier) -> Unit = { mod ->
+        Column(modifier = mod) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Lyric:",
+                        fontSize = 14.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Tap to copy",
+                        fontSize = 10.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
+                        maxLines = 1,
+                    )
+                }
+                IconButton(
+                    onClick = {},
+                    backgroundColor = MiuixTheme.colorScheme.secondaryContainer,
+                    cornerRadius = 16.dp,
+                    minWidth = 32.dp,
+                    minHeight = 32.dp,
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.FullScreen),
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            MiuixHomeLyricText(
+                preview = preview,
+                wordLine = null,
+                sidecarTimings = null,
+                color = accentColor,
+                playbackState = null,
+                fallbackPositionMs = null,
+                compactLandscape = compactLandscape,
+                isPlaying = true,
+                previewStateOverride = previewState,
+            )
+        }
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(cardPadding)) {
+            if (compactLandscape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(modifier = Modifier.weight(0.45f)) { header() }
+                    lyricBlock(Modifier.weight(0.55f).heightIn(min = 82.dp))
+                }
+            } else {
+                header()
+                Spacer(modifier = Modifier.height(20.dp))
+                lyricBlock(Modifier.fillMaxWidth().heightIn(min = 110.dp))
+            }
+            Column(modifier = Modifier.fillMaxWidth().padding(top = if (compactLandscape) 6.dp else 10.dp)) {
+                HyperOsMediaSeekBar(
+                    value = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
+                    enabled = true,
+                    onValueChange = {},
+                    onValueChangeFinished = {},
+                    activeColor = accentColor,
+                    trackColor = MiuixTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.18f else 0.12f),
+                )
+                Spacer(modifier = Modifier.height(if (compactLandscape) 0.dp else 2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = formatPlaybackTime(positionMs),
+                        fontSize = 12.sp,
+                        style = timestampStyle,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = formatPlaybackTime(durationMs),
+                        fontSize = 12.sp,
+                        style = timestampStyle,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(modifier = Modifier.height(if (compactLandscape) 6.dp else 10.dp))
+                val playSize = if (compactLandscape) 44.dp else 56.dp
+                val iconSize = if (compactLandscape) 26.dp else 32.dp
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 20.dp else 24.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = {}) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_skip_previous),
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(iconSize),
+                        )
+                    }
+                    IconButton(
+                        onClick = {},
+                        modifier = Modifier.size(playSize).background(accentColor, CircleShape),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_pause),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(iconSize),
+                        )
+                    }
+                    IconButton(onClick = {}) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_skip_next),
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(iconSize),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun buildPreviewHighlightState(
+    preview: HomeLyricPreviewDisplay.Preview,
+    accentColor: Color,
+    syllableWords: List<String>? = null,
+    activePositionMs: Long = 0L,
+    stepMs: Long = 450L,
+): HighlightedLyricPreviewState {
+    val progress = syllableWords?.let { words ->
+        var t = 0L
+        val syllables = words.map { word ->
+            val start = t
+            t += stepMs
+            SyllableInfo(start, t, word)
+        }
+        WordProgressCalculator.compute(preview.primary, 0L, t, syllables, activePositionMs)
+    }
+    val annotated = highlightLyricPreview(preview, progress, accentColor)
+    return HighlightedLyricPreviewState(
+        annotated = annotated,
+        primaryText = annotated.subSequence(0, preview.primary.length),
+        secondaryText = preview.secondary?.let {
+            annotated.subSequence(preview.primary.length + 1, annotated.length)
+        },
+        primaryProgress = progress,
+        secondaryProgress = null,
+    )
+}
+
+@Preview(
+    name = "Home Long Lyric - Portrait Dark (2+1 vs Scroll)",
+    widthDp = 412,
+    heightDp = 760,
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+private fun MiuixHomeLongLyricPortraitDarkPreview() {
+    MiuixTheme(colors = remember { darkColorScheme() }) {
+        val accent = Color(0xFF64B5F6)
+        val wrappedPreview = HomeLyricPreviewDisplay.Preview(
+            primary = "Caught in a landslide, no escape from reality today",
+            secondary = SecondaryTextResolver.Resolved(
+                SecondaryTextMode.TRANSLATION,
+                "深陷泥沼之中，今天也无处逃离现实",
+            ),
+        )
+        val wrappedState = buildPreviewHighlightState(
+            preview = wrappedPreview,
+            accentColor = accent,
+            syllableWords = listOf("Caught ", "in ", "a ", "landslide, ", "no ", "escape ", "from ", "reality ", "today"),
+            activePositionMs = 2_000L,
+        )
+        val rapWords = listOf(
+            "When ", "the ", "night ", "has ", "come ", "and ", "the ", "land ", "is ", "dark ",
+            "and ", "the ", "moon ", "is ", "the ", "only ", "light ", "we'll ", "see ", "across ",
+            "the ", "silver ", "sky ", "forever ", "burning ", "bright ", "through ", "the ", "silence",
+        )
+        val scrollPreview = HomeLyricPreviewDisplay.Preview(
+            primary = rapWords.joinToString(""),
+            secondary = SecondaryTextResolver.Resolved(
+                SecondaryTextMode.TRANSLATION,
+                "当黑夜降临大地归于沉寂，唯有明月照亮银色苍穹并在寂静中永恒闪耀",
+            ),
+        )
+        val scrollState = buildPreviewHighlightState(
+            preview = scrollPreview,
+            accentColor = accent,
+            syllableWords = rapWords,
+            activePositionMs = 6_200L,
+        )
+        Column(
+            modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            MiuixHomeMediaCardPreviewShell(
+                title = "Bohemian Rhapsody",
+                artist = "Queen",
+                preview = wrappedPreview,
+                previewState = wrappedState,
+                compactLandscape = false,
+                accentColor = accent,
+            )
+            MiuixHomeMediaCardPreviewShell(
+                title = "Ultra Long Rap Verse Demo",
+                artist = "Capsulyric Preview",
+                preview = scrollPreview,
+                previewState = scrollState,
+                compactLandscape = false,
+                accentColor = accent,
+                positionMs = 112_000L,
+            )
+        }
+    }
+}
+
+@Preview(
+    name = "Home Long Lyric - Portrait Light (2+1)",
+    widthDp = 412,
+    heightDp = 420,
+    showBackground = true,
+    backgroundColor = 0xFFF7F7F7,
+)
+@Composable
+private fun MiuixHomeLongLyricPortraitLightPreview() {
+    MiuixTheme(colors = remember { lightColorScheme() }) {
+        val accent = Color(0xFF1E88E5)
+        val wrappedPreview = HomeLyricPreviewDisplay.Preview(
+            primary = "Open your eyes, look up to the skies and see the stars",
+            secondary = SecondaryTextResolver.Resolved(
+                SecondaryTextMode.TRANSLATION,
+                "睁开双眼抬头仰望夜空，看见满天闪烁的星光",
+            ),
+        )
+        val wrappedState = buildPreviewHighlightState(
+            preview = wrappedPreview,
+            accentColor = accent,
+            syllableWords = listOf("Open ", "your ", "eyes, ", "look ", "up ", "to ", "the ", "skies ", "and ", "see ", "the ", "stars"),
+            activePositionMs = 2_400L,
+        )
+        Box(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(16.dp)) {
+            MiuixHomeMediaCardPreviewShell(
+                title = "Bohemian Rhapsody",
+                artist = "Queen",
+                preview = wrappedPreview,
+                previewState = wrappedState,
+                compactLandscape = false,
+                accentColor = accent,
+            )
+        }
+    }
+}
+
+@Preview(
+    name = "Home Long Lyric - Compact Landscape (1+1 Scroll)",
+    widthDp = 840,
+    heightDp = 280,
+    showBackground = true,
+    backgroundColor = 0xFF000000,
+)
+@Composable
+private fun MiuixHomeLongLyricCompactLandscapePreview() {
+    MiuixTheme(colors = remember { darkColorScheme() }) {
+        val accent = Color(0xFF64B5F6)
+        val words = listOf(
+            "Because ", "I'm ", "easy ", "come, ", "easy ", "go, ", "little ", "high, ",
+            "little ", "low, ", "any ", "way ", "the ", "wind ", "blows ", "doesn't ", "really ", "matter",
+        )
+        val scrollPreview = HomeLyricPreviewDisplay.Preview(
+            primary = words.joinToString(""),
+            secondary = SecondaryTextResolver.Resolved(
+                SecondaryTextMode.NEXT_LYRIC,
+                "Nothing really matters, anyone can see, nothing really matters to me",
+            ),
+        )
+        val scrollState = buildPreviewHighlightState(
+            preview = scrollPreview,
+            accentColor = accent,
+            syllableWords = words,
+            activePositionMs = 3_900L,
+        )
+        Box(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(16.dp)) {
+            MiuixHomeMediaCardPreviewShell(
+                title = "Bohemian Rhapsody",
+                artist = "Queen",
+                preview = scrollPreview,
+                previewState = scrollState,
+                compactLandscape = true,
+                accentColor = accent,
+            )
+        }
+    }
 }
 
 
