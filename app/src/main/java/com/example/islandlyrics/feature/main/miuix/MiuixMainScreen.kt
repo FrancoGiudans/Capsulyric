@@ -22,6 +22,7 @@
 
 package com.example.islandlyrics.feature.main.miuix
 
+import com.example.islandlyrics.ui.miuix.HyperOsMediaSeekBar
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
@@ -103,6 +104,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1268,6 +1271,11 @@ private fun MiuixMediaSessionCard(
     }
     val currentProgress = if (isDragging) dragProgress
         else if (duration > 0) (effectivePosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+    val displayedPositionMs = if (isDragging && duration > 0L) {
+        (dragProgress * duration).toLong()
+    } else {
+        effectivePosition
+    }
 
     val trackHeaderContent: @Composable () -> Unit = {
         val artSize = if (compactLandscape) 60.dp else 80.dp
@@ -1494,25 +1502,61 @@ private fun MiuixMediaSessionCard(
     }
 
     val sliderContent: @Composable () -> Unit = {
-        Slider(
-            value = currentProgress,
-            onValueChange = { isDragging = true; dragProgress = it },
-            onValueChangeFinished = {
-                if (duration > 0) {
-                    seekOriginPosition = position
-                    pendingSeekPosition = (dragProgress * duration).toLong()
-                    pendingSeekStartedAt = SystemClock.elapsedRealtime()
-                    controller.transportControls.seekTo(pendingSeekPosition)
-                }
-                isDragging = false
-            },
-            modifier = Modifier.fillMaxWidth(),
-            height = if (compactLandscape) 10.dp else 12.dp,
-            colors = SliderDefaults.sliderColors(
-                foregroundColor = animatedProgressColor,
-                thumbColor = animatedProgressColor,
+        val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+        val timestampStyle = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum")
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HyperOsMediaSeekBar(
+                value = currentProgress,
+                enabled = duration > 0L,
+                onValueChange = { isDragging = true; dragProgress = it },
+                onValueChangeFinished = {
+                    if (duration > 0L) {
+                        seekOriginPosition = position
+                        pendingSeekPosition = (dragProgress * duration).toLong()
+                        pendingSeekStartedAt = SystemClock.elapsedRealtime()
+                        controller.transportControls.seekTo(pendingSeekPosition)
+                    }
+                    isDragging = false
+                },
+                activeColor = if (duration > 0L) animatedProgressColor else animatedProgressColor.copy(alpha = 0.38f),
+                trackColor = MiuixTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.18f else 0.12f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        if (duration > 0L) {
+                            setProgress { target ->
+                                val clamped = target.coerceIn(0f, 1f)
+                                seekOriginPosition = position
+                                pendingSeekPosition = (clamped * duration).toLong()
+                                pendingSeekStartedAt = SystemClock.elapsedRealtime()
+                                controller.transportControls.seekTo(pendingSeekPosition)
+                                true
+                            }
+                        }
+                    },
             )
-        )
+            Spacer(modifier = Modifier.height(if (compactLandscape) 0.dp else 2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = formatPlaybackTime(displayedPositionMs),
+                    fontSize = 12.sp,
+                    style = timestampStyle,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+                Text(
+                    text = formatPlaybackTime(duration),
+                    fontSize = 12.sp,
+                    style = timestampStyle,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 
     val controlsRowContent: @Composable () -> Unit = {
@@ -1610,10 +1654,10 @@ private fun MiuixMediaSessionCard(
                         bottomHeightPx = it.height
                         reportNaturalHeight()
                     }
-                    .padding(top = if (compactLandscape) 10.dp else 16.dp)
+                    .padding(top = if (compactLandscape) 6.dp else 10.dp)
             ) {
                 sliderContent()
-                Spacer(modifier = Modifier.height(if (compactLandscape) 8.dp else 12.dp))
+                Spacer(modifier = Modifier.height(if (compactLandscape) 6.dp else 10.dp))
                 controlsRowContent()
             }
         }
