@@ -117,12 +117,13 @@ object HomeLyricPreviewDisplay {
         val primary = (currentLine?.text ?: lyricInfo?.lyric)
             ?.takeIf { !SecondaryTextResolver.isPlaceholder(it) }
             ?: return null
+        val selectedModes = modes.ifEmpty { defaultModes }
         val secondary = SecondaryTextResolver.resolveWithMode(
-            modes = modes.ifEmpty { defaultModes },
+            modes = selectedModes,
             translation = currentLine?.translation ?: lyricInfo?.translation,
             romanization = currentLine?.roma ?: lyricInfo?.roma,
             nextLyric = nextLine?.text
-        )
+        )?.takeIf { it.mode in selectedModes }
         return Preview(primary, secondary)
     }
 }
