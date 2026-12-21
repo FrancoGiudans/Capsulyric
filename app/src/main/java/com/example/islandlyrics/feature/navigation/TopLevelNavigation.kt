@@ -28,15 +28,22 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,8 +52,11 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
@@ -77,23 +87,38 @@ import androidx.compose.material3.WideNavigationRailValue
 import androidx.compose.material3.rememberWideNavigationRailState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.islandlyrics.R
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import com.example.islandlyrics.feature.main.MainActivity
 import com.example.islandlyrics.feature.parserrule.ParserRuleActivity
@@ -108,6 +133,8 @@ import com.example.islandlyrics.ui.miuix.blur.MiuixBlurNavigationBar
 import com.example.islandlyrics.ui.miuix.blur.miuixBlurEdgeStroke
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
+import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationRail
 import top.yukonga.miuix.kmp.basic.NavigationRailDefaults
@@ -117,18 +144,27 @@ import top.yukonga.miuix.kmp.basic.rememberNavigationRailState
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
+import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.runtimeShaderEffect
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassNavigationRail
 import top.yukonga.miuix.kmp.glass.GlassNavigationRailState
+import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassShadows
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -383,6 +419,237 @@ fun MiuixTopLevelGlassNavigationBar(
         visible = visible,
     )
 }
+
+// Keep a little travel past each end, but never select a destination outside the bar.
+internal class LiquidNavigationDrag(val startIndex: Int, private val lastIndex: Int) {
+    var position by mutableFloatStateOf(startIndex.toFloat())
+        private set
+    val index: Int get() = position.roundToInt().coerceIn(0, lastIndex)
+
+    fun move(deltaInTabs: Float, rtl: Boolean): Int? {
+        val previous = index
+        position = (position + if (rtl) -deltaInTabs else deltaInTabs).coerceIn(-0.35f, lastIndex + 0.35f)
+        return index.takeIf { it != previous }
+    }
+
+    fun cancel(): Int? = startIndex.takeIf { it != index }
+}
+
+internal fun liquidGlassElasticPosition(position: Float, lastIndex: Int): Float {
+    val clamped = position.coerceIn(0f, lastIndex.toFloat())
+    val overflow = position - clamped
+    return clamped + overflow / (1f + abs(overflow) * 2f)
+}
+
+@Composable
+fun MiuixTopLevelLiquidGlassNavigationBar(
+    currentDestination: TopLevelDestination,
+    onNavigate: (TopLevelDestination) -> Unit,
+    backdrop: Backdrop?,
+) {
+    val destinations = TopLevelDestination.entries
+    val selectedIndex by rememberUpdatedState(currentDestination.ordinal)
+    val navigate by rememberUpdatedState(onNavigate)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    var drag by remember { mutableStateOf<LiquidNavigationDrag?>(null) }
+    val position by animateFloatAsState(
+        targetValue = drag?.position ?: selectedIndex.toFloat(),
+        animationSpec = if (drag != null) spring(stiffness = 1000f, visibilityThreshold = 0.001f)
+            else spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow),
+        label = "liquidTabPosition",
+    )
+    val pressure by animateFloatAsState(
+        targetValue = if (pressed || drag != null) 1f else 0f,
+        animationSpec = spring(stiffness = 1000f),
+        label = "liquidPress",
+    )
+    val pull by animateFloatAsState(
+        targetValue = drag?.let { (it.position - it.startIndex) / destinations.size } ?: 0f,
+        animationSpec = spring(stiffness = 300f),
+        label = "liquidPanelPull",
+    )
+    val colors = MiuixTheme.colorScheme
+    val isDark = colors.surface.luminance() < 0.5f
+    val glass = backdrop != null && isRuntimeShaderSupported()
+    val panelShape = remember { GlassShape(32.dp) }
+    val panelStyle = remember(isDark) {
+        val base = GlassDefaults.style(isDark)
+        base.copy(blur = base.blur.copy(small = 2f * GlassDefaults.SourceDensity))
+    }
+    val tabs = rememberLayerBackdrop()
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val width = (maxWidth * 0.76f).coerceIn(280.dp, 360.dp).coerceAtMost(maxWidth)
+        val tabWidth = ((width - 8.dp) / destinations.size).coerceAtLeast(1.dp)
+        val tabPx = with(LocalDensity.current) { tabWidth.toPx() }
+        Box(
+            modifier = Modifier
+                .width(width)
+                .height(64.dp)
+                .pointerInput(tabPx, rtl) {
+                    try {
+                        detectHorizontalDragGestures(
+                            onDragStart = { drag = LiquidNavigationDrag(selectedIndex, destinations.lastIndex) },
+                            onDragEnd = { drag = null },
+                            onDragCancel = {
+                                drag?.cancel()?.let { navigate(destinations[it]) }
+                                drag = null
+                            },
+                        ) { change, delta ->
+                            change.consume()
+                            drag?.move(delta / tabPx, rtl)?.let { navigate(destinations[it]) }
+                        }
+                    } finally {
+                        drag = null
+                    }
+                }
+                .graphicsLayer {
+                    translationX = 4.dp.toPx() * pull * (2f - abs(pull)) * if (rtl) -1f else 1f
+                    scaleX = 1f + 16.dp.toPx() / size.width.coerceAtLeast(1f) * pressure
+                    scaleY = scaleX
+                },
+        ) {
+            // Record the panel and its labels once. The lens is a sibling, outside its own source.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .then(if (glass) Modifier.layerBackdrop(tabs) else Modifier)
+                    .glassPanel(
+                        backdrop = backdrop,
+                        shape = panelShape,
+                        style = panelStyle,
+                        stroke = GlassEdgeStrokes.forTheme(isDark),
+                        shadow = GlassShadows.Float,
+                        shading = true,
+                        fallback = Modifier.clip(panelShape).background(colors.surfaceContainer),
+                    )
+                    .padding(horizontal = 4.dp)
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                destinations.forEach { destination ->
+                    val selected = destination == currentDestination
+                    val tint by animateColorAsState(
+                        if (selected) colors.primary else colors.onSurfaceVariantActions,
+                        label = "liquidTabTint",
+                    )
+                    val scale by animateFloatAsState(
+                        if (selected) 1.06f else 1f,
+                        spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow),
+                        label = "liquidTabScale",
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .selectable(
+                                selected = selected,
+                                role = Role.Tab,
+                                interactionSource = interaction,
+                                indication = null,
+                                onClick = { navigate(destination) },
+                            )
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        MiuixIcon(
+                            imageVector = destination.miuixIcon(selected),
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        MiuixText(
+                            text = stringResource(destination.labelRes),
+                            color = tint,
+                            style = MiuixTheme.textStyles.footnote1.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            val active by remember { derivedStateOf { pressure > 0.001f } }
+            val indicator = RoundedCornerShape(26.dp)
+            val lensLayer: GraphicsLayerScope.() -> Unit = {
+                val stretch = abs((drag?.position ?: position) - position).coerceAtMost(1f)
+                scaleX = 1f + pressure * (0.16f + 0.06f * abs(pull) + 0.08f * stretch)
+                scaleY = 1f + pressure * (0.12f - 0.04f * stretch)
+                shadowElevation = 6.dp.toPx() * pressure
+                shape = indicator
+                clip = true
+            }
+            val tint = colors.onSurface
+            Box(
+                modifier = Modifier
+                    .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                    .offset {
+                        IntOffset((liquidGlassElasticPosition(position, destinations.lastIndex) * tabPx).roundToInt(), 0)
+                    }
+                    .then(
+                        if (glass && active) Modifier.drawBackdrop(
+                            backdrop = tabs,
+                            shape = { indicator },
+                            layerBlock = lensLayer,
+                            effects = {
+                                val bounds = size
+                                runtimeShaderEffect("CapsulyricLiquidLens", LiquidLensShader, "tabs") {
+                                    setFloatUniform("bounds", bounds.width, bounds.height)
+                                    setFloatUniform("pressure", pressure)
+                                }
+                            },
+                        ) else Modifier.graphicsLayer(lensLayer)
+                    )
+                    .drawBehind { drawRect(tint, alpha = if (glass) 0.1f - 0.07f * pressure else 0.1f) }
+            )
+        }
+    }
+}
+
+// Full-resolution, unblurred tab capture. Bend inward at the rim so an expanded lens at
+// either end of the bar stays inside its source. Separate RGB samples only near the edge.
+private const val LiquidLensShader = """
+    uniform shader tabs;
+    uniform float2 bounds;
+    uniform float pressure;
+
+    half4 main(float2 p) {
+        float2 center = bounds * 0.5;
+        float2 local = p - center;
+        float radius = min(center.x, center.y) * 0.93;
+        float2 axis = center - radius;
+        float2 radial = local - clamp(local, -axis, axis);
+        float d = length(radial);
+        float2 normal = radial / max(d, 0.001);
+        float edge = smoothstep(0.53, 1.0, d / radius);
+        float2 bend = normal * radius * edge * pressure;
+        float2 uv = p - local * (0.16 * pressure) - bend * 0.32;
+        float2 split = bend * 0.035;
+        float4 color = tabs.eval(uv);
+        color.r = tabs.eval(uv + split).r;
+        color.b = tabs.eval(uv - split).b;
+        float rim = smoothstep(0.89, 1.0, d / radius);
+        float light = abs(dot(normal, float2(0.55, 0.835)));
+        color.rgb *= 1.0 - 0.12 * edge * pressure;
+        color.rgb += (0.12 + 0.52 * light) * rim * pressure * color.a;
+        return half4(clamp(color.rgb, 0.0, color.a), color.a);
+    }
+"""
 
 @Composable
 fun MiuixTopLevelGlassNavigationRail(
