@@ -977,16 +977,16 @@ private fun LandscapeLyricsPlaybackLayout(
 ) {
     val expansionProgress = LocalPageExpansionProgress.current
     val direction = LocalLayoutDirection.current
-    val cutout = WindowInsets.displayCutout.asPaddingValues()
+    val horizontalInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).asPaddingValues()
     Row(modifier) {
         LandscapePlaybackPanel(
             title, artist, cover, onBack, controls,
-            cutoutStart = cutout.calculateStartPadding(direction),
+            cutoutStart = horizontalInsets.calculateStartPadding(direction),
             modifier = Modifier.weight(0.44f).fillMaxHeight().revealPlaybackChrome(expansionProgress),
         )
         BoxWithConstraints(
             Modifier.weight(0.56f).fillMaxHeight()
-                .padding(start = 24.dp, end = 20.dp + cutout.calculateEndPadding(direction)),
+                .padding(start = 24.dp, end = 20.dp + horizontalInsets.calculateEndPadding(direction)),
         ) {
             val anchor = maxHeight * LandscapeLyricFocusFraction
             val trailingSpace = maxHeight - anchor
@@ -1022,6 +1022,54 @@ private fun LandscapeLyricsPlaybackLayout(
     }
 }
 
+internal data class LandscapePlaybackPanelHorizontalMetrics(
+    val backStart: Int,
+    val coverSize: Int,
+    val coverStart: Int,
+    val trackWidth: Int,
+    val trackStart: Int,
+    val controlsWidth: Int,
+    val controlsStart: Int,
+)
+
+internal fun calculateLandscapePlaybackPanelHorizontalMetrics(
+    panelWidth: Int,
+    safeStartInset: Int,
+    edgeMargin: Int,
+    backEdgeMargin: Int,
+    coverLimit: Int,
+    coverHeightAvailable: Int,
+    minControlsWidth: Int,
+    maxControlsWidth: Int,
+): LandscapePlaybackPanelHorizontalMetrics {
+    val width = panelWidth.coerceAtLeast(0)
+    val safeStart = safeStartInset.coerceIn(0, width)
+    val minContentStart = (safeStart + edgeMargin).coerceAtMost(width)
+    val maxContentEnd = (width - edgeMargin).coerceAtLeast(minContentStart)
+    val availableContentWidth = (maxContentEnd - minContentStart).coerceAtLeast(0)
+    val backStart = (safeStart + backEdgeMargin).coerceAtMost(width)
+    val coverSize = minOf(coverLimit, coverHeightAvailable, availableContentWidth).coerceAtLeast(0)
+    val controlsWidth = minOf(
+        maxOf(coverSize, minControlsWidth),
+        (width * 0.85f).toInt(),
+        availableContentWidth,
+        maxControlsWidth,
+    ).coerceAtLeast(0)
+    val centeredStart = (width - controlsWidth) / 2
+    val maxControlsStart = (maxContentEnd - controlsWidth).coerceAtLeast(minContentStart)
+    val controlsStart = centeredStart.coerceIn(minContentStart, maxControlsStart)
+    val coverStart = controlsStart + (controlsWidth - coverSize) / 2
+    return LandscapePlaybackPanelHorizontalMetrics(
+        backStart = backStart,
+        coverSize = coverSize,
+        coverStart = coverStart,
+        trackWidth = controlsWidth,
+        trackStart = controlsStart,
+        controlsWidth = controlsWidth,
+        controlsStart = controlsStart,
+    )
+}
+
 @Composable
 private fun LandscapePlaybackPanel(
     title: String,
@@ -1050,44 +1098,54 @@ private fun LandscapePlaybackPanel(
             val width = constraints.maxWidth
             val height = constraints.maxHeight
             val safeStart = cutoutStart.roundToPx().coerceIn(0, width)
-            val safeWidth = width - safeStart
-            val backStart = (safeStart + 20.dp.roundToPx()).coerceAtMost(width)
+            val edgeMargin = 16.dp.roundToPx()
+            val backEdgeMargin = 20.dp.roundToPx()
+            val minContentStart = (safeStart + edgeMargin).coerceAtMost(width)
+            val maxContentEnd = (width - edgeMargin).coerceAtLeast(minContentStart)
+            val availableContentWidth = (maxContentEnd - minContentStart).coerceAtLeast(0)
+            val backStart = (safeStart + backEdgeMargin).coerceAtMost(width)
             val toolbarConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-            val backPlaceable = back.single().measure(toolbarConstraints.copy(maxWidth = width - backStart))
+            val backPlaceable = back.single().measure(
+                toolbarConstraints.copy(maxWidth = (width - backStart).coerceAtLeast(0)),
+            )
             val toolbarHeight = backPlaceable.height
-            val groupHeightLimit = height - toolbarHeight
+            val groupHeightLimit = (height - toolbarHeight).coerceAtLeast(0)
             val controls = transport.single()
-            val controlsHeight = controls.maxIntrinsicHeight(width).coerceAtMost(groupHeightLimit)
-            val metadataHeightLimit = groupHeightLimit - controlsHeight
+            val controlsHeight = controls.maxIntrinsicHeight(availableContentWidth).coerceAtMost(groupHeightLimit)
+            val metadataHeightLimit = (groupHeightLimit - controlsHeight).coerceAtLeast(0)
             val track = metadata.single()
-            val trackHeight = track.maxIntrinsicHeight(width).coerceAtMost(metadataHeightLimit)
-            val available = metadataHeightLimit - trackHeight
+            val trackHeight = track.maxIntrinsicHeight(availableContentWidth).coerceAtMost(metadataHeightLimit)
+            val available = (metadataHeightLimit - trackHeight).coerceAtLeast(0)
             val gap = minOf(16.dp.roundToPx(), available / 4)
-            val coverSize = minOf(coverLimit.roundToPx(), available - 2 * gap, safeWidth)
-            val controlsWidth = minOf(maxOf(coverSize, 250.dp.roundToPx()), (width * 0.85f).toInt(), safeWidth, 400.dp.roundToPx())
-            val centeredControlsStart = (width - controlsWidth) / 2
-            // Only shift the group if the centered controls would overlap the cutout.
-            val controlsStart = maxOf(centeredControlsStart, safeStart)
-            val groupShift = controlsStart - centeredControlsStart
-            val coverStart = (width - coverSize) / 2 + groupShift
-            val trackWidth = (width - 2 * groupShift).coerceAtLeast(0)
-            val trackStart = width - trackWidth
-            val coverPlaceable = artwork.single().measure(Constraints.fixed(coverSize, coverSize))
-            val trackPlaceable = track.measure(Constraints.fixedWidth(trackWidth).copy(maxHeight = trackHeight))
+            val metrics = calculateLandscapePlaybackPanelHorizontalMetrics(
+                panelWidth = width,
+                safeStartInset = safeStart,
+                edgeMargin = edgeMargin,
+                backEdgeMargin = backEdgeMargin,
+                coverLimit = coverLimit.roundToPx(),
+                coverHeightAvailable = (available - 2 * gap).coerceAtLeast(0),
+                minControlsWidth = 250.dp.roundToPx(),
+                maxControlsWidth = 400.dp.roundToPx(),
+            )
+            val coverPlaceable = artwork.single().measure(Constraints.fixed(metrics.coverSize, metrics.coverSize))
+            val trackPlaceable = track.measure(
+                Constraints.fixedWidth(metrics.trackWidth).copy(maxHeight = trackHeight),
+            )
             val controlsPlaceable = controls.measure(
-                Constraints.fixedWidth(controlsWidth).copy(
-                    maxHeight = groupHeightLimit - coverSize - 2 * gap - trackPlaceable.height,
+                Constraints.fixedWidth(metrics.controlsWidth).copy(
+                    maxHeight = (groupHeightLimit - metrics.coverSize - 2 * gap - trackPlaceable.height)
+                        .coerceAtLeast(0),
                 ),
             )
-            val groupHeight = coverSize + 2 * gap + trackPlaceable.height + controlsPlaceable.height
+            val groupHeight = metrics.coverSize + 2 * gap + trackPlaceable.height + controlsPlaceable.height
             layout(width, height) {
-                backPlaceable.placeRelative(backStart, (toolbarHeight - backPlaceable.height) / 2)
+                backPlaceable.placeRelative(metrics.backStart, (toolbarHeight - backPlaceable.height) / 2)
                 val groupTop = toolbarHeight + (groupHeightLimit - groupHeight) / 2
-                coverPlaceable.placeRelative(coverStart, groupTop)
-                val trackTop = groupTop + coverSize + gap
-                trackPlaceable.placeRelative(trackStart, trackTop)
+                coverPlaceable.placeRelative(metrics.coverStart, groupTop)
+                val trackTop = groupTop + metrics.coverSize + gap
+                trackPlaceable.placeRelative(metrics.trackStart, trackTop)
                 controlsPlaceable.placeRelative(
-                    controlsStart,
+                    metrics.controlsStart,
                     trackTop + trackPlaceable.height + gap,
                 )
             }
@@ -2730,7 +2788,7 @@ private fun LyricsPlaybackLandscapePreviewContent(
 @Composable
 private fun MiuixLyricsPlaybackPhoneLandscapePreview() {
     LyricsPlaybackLandscapePreviewContent(
-        title = "Bohemian Rhapsody",
+        title = "Bohemian Rhapsody (2011 Remastered Deluxe Edition Live at Wembley)",
         artist = "Queen",
         isPlaying = true,
         showTranslation = true,
