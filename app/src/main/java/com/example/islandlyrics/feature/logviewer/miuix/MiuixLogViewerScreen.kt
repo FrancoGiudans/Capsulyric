@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -241,8 +242,7 @@ fun MiuixLogViewerScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     TextField(
-                                        value = searchQuery,
-                                        onValueChange = { searchQuery = it },
+                                        state = rememberBoundTextFieldState(searchQuery) { searchQuery = it },
                                         label = stringResource(R.string.log_viewer_search),
                                         modifier = Modifier.weight(1f)
                                     )
@@ -262,8 +262,7 @@ fun MiuixLogViewerScreen(
                                 }
                             } else {
                                 TextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
+                                    state = rememberBoundTextFieldState(searchQuery) { searchQuery = it },
                                     label = stringResource(R.string.log_viewer_search),
                                     modifier = Modifier.fillMaxWidth()
                                 )

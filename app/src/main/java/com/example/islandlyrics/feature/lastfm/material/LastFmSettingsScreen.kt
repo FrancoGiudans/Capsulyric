@@ -55,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -86,6 +87,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,7 +96,6 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -124,7 +125,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -169,10 +169,12 @@ import com.example.islandlyrics.integration.scrobble.ListeningSnapshot
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
+import com.example.islandlyrics.ui.material.rememberExpandedOnlySheetState
 import com.example.islandlyrics.ui.material.search.materialSettingHighlight
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
 import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 import com.example.islandlyrics.ui.theme.material.MaterialExpressiveSwitch
@@ -488,7 +490,7 @@ private fun MaterialAccountCard(
                     }
                 }
             } else null,
-            headlineContent = {
+            content = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(sync.userName ?: stringResource(sync.platform.label), Modifier.weight(1f, fill = false),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -533,7 +535,7 @@ private fun MaterialSwitchRow(
     title: String, summary: String?, checked: Boolean, onChecked: (Boolean) -> Unit, enabled: Boolean = true,
 ) {
     ListItem(
-        headlineContent = { Text(title) },
+        content = { Text(title) },
         supportingContent = summary?.let { { Text(it) } },
         trailingContent = { MaterialExpressiveSwitch(checked, onChecked, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -701,7 +703,7 @@ private fun MaterialTrackRow(
     val badge = pendingLabel ?: R.string.listening_sync_playing_now.takeIf { row == null }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         ListItem(
-            headlineContent = {
+            content = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(track.title.ifBlank { stringResource(R.string.listening_sync_unknown_track) }, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (row != null && row.repeatCount > 1) {
@@ -781,7 +783,7 @@ private fun MaterialRankRow(
     val numberStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
     Column(modifier.fillMaxWidth().background(colors.surfaceContainerLow)) {
         ListItem(
-            headlineContent = { Text(rank.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            content = { Text(rank.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             supportingContent = if (rank.artist != null) {
                 { Text(rank.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             } else null,
@@ -891,7 +893,7 @@ private fun MaterialAccountOverlay(
         return
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberExpandedOnlySheetState()
     val scope = rememberCoroutineScope()
     val credentials = remember { BringIntoViewRequester() }
     ModalBottomSheet(onDismissRequest = sync::closeOverlay, sheetState = sheetState) {
@@ -943,7 +945,7 @@ private fun MaterialAccountOverlay(
                 item {
                     val relatedNavigate = LocalMaterialRelatedSettingsNavigator.current
                     ListItem(
-                        headlineContent = { Text(permissionsTitle) },
+                        content = { Text(permissionsTitle) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable(role = Role.Button) {
                             sync.closeOverlay()
@@ -1023,7 +1025,7 @@ private fun MaterialAccountOverlay(
             ) {
                 item {
                     ListItem(
-                        headlineContent = { Text(helpTitle) },
+                        content = { Text(helpTitle) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         trailingContent = { Icon(Icons.Default.ArrowDropDown, contentDescription = null,
                             modifier = Modifier.rotate(if (sync.helpExpanded) 180f else 0f)) },
@@ -1054,7 +1056,7 @@ private fun MaterialSettingsHeading(title: Int) {
 @Composable
 private fun MaterialAccountAction(title: Int, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(stringResource(title), color = when {
+        content = { Text(stringResource(title), color = when {
             !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             destructive -> MaterialTheme.colorScheme.error
             else -> MaterialTheme.colorScheme.onSurface
@@ -1081,9 +1083,13 @@ private fun MaterialCredentials(sync: ListeningSyncSettingsState) {
         if (lastFm) {
             OutlinedTextField(sync.apiKey, { sync.apiKey = it }, Modifier.fillMaxWidth(), enabled = !sync.busy,
                 label = { Text(stringResource(R.string.lastfm_api_key)) }, singleLine = true)
-            OutlinedTextField(sync.apiSecret, { sync.apiSecret = it }, Modifier.fillMaxWidth(), enabled = !sync.busy,
-                label = { Text(stringResource(R.string.lastfm_api_secret)) }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation())
+            OutlinedSecureTextField(
+                state = rememberBoundTextFieldState(sync.apiSecret) { sync.apiSecret = it },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !sync.busy,
+                textObfuscationMode = TextObfuscationMode.Hidden,
+                label = { Text(stringResource(R.string.lastfm_api_secret)) },
+            )
             if (sync.lastFmPending) Button(onClick = sync::finishLastFmAuthorization, Modifier.fillMaxWidth(), enabled = canConnect) {
                 Text(stringResource(R.string.lastfm_finish_connect))
             }
@@ -1099,9 +1105,13 @@ private fun MaterialCredentials(sync: ListeningSyncSettingsState) {
                 Text(stringResource(R.string.lastfm_create_api_key))
             }
         } else {
-            OutlinedTextField(sync.token, { sync.token = it }, Modifier.fillMaxWidth(), enabled = !sync.busy,
-                label = { Text(stringResource(R.string.listenbrainz_token)) }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation())
+            OutlinedSecureTextField(
+                state = rememberBoundTextFieldState(sync.token) { sync.token = it },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !sync.busy,
+                textObfuscationMode = TextObfuscationMode.Hidden,
+                label = { Text(stringResource(R.string.listenbrainz_token)) },
+            )
             Button(onClick = sync::verifyListenBrainz, Modifier.fillMaxWidth(),
                 enabled = canConnect && (sync.token.isNotBlank() || (!sync.connected && sync.listenBrainzAccount != null))) {
                 Text(stringResource(R.string.listenbrainz_verify))

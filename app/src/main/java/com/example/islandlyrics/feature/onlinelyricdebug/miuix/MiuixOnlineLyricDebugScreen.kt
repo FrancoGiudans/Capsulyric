@@ -43,8 +43,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.activity.compose.LocalActivity
@@ -111,6 +111,7 @@ import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.search.MiuixLookingForOtherSettings
 import com.example.islandlyrics.ui.miuix.search.OtherSettingLink
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -774,13 +775,12 @@ private fun TrackIdBottomSheet(
             }
             Spacer(modifier = Modifier.height(12.dp))
             TextField(
-                value = input,
-                onValueChange = {
+                state = rememberBoundTextFieldState(input) {
                     input = it
                     viewModel.clearTrackIdError()
                 },
                 label = stringResource(provider.trackIdLabelResId),
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 enabled = !isFetching,
                 keyboardOptions = KeyboardOptions(
                     autoCorrectEnabled = false,
@@ -791,14 +791,12 @@ private fun TrackIdBottomSheet(
                         KeyboardType.Number
                     },
                 ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (canFetch) {
-                            keyboard?.hide()
-                            viewModel.fetchLyricsById(provider, input)
-                        }
-                    },
-                ),
+                onKeyboardAction = {
+                    if (canFetch) {
+                        keyboard?.hide()
+                        viewModel.fetchLyricsById(provider, input)
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -957,18 +955,17 @@ private fun EditableMatchField(
             keyboard?.show()
         }
         TextField(
-            value = value,
-            onValueChange = onValueChange,
+            state = rememberBoundTextFieldState(value, onValueChange),
             label = label,
             useLabelAsPlaceholder = true,
             textStyle = textStyle,
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = {
+            onKeyboardAction = {
                 focusManager.clearFocus()
                 keyboard?.hide()
                 onFinish()
-            }),
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp)

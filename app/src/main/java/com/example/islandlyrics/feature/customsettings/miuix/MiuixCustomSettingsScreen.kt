@@ -58,6 +58,9 @@ import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.runtime.service.LyricService
 import com.example.islandlyrics.feature.main.MainActivity
+import com.example.islandlyrics.feature.main.miuix.MiuixHomeColorSettings
+import com.example.islandlyrics.feature.mediacontrol.miuix.MiuixMediaControlSettings
+import com.example.islandlyrics.feature.mediacontrol.miuix.MiuixMediaControlTopMenuBottomSheet
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.feature.customsettings.CustomSettingsAction
 import com.example.islandlyrics.feature.customsettings.RightManualLimitSetting
@@ -342,6 +345,7 @@ fun MiuixCustomSettingsScreen(
         mutableStateOf(uiState.homeLyricPreviewDisplayModes)
     }
     var showHomeLyricPreviewDialog by remember { mutableStateOf(false) }
+    var showMediaControlTopMenuSheet by remember { mutableStateOf(false) }
     var showRightCalibration by remember { mutableStateOf(false) }
     var monetEnabled by remember(uiState.monetEnabled) { mutableStateOf(uiState.monetEnabled) }
     var customThemeGlobalTintEnabled by remember(uiState.customThemeGlobalTintEnabled) {
@@ -517,7 +521,7 @@ fun MiuixCustomSettingsScreen(
                             val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
                             Column(modifier = Modifier.windowInsetsPadding(tabCutoutInsets)) {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                if (useSoftGlass && backdrop != null) {
+                                if (useSoftGlass) {
                                     GlassSegmentedTabRow(
                                         tabs = tabLabels,
                                         selectedIndex = pagerState.currentPage,
@@ -593,7 +597,15 @@ fun MiuixCustomSettingsScreen(
                                 "key_edge_highlight_texture", "key_navigation_bar_style" -> 2
                                 "key_predictive_back", "key_predictive_back_animation_mode",
                                 "key_predictive_back_animation", "key_edge_scroll_haptic" -> 4
-                                "key_home_lyric_preview" -> 6
+                                "key_home_lyric_preview", "key_home_lyric_color",
+                                "key_home_lyric_color_source", "key_home_lyric_custom_color",
+                                "key_home_progress_color", "key_home_progress_color_source",
+                                "key_home_progress_custom_color" -> 6
+                                "key_media_control_dialog", "key_media_control_top_menu",
+                                "key_media_control_top_menu_items", "key_media_control_lyric_color",
+                                "key_media_control_lyric_color_source", "key_media_control_lyric_custom_color",
+                                "key_media_control_progress_color", "key_media_control_progress_color_source",
+                                "key_media_control_progress_custom_color" -> 8
                                 else -> null
                             }
                             CustomSettingsTab.CAPSULE -> when (key) {
@@ -1879,6 +1891,23 @@ fun MiuixCustomSettingsScreen(
                                         modifier = settingModifier("key_home_lyric_preview"),
                                         onClick = { showHomeLyricPreviewDialog = true }
                                     )
+                                    MiuixHomeColorSettings(
+                                        prefs = prefs,
+                                        settingModifier = { settingModifier(it) },
+                                    )
+                                }
+                            }
+                            item { SmallTitle(text = stringResource(R.string.settings_media_control_dialog)) }
+                            item {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                                        .then(settingModifier("key_media_control_dialog")),
+                                ) {
+                                    MiuixMediaControlSettings(
+                                        prefs = prefs,
+                                        settingModifier = { settingModifier(it) },
+                                        onOpenTopMenuSheet = { showMediaControlTopMenuSheet = true },
+                                    )
                                 }
                             }
                             item {
@@ -2107,6 +2136,11 @@ fun MiuixCustomSettingsScreen(
                     }
                 )
             }
+            MiuixMediaControlTopMenuBottomSheet(
+                show = showMediaControlTopMenuSheet,
+                prefs = prefs,
+                onDismiss = { showMediaControlTopMenuSheet = false },
+            )
         }
     }
 }

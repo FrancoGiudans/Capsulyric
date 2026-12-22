@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -69,7 +70,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -113,6 +113,7 @@ import com.example.islandlyrics.integration.scrobble.ListeningSnapshot
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
+import com.example.islandlyrics.ui.miuix.MiuixSecureTextField
 import com.example.islandlyrics.ui.miuix.search.miuixSettingHighlight
 import com.example.islandlyrics.ui.miuix.blur.BlurOverlayIconDropdownMenu
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
@@ -125,6 +126,7 @@ import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.miuix.search.LocalRelatedSettingsNavigator
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -1002,11 +1004,19 @@ private fun MiuixCredentials(sync: ListeningSyncSettingsState) {
             else -> R.string.listenbrainz_token_note
         }), style = theme.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         if (lastFm) {
-            TextField(value = sync.apiKey, onValueChange = { sync.apiKey = it }, modifier = Modifier.fillMaxWidth(),
-                label = stringResource(R.string.lastfm_api_key), singleLine = true, enabled = !sync.busy)
-            TextField(value = sync.apiSecret, onValueChange = { sync.apiSecret = it }, modifier = Modifier.fillMaxWidth(),
-                label = stringResource(R.string.lastfm_api_secret), singleLine = true, enabled = !sync.busy,
-                visualTransformation = PasswordVisualTransformation())
+            TextField(
+                state = rememberBoundTextFieldState(sync.apiKey) { sync.apiKey = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(R.string.lastfm_api_key),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                enabled = !sync.busy,
+            )
+            MiuixSecureTextField(
+                state = rememberBoundTextFieldState(sync.apiSecret) { sync.apiSecret = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(R.string.lastfm_api_secret),
+                enabled = !sync.busy,
+            )
             if (sync.lastFmPending) TextButton(text = stringResource(R.string.lastfm_finish_connect),
                 onClick = sync::finishLastFmAuthorization, modifier = Modifier.fillMaxWidth(), enabled = canConnect,
                 colors = ButtonDefaults.textButtonColorsPrimary())
@@ -1027,9 +1037,12 @@ private fun MiuixCredentials(sync: ListeningSyncSettingsState) {
                 modifier = Modifier.fillMaxWidth(), enabled = !sync.offline,
             )
         } else {
-            TextField(value = sync.token, onValueChange = { sync.token = it }, modifier = Modifier.fillMaxWidth(),
-                label = stringResource(R.string.listenbrainz_token), singleLine = true, enabled = !sync.busy,
-                visualTransformation = PasswordVisualTransformation())
+            MiuixSecureTextField(
+                state = rememberBoundTextFieldState(sync.token) { sync.token = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = stringResource(R.string.listenbrainz_token),
+                enabled = !sync.busy,
+            )
             TextButton(
                 text = stringResource(R.string.listenbrainz_verify), onClick = sync::verifyListenBrainz,
                 modifier = Modifier.fillMaxWidth(),

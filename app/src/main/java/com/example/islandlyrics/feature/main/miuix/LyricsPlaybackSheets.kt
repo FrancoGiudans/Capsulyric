@@ -38,6 +38,7 @@ import com.example.islandlyrics.ui.miuix.blur.rememberMiuixOverlayBackdrop
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
@@ -58,6 +59,7 @@ internal fun LyricsPlaybackSettingsSheet(
     onDismiss: () -> Unit,
     onDismissFinished: () -> Unit,
     onOpenOnlineLyricRematch: (() -> Unit)?,
+    onOpenOledClockMode: (() -> Unit)? = null,
 ) {
     val backdrop = rememberMiuixOverlayBackdrop(playbackBackdrop)
     val useGlassSurface = isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()
@@ -75,20 +77,29 @@ internal fun LyricsPlaybackSettingsSheet(
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (onOpenOnlineLyricRematch != null) {
-                if (useGlassSurface) {
-                    GlassCard(Modifier.fillMaxWidth()) {
+            if (onOpenOledClockMode != null || onOpenOnlineLyricRematch != null) {
+                val actionContent: @Composable () -> Unit = {
+                    if (onOpenOledClockMode != null) {
+                        ArrowPreference(
+                            title = stringResource(R.string.lyrics_playback_oled_clock),
+                            summary = stringResource(R.string.lyrics_playback_oled_clock_summary),
+                            onClick = onOpenOledClockMode,
+                        )
+                    }
+                    if (onOpenOnlineLyricRematch != null) {
                         ArrowPreference(
                             title = stringResource(R.string.online_lyric_rematch_entry),
                             onClick = onOpenOnlineLyricRematch,
                         )
                     }
+                }
+                if (useGlassSurface) {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        actionContent()
+                    }
                 } else {
                     Card(Modifier.fillMaxWidth()) {
-                        ArrowPreference(
-                            title = stringResource(R.string.online_lyric_rematch_entry),
-                            onClick = onOpenOnlineLyricRematch,
-                        )
+                        actionContent()
                     }
                 }
             }
@@ -99,6 +110,16 @@ internal fun LyricsPlaybackSettingsSheet(
             } else {
                 Card(Modifier.fillMaxWidth()) {
                     LyricsPlaybackSettings(prefs, renderInRootScaffold = false)
+                }
+            }
+            SmallTitle(text = stringResource(R.string.lyrics_playback_oled_clock))
+            if (useGlassSurface) {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    LyricsPlaybackOledClockSettings(prefs, renderInRootScaffold = false)
+                }
+            } else {
+                Card(Modifier.fillMaxWidth()) {
+                    LyricsPlaybackOledClockSettings(prefs, renderInRootScaffold = false)
                 }
             }
         }

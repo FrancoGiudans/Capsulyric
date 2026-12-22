@@ -173,7 +173,7 @@ internal fun OobePermissionsStep(
                             text = stringResource(R.string.dialog_btn_understand),
                             onClick = {
                                 showListenerScopeDialog = false
-                                runCatching {
+                                val _ = runCatching {
                                     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                                 }
                             },
@@ -245,7 +245,7 @@ internal fun OobePermissionsStep(
                     if (!listenerGranted) {
                         showListenerScopeDialog = true
                     } else {
-                        runCatching {
+                        val _ = runCatching {
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         }
                     }
@@ -317,7 +317,7 @@ internal fun OobePermissionsStep(
                     }
                     runCatching { context.startActivity(intent) }
                         .onFailure {
-                            runCatching {
+                            val _ = runCatching {
                                 context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                             }
                         }
@@ -335,7 +335,7 @@ internal fun OobePermissionsStep(
                         )
                     },
                     onClick = {
-                        runCatching { context.startActivity(autostartIntent) }
+                        val _ = runCatching { context.startActivity(autostartIntent) }
                     }
                 )
             }

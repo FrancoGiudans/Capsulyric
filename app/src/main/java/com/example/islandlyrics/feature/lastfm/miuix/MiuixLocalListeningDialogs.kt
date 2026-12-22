@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,7 @@ import com.example.islandlyrics.ui.miuix.blur.BlurOverlayIconDropdownMenu
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.search.LocalRelatedSettingsNavigator
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
@@ -414,10 +416,9 @@ internal fun MiuixLocalProfileSheet(state: ListeningSyncSettingsState) {
                 )
             }
             TextField(
-                value = state.localProfileNameDraft,
-                onValueChange = { state.localProfileNameDraft = it },
+                state = rememberBoundTextFieldState(state.localProfileNameDraft) { state.localProfileNameDraft = it },
                 label = stringResource(R.string.local_listening_username_label),
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(

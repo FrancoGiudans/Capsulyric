@@ -21,8 +21,9 @@ class LrcApiLyricProviderTest {
         val result = fetch("[00:01.000]<00:01.000>Hello <00:02.000>world<00:03.000>")
 
         assertTrue(result.hasSyllable)
-        assertEquals("Hello world", result.parsedLines!!.single().text)
-        assertEquals(2, result.parsedLines!!.single().syllables!!.size)
+        val line = result.parsedLines!!.single()
+        assertEquals("Hello world", line.text)
+        assertEquals(2, line.syllables!!.size)
         assertTrue(displayState(result).useSyllableScrolling)
     }
 
@@ -49,8 +50,9 @@ class LrcApiLyricProviderTest {
         val result = fetch("[1000,1000]<0,500,0>你<500,500,0>好")
 
         assertTrue(result.hasSyllable)
-        assertEquals("你好", result.parsedLines!!.single().text)
-        assertEquals(listOf(1_000L, 1_500L), result.parsedLines!!.single().syllables!!.map { it.startTime })
+        val line = result.parsedLines!!.single()
+        assertEquals("你好", line.text)
+        assertEquals(listOf(1_000L, 1_500L), line.syllables!!.map { it.startTime })
     }
 
     private fun displayState(result: OnlineLyricFetcher.LyricResult) =

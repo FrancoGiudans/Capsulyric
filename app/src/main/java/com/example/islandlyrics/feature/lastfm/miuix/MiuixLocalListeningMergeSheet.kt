@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -74,6 +75,7 @@ import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackHandler
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -558,10 +560,9 @@ internal fun MiuixLocalMergeModals(merge: LocalListeningMergeState) {
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
                 TextField(
-                    value = picker.query,
-                    onValueChange = merge::updatePickerQuery,
+                    state = rememberBoundTextFieldState(picker.query, merge::updatePickerQuery),
                     label = stringResource(R.string.local_merge_picker_search),
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Box(Modifier.fillMaxWidth().height(300.dp)) {
@@ -633,27 +634,24 @@ internal fun MiuixLocalMergeModals(merge: LocalListeningMergeState) {
                     )
                 }
                 TextField(
-                    value = confirm.displayName,
-                    onValueChange = { merge.updateConfirmText(name = it) },
+                    state = rememberBoundTextFieldState(confirm.displayName) { merge.updateConfirmText(name = it) },
                     label = stringResource(R.string.local_merge_field_name),
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (confirm.kind != LocalMergeKind.ARTIST) {
                     TextField(
-                        value = confirm.displayArtist,
-                        onValueChange = { merge.updateConfirmText(artist = it) },
+                        state = rememberBoundTextFieldState(confirm.displayArtist) { merge.updateConfirmText(artist = it) },
                         label = stringResource(R.string.local_merge_field_artist),
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 if (confirm.kind == LocalMergeKind.SONG) {
                     TextField(
-                        value = confirm.displayAlbum,
-                        onValueChange = { merge.updateConfirmText(album = it) },
+                        state = rememberBoundTextFieldState(confirm.displayAlbum) { merge.updateConfirmText(album = it) },
                         label = stringResource(R.string.local_merge_field_album),
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -696,27 +694,24 @@ internal fun MiuixLocalMergeModals(merge: LocalListeningMergeState) {
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextField(
-                    value = rename.displayName,
-                    onValueChange = { merge.updateRenameText(name = it) },
+                    state = rememberBoundTextFieldState(rename.displayName) { merge.updateRenameText(name = it) },
                     label = stringResource(R.string.local_merge_field_name),
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (rename.kind != LocalMergeKind.ARTIST) {
                     TextField(
-                        value = rename.displayArtist,
-                        onValueChange = { merge.updateRenameText(artist = it) },
+                        state = rememberBoundTextFieldState(rename.displayArtist) { merge.updateRenameText(artist = it) },
                         label = stringResource(R.string.local_merge_field_artist),
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 if (rename.kind == LocalMergeKind.SONG) {
                     TextField(
-                        value = rename.displayAlbum,
-                        onValueChange = { merge.updateRenameText(album = it) },
+                        state = rememberBoundTextFieldState(rename.displayAlbum) { merge.updateRenameText(album = it) },
                         label = stringResource(R.string.local_merge_field_album),
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

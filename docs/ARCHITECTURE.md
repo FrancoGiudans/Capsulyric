@@ -1,7 +1,7 @@
 # Architecture
 
-> **Document Status (文档状态)**: Updated on `2026-12-06` · Based on commit `f7caf06b` (branch `fix/settings-bottom-padding-jump`).  
-> 更新于 `2026-12-06` · 对应代码基线 `f7caf06b`（`fix/settings-bottom-padding-jump` 分支）。
+> **Document Status (文档状态)**: Updated on `2026-12-22` · Based on commit `09651178` (branch `ui/miuixnl`).  
+> 更新于 `2026-12-22` · 对应代码基线 `09651178`（`ui/miuixnl` 分支）。
 
 This document describes the current package boundaries and runtime data flow for Capsulyric.
 
@@ -35,12 +35,17 @@ com.example.islandlyrics/
                 media action control & Media3 visibility bridge, app launcher, notification policy,
                 and render-mode coordination.
   feature/      Screen-level business features, ViewModels/contracts, and per-screen UI (Home,
-                Full-screen Playback, Apple Music, Custom Settings, Parser Rules, Settings, etc.).
-  ui/           Reusable UI, adaptive layout (landscape/multi-size), themes (Material/Miuix),
+                Full-screen Playback & OLED Desktop Clock, independent Full-screen Playback Settings,
+                Listening Sync & Local Listening Profile under feature/lastfm/, Apple Music,
+                Custom Settings, Parser Rules, Settings, Privacy Notice, 6-step OOBE wizard, etc.).
+  ui/           Reusable UI, adaptive layout (landscape/multi-size), themes (Material 3 Expressive/Miuix),
+                Material Expressive containers & settings controls, shared BoundTextFieldState,
+                Miuix shared controls (HyperOsMediaSeekBar, MiuixSecureTextField, MiuixVisualStyleSelector),
                 navigation hosts, overlay renderers (Capsule, Super Island with Calibration Wizard,
                 Desktop Floating Lyrics), and view helpers.
   integration/  External or privileged API bridges: Apple Music secure store, Last.fm scrobbler,
-                and Shizuku/system privileged integrations.
+                ListenBrainz (with offline pending queue & JobService), unified listening sync &
+                on-device listening archive (integration/scrobble/), and Shizuku/system privileged integrations.
   rules/        Parser-rule models, matching helpers, and rule-management support.
 ```
 
@@ -133,6 +138,8 @@ runtime/
   media/ProgressSyncController.kt          # Progress sync & timing estimation for lyric display
   memory/FairMemoryManager.kt              # OEM fair-memory (Android 16+) integration
   metadata/AppNameResolver.kt              # Resolves playing-app display name
+  metadata/MediaMetadataLyricParser.kt     # Stateful per-package parser distinguishing dynamic
+                                           # notification/metadata lyrics from real title/artist (incl. mid-track attach)
   metadata/MetadataLyricFetchCoordinator.kt# Coordinates lyric fetch from metadata
   metadata/StaticLyricDetector.kt          # Detects static/embedded lyrics
   playingapp/NewPlayingAppActionReceiver.kt# Receiver for "open playing app" action
@@ -144,43 +151,79 @@ runtime/
 integration/
   applemusic/AppleMusicSecureStore.kt      # Secure token & cookie storage for Apple Music web login
   lastfm/                                  # Last.fm client, credentials, scrobble manager, secure store
+  listenbrainz/                            # ListenBrainz API client, secure store, offline queue & upload JobService
+    ListenBrainzApiClient.kt               # ListenBrainz HTTP API client
+    ListenBrainzPendingQueue.kt            # Offline pending queue for deferred scrobbles
+    ListenBrainzSecureStore.kt             # Token & consent secure storage
+    ListenBrainzUploadJobService.kt        # JobService draining ListenBrainzPendingQueue
+  scrobble/                                # Unified listening sync & on-device listening archive
+    ListeningSyncManager.kt                # Coordinates Last.fm, ListenBrainz & local history recording
+    LocalListeningHistoryRepository.kt     # On-device listening archive repository
+    LocalListeningCanonicalizer.kt         # Canonicalizes track/artist identities for local stats
+    LocalListeningMergeStore.kt            # Manual/auto entity merge & exclusion rules store
+    LocalListeningProfileStore.kt          # Local profile metadata & avatar crop transform store
+    ListeningCoverStore.kt                 # Local album-cover cache store for listening archive
+    ListeningHistoryQueries.kt             # Paged queries & grouping for local history
+    ListeningHistoryTransfer.kt            # Cross-source transfer (Apple Music / ListenBrainz / device)
+    ListeningSyncReadRepository.kt         # Read repository for charts, footprints & history views
+    ListeningSyncSnapshotStore.kt          # Cached snapshots for listening sync state
+    ListeningFootprintStore.kt             # Persisted listening footprints & artist maps
+    ListeningFootprintStats.kt             # Footprint statistics, milestones & memory aggregation
+    ListeningFootprintSync.kt              # Footprint export/download/import sync controller
+    ListeningDatabaseBackup.kt             # Listening database backup/restore support
+    AppleMusicHistoryImporter.kt           # Apple Music exported play-history importer
   shizuku/                                 # Shizuku hook, privileged service, firewall compat, xmsf helper
 feature/
   applemusic/                              # Apple Music settings & web login flow (Material + Miuix)
   cache/                                   # Cache management page & entry search (Material + Miuix)
   customsettings/                          # Personalization: App UI / Capsule Notification /
-                                           # Desktop (floating) lyrics & right-side calibration
+                                           # Desktop (floating) lyrics, independent Full-screen Playback settings
+                                           # (FullscreenPlaybackSettingsScreen.kt / MiuixFullscreenPlaybackSettingsScreen.kt),
+                                           # & right-side calibration
   diagnostics/                             # Diagnostics tool page (Material + Miuix)
-  faq/                                     # FAQ page (Material + Miuix)
+  faq/                                     # FAQ page (Material + Miuix) with shared FaqContent.kt
   lab/                                     # Laboratory page & experimental toggles (Material + Miuix)
-  lastfm/                                  # Last.fm scrobbling settings page (Material + Miuix)
+  lastfm/                                  # Listening Sync & Local Listening Profile hub (Last.fm, ListenBrainz,
+                                           # on-device charts/footprints, merge rules, avatar crop, history transfer,
+                                           # Apple Music import; Material + Miuix)
   licenses/OpenSourceLicensesActivity.kt   # Open-source licenses page
   locallyrics/                             # Local lyric directory management (Material + Miuix)
   logviewer/                               # Developer log viewer page (Material + Miuix)
   lyric/LyricExportMessage.kt              # Shared lyric-export result message
-  main/                                    # MainActivity + home screen + lyric preview +
-                                           # Miuix full-screen playback screen, share card exporter & single-line loop
-  mediacontrol/                            # Media-control popup (transparent activity with word-by-word progress)
+  main/                                    # MainActivity + Material/Miuix home screens + lyric preview +
+                                           # full-screen playback (opened from both UI styles) with OLED desktop clock
+                                           # (LyricsPlaybackOledClock.kt), home color config (MiuixHomeColorPreferences.kt,
+                                           # MiuixHomeColorSettings.kt), share card exporter & single-line loop
+  mediacontrol/                            # Media-control popup (transparent activity with word-by-word progress),
+                                           # Miuix popup config (MiuixMediaControlPreferences.kt, MiuixMediaControlSettings.kt)
   navigation/TopLevelNavigation.kt         # Top-level destinations (Home/Rules/Settings) & navigation bars
   onlinelyricdebug/                        # Online-lyric rematch/debug page (Material + Miuix)
-  oobe/                                    # First-run onboarding & restore (Miuix)
+  oobe/                                    # 6-step Miuix onboarding wizard & restore (OobeActivity.kt, OobeWizardState.kt,
+                                           # miuix/MiuixOobeScreen.kt, MiuixOobeScaffold.kt, OobeWelcomeStep.kt,
+                                           # OobeFeaturesBentoStep.kt, OobePermissionsStep.kt, OobePlayerWizardStep.kt,
+                                           # OobePersonalizationStep.kt, OobeReadyStep.kt)
   parserrule/                              # Parser-rule list/editor/source-config pages (Material + Miuix)
+  privacy/PrivacyNotice.kt                 # Shared privacy summary dialog & docs/PRIVACY.md link handler
   settings/                                # Settings page + About/Community/Third-party import dialogs/search
   update/                                  # Update changelog dialog + markdown parsing
 ui/
+  BoundTextFieldState.kt                   # Shared TextFieldState bridge helper
   adaptive/                                # Responsive layout tokens (AppWindowLayout) & AdaptiveContainers
+  material/SettingsControls.kt             # Expanded-only bottom sheet state & settings slider controls
   material/blur/MaterialBlur.kt            # Material blur helpers (self-wrapped from miuix-blur)
   material/search/MaterialSettingHighlight.kt # Material settings search target highlight
+  miuix/HyperOsMediaSeekBar.kt             # Shared collapsible media seekbar component
+  miuix/MiuixSecureTextField.kt            # Miuix secure password/token input field
   miuix/                                   # Miuix wrappers: blur (dialog/sheet/scaffold/topbar/
-                                           # popup/backdrop/navbar/snackbar/visual-style selector + miuix-glass), effects, navigation,
-                                           # preference, reorderable panel, search highlight, theme
+                                           # popup/backdrop/navbar/snackbar/MiuixVisualStyleSelector + miuix-glass),
+                                           # effects, navigation, preference, reorderable panel, search highlight, theme
   navigation/                              # BaseActivity, PredictiveBack*, PageStackHost,
                                            # MiuixNavPageStackHost, OverlaySheetHost, MiuixNavOverlaySheetHost, PageExpansion
   overlay/capsule/                         # Live Update capsule renderer (handler/config/intent/render)
   overlay/config/                          # Shared overlay render config (render mode, color mode, defaults)
   overlay/display/                         # Display manager, text-window calc, album-art color,
                                            # timing-gap resolver, display state
-  overlay/floating/                        # Floating lyrics window (renderer, chrome, content view,
+  overlay/floating/                        # Floating lyrics window (renderer, chrome, content view, display config,
                                            # draggable frame layout, Miuix panel, permission, timeline, visibility)
   overlay/model/                           # LyricPresentation, UIState, WordProgressCalculator, SecondaryTextMode
   overlay/superisland/                     # Super Island renderer (handler, cache, calibration wizard,
@@ -188,7 +231,8 @@ ui/
   overlay/superisland/calibration/         # Right-side lyric guidance calibration: wizard, overlay, stores & resolvers
   overlay/views/OutlineTextView.kt         # Outlined text view with word-level highlight & visual centering
   preview/SettingsPreviewUtils.kt          # Settings preview helpers (Compose preview)
-  theme/material/                          # AppTheme, MaterialTopBarStyle
+  theme/material/                          # AppTheme, MaterialTopBarStyle,
+                                           # MaterialExpressiveContainers.kt (M3 Expressive segmented cards & switches)
 ```
 
 ### Debug source set (`app/src/debug/java/com/example/islandlyrics/`)
@@ -218,14 +262,17 @@ hidden-api/                        # compileOnly module: hidden-system AIDL stub
   src/main/java/android/net/IConnectivityManager.java
   src/main/java/android/os/INetworkManagementService.java
 gradle/
-  libs.versions.toml               # Version catalog (AGP 9.5.1, Kotlin 2.5.0-RC, Miuix 0.9.5-rc05)
+  libs.versions.toml               # Version catalog (AGP 9.5.1, Kotlin 2.5.0-RC, Compose BOM 2026.09.00,
+                                   # Material 3 1.5.0, Miuix 0.9.5-rc06)
   scripts/versioning.gradle        # Version name/code derivation
   scripts/signing.gradle           # Signing configuration
-  scripts/android-app.gradle       # Shared Android app options (Java 26 source / Java 27 target bytecode)
+  scripts/android-app.gradle       # Shared Android app options (default Java 26 source / Java 27 target;
+                                   # optional -PcomposePreviewJvmTarget for Compose Preview JVM target compatibility)
   wrapper/                         # Gradle wrapper
 docs/                              # ARCHITECTURE.md, PRIVACY.md
-.github/workflows/                 # CI: main/develop build, changelog release, pr check, issue labeler
-screenshots/  perf-artifacts/      # UI screenshots and performance artifacts
+.github/                           # PULL_REQUEST_TEMPLATE.md, workflows/ (main/develop build, changelog release,
+                                   # pr_check.yml running ./gradlew testDebugUnitTest on code changes, issue labeler)
+screenshots/                       # UI screenshots used for verification
 ```
 
 ## Feature & Page Map (功能/页面文件归属)
@@ -236,8 +283,8 @@ For Miuix, `PageStackHost` delegates PageSpecific navigation to `MiuixNavPageSta
 
 | Page (EN / CN) | Entry point | State / contract | Material screen | Miuix screen | Backing logic / notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Home (首页) | `feature/main/MainActivity.kt` (launcher alias target; also `capsulyric://settings` deep link) | — | `feature/main/material/MainScreen.kt` | `feature/main/miuix/MiuixMainScreen.kt` | Lyric preview: `HomeLyricPreviewDisplay.kt`, word highlight: `HomeLyricPreviewHighlight.kt`; media sessions & launcher: `HomeMediaSessions.kt`, `runtime/media/MediaAppLauncher.kt`; hosts in-activity pages (`AppPage`) |
-| Full-Screen Lyrics Playback & Share (全屏歌词播放与卡片分享) | in-app page (`AppPage.LyricsPlayback`) opened from Home lyric preview | `feature/main/miuix/LyricsPlaybackState.kt`, `LyricsPlaybackPreferences.kt` | — | `feature/main/miuix/MiuixLyricsPlaybackScreen.kt` | Fluid background & blur (`LyricsPlaybackBackground.kt`, `LyricsPlaybackEffects.kt`), single-line loop (`LyricsPlaybackLoop.kt`), lyric selection (`LyricSelection.kt`, `LyricSelectionSheet.kt`), card rendering & export (`LyricShareCardRenderer.kt`, `LyricShareExporter.kt`), playback settings (`LyricsPlaybackSheets.kt`, `LyricsPlaybackSettings.kt`) |
+| Home (首页) | `feature/main/MainActivity.kt` (launcher alias target; also `capsulyric://settings` deep link) | — | `feature/main/material/MainScreen.kt` | `feature/main/miuix/MiuixMainScreen.kt` | Full-screen playback entry button in lyric preview card on both Material & Miuix; lyric preview (`HomeLyricPreviewDisplay.kt`, word highlight: `HomeLyricPreviewHighlight.kt`) with intro/interlude dot animations & next-line preview; Miuix long-lyric hybrid layout with word-by-word follow scrolling, collapsible seekbar (`ui/miuix/HyperOsMediaSeekBar.kt`) with elapsed/remaining times, and home color config (`MiuixHomeColorPreferences.kt`, `MiuixHomeColorSettings.kt`); media sessions & launcher (`HomeMediaSessions.kt`, `runtime/media/MediaAppLauncher.kt`); hosts in-activity pages (`AppPage`) |
+| Full-Screen Lyrics Playback & Share (全屏歌词播放与卡片分享) | in-app page (`AppPage.LyricsPlayback`) opened from both Material & Miuix Home lyric previews | `feature/main/miuix/LyricsPlaybackState.kt`, `LyricsPlaybackPreferences.kt` | — | `feature/main/miuix/MiuixLyricsPlaybackScreen.kt` | Fluid background & blur (`LyricsPlaybackBackground.kt`, `LyricsPlaybackEffects.kt`), orientation toggle & OLED desktop clock mode with burn-in offset and analog/digital styles (`LyricsPlaybackOledClock.kt`), single-line loop (`LyricsPlaybackLoop.kt`), lyric selection (`LyricSelection.kt`, `LyricSelectionSheet.kt`), card rendering & export (`LyricShareCardRenderer.kt`, `LyricShareExporter.kt`), playback settings (`LyricsPlaybackSheets.kt`, `LyricsPlaybackSettings.kt`) |
 | Apple Music (Apple Music 设置与网页登录) | `feature/applemusic/AppleMusicSettingsActivity.kt` + in-app page (`AppPage.AppleMusic`) / `AppleMusicLoginActivity.kt` | — | `feature/applemusic/material/AppleMusicSettingsScreen.kt`, `AppleMusicWebLoginScreen.kt` | `feature/applemusic/miuix/MiuixAppleMusicSettingsScreen.kt`, `MiuixAppleMusicWebLoginScreen.kt` | Web login helper (`AppleMusicWebLoginHelper.kt`), secure token store (`integration/applemusic/AppleMusicSecureStore.kt`), provider (`lyrics/online/provider/AppleMusicLyricProvider.kt`, `AppleMusicIsrc.kt`) |
 | Rules (规则) | `feature/parserrule/ParserRuleActivity.kt` + in-app page (`AppPage.ParserRules`) | — | `feature/parserrule/material/ParserRuleScreen.kt` | `feature/parserrule/miuix/MiuixParserRuleScreen.kt` | Uses `rules/ParserRuleHelper.kt` |
 | Rule Editor (编辑) | `feature/parserrule/ParserRuleEditorActivity.kt` + in-app page (`AppPage.ParserRuleEditor`) | `feature/parserrule/ParserRuleEditorShared.kt` | `feature/parserrule/material/ParserRuleEditorScreen.kt` | `feature/parserrule/miuix/MiuixParserRuleEditorScreen.kt` | Per-source enable/disable of online lyrics; supports template creation |
@@ -246,18 +293,19 @@ For Miuix, `PageStackHost` delegates PageSpecific navigation to `MiuixNavPageSta
 | Community & About (公告与投票与关于) | in-app page (`AppPage.Community`) | — | `feature/settings/material/CommunityScreen.kt` | `feature/settings/miuix/MiuixCommunityScreen.kt` | Data: `core/feed/CommunityFeedRepository.kt`, `CommunityFeedActionHandler.kt` |
 | About (关于) | `feature/settings/AboutActivity.kt` + in-app page (`AppPage.About`) | — | `feature/settings/material/AboutScreen.kt` | `feature/settings/miuix/MiuixAboutScreen.kt` | Update check: `core/update/UpdateChecker.kt`; update UI: `feature/update/` |
 | Open Source Licenses (开源许可) | `feature/licenses/OpenSourceLicensesActivity.kt` | — | (AboutLibraries-based) | (AboutLibraries-based) | Depends on `com.mikepenz.aboutlibraries` |
-| Personalization (个性化设置) | `feature/customsettings/CustomSettingsActivity.kt` + in-app page (`AppPage.CustomSettings`, `AppPage.CapsuleNotification`, `AppPage.DesktopLyrics`) | `feature/customsettings/CustomSettingsContract.kt`, `CustomSettingsViewModel.kt` | `feature/customsettings/material/CustomSettingsScreen.kt` (also defines `AppUiScreen`, `CapsuleNotificationScreen`, `DesktopLyricsScreen`) | `feature/customsettings/miuix/MiuixCustomSettingsScreen.kt` (defines `MiuixAppUiScreen`, `MiuixCapsuleNotificationScreen`, `MiuixDesktopLyricsScreen`) | Customization for App UI, capsule notification, desktop floating lyrics, and Super Island right-side calibration (`RightCalibrationSheet.kt`, `RightManualLimitSetting.kt`, `MiuixRightCalibrationContent.kt`) |
+| Personalization (个性化设置) | `feature/customsettings/CustomSettingsActivity.kt` + in-app pages (`AppPage.CustomSettings`, `AppPage.CapsuleNotification`, `AppPage.DesktopLyrics`, `AppPage.FullscreenPlayback`) | `feature/customsettings/CustomSettingsContract.kt`, `CustomSettingsViewModel.kt` | `feature/customsettings/material/CustomSettingsScreen.kt` (also defines `AppUiScreen`, `CapsuleNotificationScreen`, `DesktopLyricsScreen`) | `feature/customsettings/miuix/MiuixCustomSettingsScreen.kt` (defines `MiuixAppUiScreen`, `MiuixCapsuleNotificationScreen`, `MiuixDesktopLyricsScreen`) | Customization for App UI (`ui/miuix/blur/MiuixVisualStyleSelector.kt`), home lyric/seekbar colors (`feature/main/miuix/MiuixHomeColorSettings.kt`), media-control popup (`feature/mediacontrol/miuix/MiuixMediaControlSettings.kt`), capsule notification, desktop floating lyrics, and Super Island right-side calibration (`RightCalibrationSheet.kt`, `RightManualLimitSetting.kt`, `MiuixRightCalibrationContent.kt`) |
+| Full-Screen Playback Settings (全屏播放页设置) | in-app page (`AppPage.FullscreenPlayback`) | `feature/main/miuix/LyricsPlaybackPreferences.kt` | `feature/customsettings/material/FullscreenPlaybackSettingsScreen.kt` | `feature/customsettings/miuix/MiuixFullscreenPlaybackSettingsScreen.kt` | Standalone full-screen lyrics playback configuration split from Personalization |
 | Floating Lyrics Settings (桌面歌词设置) | in-app sub-page / `AppPage.DesktopLyrics` | — | `feature/customsettings/material/FloatingLyricsSettingsSubScreen.kt` | `feature/customsettings/miuix/MiuixFloatingLyricsSettingsSubScreen.kt` | Real-time preview: `FloatingLyricsSettingsPreview.kt`; editable color section: `material/MaterialEditableColorSection.kt`, `miuix/MiuixEditableColorSection.kt` |
 | Cache Management (缓存管理) | `feature/cache/CacheManagementActivity.kt` + in-app page (`AppPage.CacheManagement`) | `feature/cache/CacheManagementViewModel.kt`, `feature/cache/CacheEntrySearch.kt` | `feature/cache/material/CacheManagementScreen.kt` | `feature/cache/miuix/MiuixCacheManagementScreen.kt` | Operates on `lyrics/cache/OnlineLyricCacheStore.kt`, `core/cache/AppImageCacheManager.kt` |
 | Diagnostics (诊断工具) | `feature/diagnostics/DiagnosticsActivity.kt` + in-app page (`AppPage.Diagnostics`) | — | `feature/diagnostics/material/DiagnosticsScreen.kt` | `feature/diagnostics/miuix/MiuixDiagnosticsScreen.kt` | Exposes logs, service state, lab entry |
 | Log Viewer (开发者日志) | `feature/logviewer/LogViewerActivity.kt` + in-app page (`AppPage.LogViewer`) | — | `feature/logviewer/material/LogViewerScreen.kt` | `feature/logviewer/miuix/MiuixLogViewerScreen.kt` | Reads `core/logging/LogManager.kt` |
 | Laboratory (实验室) | `feature/lab/LabActivity.kt` + in-app page (`AppPage.Lab`) | — | `feature/lab/material/LabScreen.kt` | `feature/lab/miuix/MiuixLabScreen.kt` | Flags: `core/settings/LabFeatureManager.kt` |
 | Online Lyric Rematch (在线歌词重匹配) | `feature/onlinelyricdebug/OnlineLyricDebugActivity.kt` + in-app page (`AppPage.OnlineLyricDebug`) | `feature/onlinelyricdebug/OnlineLyricDebugViewModel.kt` | `feature/onlinelyricdebug/material/OnlineLyricDebugScreen.kt` | `feature/onlinelyricdebug/miuix/MiuixOnlineLyricDebugScreen.kt` | Drives `lyrics/online/OnlineLyricFetcher.kt` with live search term overrides |
-| Last.fm | `feature/lastfm/LastFmSettingsActivity.kt` + in-app page (`AppPage.LastFm`) | — | `feature/lastfm/material/LastFmSettingsScreen.kt` | `feature/lastfm/miuix/MiuixLastFmSettingsScreen.kt` | Backend: `integration/lastfm/` (client, scrobble manager, secure store) |
+| Listening Sync & Local Profile (听歌同步与本机听歌档案 — Last.fm / ListenBrainz / 本机档案) | `feature/lastfm/LastFmSettingsActivity.kt` + in-app page (`AppPage.LastFm`) | `feature/lastfm/ListeningSyncSettingsState.kt`, `feature/lastfm/LocalListeningMergeState.kt` | `feature/lastfm/material/LastFmSettingsScreen.kt`, `MaterialListeningFootprint.kt`, `MaterialLocalListeningDialogs.kt`, `MaterialLocalListeningMergeSheet.kt` | `feature/lastfm/miuix/MiuixLastFmSettingsScreen.kt`, `MiuixListeningFootprint.kt`, `MiuixLocalListeningDialogs.kt`, `MiuixLocalListeningMergeSheet.kt` | Backend: `integration/scrobble/`, `integration/lastfm/`, `integration/listenbrainz/` (charts, footprints, cover store, entity merge rules, avatar crop via `LocalAvatarCrop.kt`, database backup, Apple Music history import, offline retry queue) |
 | Lyrics Directories (歌词目录) | `feature/settings/LocalLyricDirectoriesSection.kt` (settings) + `feature/locallyrics/LocalLyricDirectoryActivity.kt` (per-directory) + in-app pages (`AppPage.LocalLyricDirectories`, `AppPage.LocalLyricDirectory`) | — | `feature/settings/material/LocalLyricDirectoriesScreen.kt`, `feature/locallyrics/material/LocalLyricDirectoryScreen.kt` | `feature/settings/miuix/MiuixLocalLyricDirectoriesScreen.kt`, `feature/locallyrics/miuix/MiuixLocalLyricDirectoryScreen.kt` | Uses `lyrics/local/LocalLyricDirectoryManager.kt` |
-| FAQ | `feature/faq/FAQActivity.kt` + in-app page (`AppPage.Faq`) | — | `feature/faq/material/FAQScreen.kt` | `feature/faq/miuix/MiuixFAQScreen.kt` | Static Q&A content |
-| OOBE (首次引导) | `feature/oobe/OobeActivity.kt` | — | — | `feature/oobe/miuix/MiuixOobeScreen.kt` | First-run welcome/permissions and backup restore; always uses Miuix |
-| Media Control (媒体控制弹窗) | `feature/mediacontrol/MediaControlActivity.kt` (transparent, singleInstance) | — | `feature/mediacontrol/material/MediaControlDialog.kt` | `feature/mediacontrol/miuix/MiuixMediaControlDialog.kt` | Commands via `runtime/media/LyricMediaCommandRouter.kt`; word-by-word progress display |
+| FAQ | `feature/faq/FAQActivity.kt` + in-app page (`AppPage.Faq`) | — | `feature/faq/material/FAQScreen.kt` | `feature/faq/miuix/MiuixFAQScreen.kt` | Shared Q&A content in `feature/faq/FaqContent.kt` |
+| OOBE (首次引导) | `feature/oobe/OobeActivity.kt` | `feature/oobe/OobeWizardState.kt` | — | `feature/oobe/miuix/MiuixOobeScreen.kt`, `MiuixOobeScaffold.kt`, `Oobe{Welcome,FeaturesBento,Permissions,PlayerWizard,Personalization,Ready}Step.kt` | 6-step wizard (Welcome / Features Bento / Permissions / Player Wizard / Personalization / Ready) with backup restore & privacy dialog (`feature/privacy/PrivacyNotice.kt`); always uses Miuix |
+| Media Control (媒体控制弹窗) | `feature/mediacontrol/MediaControlActivity.kt` (transparent, singleInstance) | `feature/mediacontrol/miuix/MiuixMediaControlPreferences.kt` | `feature/mediacontrol/material/MediaControlDialog.kt` | `feature/mediacontrol/miuix/MiuixMediaControlDialog.kt` | Commands via `runtime/media/LyricMediaCommandRouter.kt`; `ui/miuix/HyperOsMediaSeekBar.kt` word-by-word progress; popup settings (`MiuixMediaControlSettings.kt`), customizable quick-action icons & persisted MiPlay shortcut config |
 | Update Dialog (更新弹窗) | shown from Home/About | — | `feature/update/material/UpdateDialog.kt` | `feature/update/miuix/MiuixUpdateDialog.kt` | Changelog parsing: `feature/update/UpdateParser.kt`, `feature/update/UpdateMarkdown.kt` |
 
 Shared activity plumbing (theme wrappers, predictive back, page-stack host): `ui/navigation/BaseActivity.kt`, `ui/navigation/PredictiveBackActivity.kt`, `ui/navigation/PredictiveBackAnimation.kt`, `ui/navigation/PageStackHost.kt`, `ui/navigation/MiuixNavPageStackHost.kt`, `ui/navigation/OverlaySheetHost.kt`, `ui/navigation/MiuixNavOverlaySheetHost.kt`, `ui/navigation/PageExpansion.kt`.
@@ -266,9 +314,10 @@ Shared activity plumbing (theme wrappers, predictive back, page-stack host): `ui
 
 | Component | Files | Responsibility |
 | :--- | :--- | :--- |
-| LyricService (foreground) | `runtime/service/LyricService.kt` | Main orchestrator: owns foreground lifecycle, wires sources → repository → renderers, media commands, progress sync, scrobbling, playing-app actions. Backed by `runtime/foreground/`, `runtime/media/`, `runtime/metadata/`, `runtime/render/`. |
+| LyricService (foreground) | `runtime/service/LyricService.kt` | Main orchestrator: owns foreground lifecycle, wires sources → repository → renderers, media commands, progress sync, listening sync & scrobbling (`integration/scrobble/ListeningSyncManager.kt`), playing-app actions. Backed by `runtime/foreground/`, `runtime/media/`, `runtime/metadata/`, `runtime/render/`. |
 | Lock-Screen Notification Policy | `runtime/foreground/LockScreenNotificationPolicy.kt` | Manages notification visibility, public/private content masking, and lifecycle rules across lock-screen states. |
-| MediaMonitorService | `runtime/service/MediaMonitorService.kt` | `NotificationListenerService`: observes media notifications/sessions, extracts title/artist/album/art via `rules/ParserRuleHelper.kt`, feeds `lyrics/state/LyricRepository.kt`. |
+| MediaMonitorService | `runtime/service/MediaMonitorService.kt` | `NotificationListenerService`: observes media notifications/sessions, extracts title/artist/album/art via `rules/ParserRuleHelper.kt` and `runtime/metadata/MediaMetadataLyricParser.kt` (separating dynamic notification lyrics from track metadata, incl. mid-track attach), feeds `lyrics/state/LyricRepository.kt`. |
+| ListenBrainzUploadJobService | `integration/listenbrainz/ListenBrainzUploadJobService.kt` | `JobService`: drains `ListenBrainzPendingQueue.kt` for offline/deferred ListenBrainz scrobble uploads. |
 | Media App Launcher | `runtime/media/MediaAppLauncher.kt` | Resolves the foreground playback intent or launch intent for the active media session (e.g. clicking album art to open player). |
 | Quick-Settings Tile | `runtime/service/CapsulyricTileService.kt` | Alternative entry when the launcher icon is hidden (see `core/settings/LauncherAliasManager.kt`). |
 | Playing-app action | `runtime/playingapp/NewPlayingAppActionReceiver.kt`, `NewPlayingAppNotifier.kt` | Handles "open playing app" clicks from the overlay surfaces. |
@@ -357,7 +406,8 @@ Main flow:
 3. Online, local, cache, or imported sources normalize lyrics into domain sentence/word timelines and sidecars in `LyricRepository`.
 4. `ProgressSyncController` estimates playback progress and dispatches timing ticks to overlay surfaces and feature screens.
 5. Runtime renderers update Live Update capsule, Super Island, and desktop floating lyrics surfaces in lockstep.
-6. Feature screens observe shared repository state for settings, home previews, full-screen playback with fluid background blur, and debugging tools.
+6. `LyricService` feeds playback state into `ListeningSyncManager` (`integration/scrobble/`) to record on-device listening history and dispatch Last.fm / ListenBrainz scrobbles (with offline queuing via `ListenBrainzPendingQueue.kt` + `ListenBrainzUploadJobService.kt`).
+7. Feature screens observe shared repository state for settings, home previews, full-screen playback with fluid background blur and OLED desktop clock, and debugging tools.
 
 ## External API Boundaries (外部集成边界)
 
@@ -372,6 +422,8 @@ Capsulyric integrates with several external or privileged APIs:
 - **Musixmatch API**: `lyrics/online/provider/MusixmatchLyricProvider.kt`, `MusixmatchTokenStore.kt`, `MusixmatchRichsyncParser.kt`. Word-by-word richsync lyric support.
 - **Third-Party Import Formats**: Lyrimuse backup archives (`LyrimuseBackupImporter.kt`), Lyricify SQLite database (`LyricifyDatabaseImporter.kt`).
 - **Last.fm Scrobbling**: `integration/lastfm/` (`LastFmApiClient.kt`, `LastFmCredentials.kt`, `LastFmScrobbleManager.kt`, `LastFmSecureStore.kt`).
+- **ListenBrainz API & Offline Upload Queue**: `integration/listenbrainz/` (`ListenBrainzApiClient.kt`, `ListenBrainzPendingQueue.kt`, `ListenBrainzSecureStore.kt`, `ListenBrainzUploadJobService.kt`).
+- **Unified Listening Sync & Local Archive**: `integration/scrobble/` (`ListeningSyncManager.kt`, `LocalListeningHistoryRepository.kt`, `ListeningFootprintSync.kt`, `ListeningHistoryTransfer.kt`, `AppleMusicHistoryImporter.kt`, `ListeningDatabaseBackup.kt`, etc.).
 - **HyperNotification / Focus API (Super Island)**: `ui/overlay/superisland/`.
 - **Shizuku & System-Service Bridges**: `integration/shizuku/` (`ShizukuHook.kt`, `PrivilegedServiceImpl.kt`, `ShizukuUtil.kt`, `FirewallCompat.kt`, `XmsfNetworkHelper.kt`, `ShizukuUserServiceRecycler.kt`).
 - **Hidden API Bypass**: `app/IslandLyricsApp.kt` (via `HiddenApiBypass`), `hidden-api/` module (compileOnly AIDL stubs).
@@ -392,12 +444,15 @@ Feature contract / ViewModel / shared state
 Guidelines:
 
 - Keep business decisions out of Material/Miuix component files when a shared ViewModel or contract can own them.
-- **Miuix 0.9.5-rc05 Conventions**:
+- **Miuix 0.9.5-rc06 Conventions**:
   - The optional `MiuixTopLevelLiquidGlassNavigationBar` uses the existing `liquid` navigation preference with either material. Its Miuix glass panel samples the page, and a sibling lens samples the panel and tabs only while pressed. Disabling advanced materials keeps drag navigation and removes sampling. Wide layouts keep their existing rails.
-  - Use `MiuixBlurScaffold`, `MiuixBlurTopAppBar`, `MiuixTopBarIconButton`, `MiuixBlurBottomSheet`, `MiuixBlurDialog`, `MiuixBlurPopupHost`, and `MiuixBlurNavigationBar` / `MiuixTopLevelGlassNavigationBar` / `MiuixTopLevelGlassNavigationRail` for blur and dual-material (`MiuixMaterialStyle`: Frosted glass vs Soft glass) consistency.
+  - Use `MiuixBlurScaffold`, `MiuixBlurTopAppBar`, `MiuixTopBarIconButton`, `MiuixBlurBottomSheet`, `MiuixBlurDialog`, `MiuixBlurPopupHost`, and `MiuixBlurNavigationBar` / `MiuixTopLevelGlassNavigationBar` / `MiuixTopLevelGlassNavigationRail` for blur and dual-material (`MiuixMaterialStyle`: Frosted glass vs Soft glass) consistency, with `MiuixVisualStyleSelector` for material preview selection.
+  - Reuse shared controls `ui/miuix/HyperOsMediaSeekBar.kt` (collapsible media seekbar) and `ui/miuix/MiuixSecureTextField.kt` (secure token/password input); maintain soft-glass light/dark visibility consistency in `ui/miuix/blur/MiuixBlurSnackbar.kt`.
   - Wrap dropdowns and popup menus in `BlurBackdrop` / `MiuixBlurPopupHost`.
-  - Delegate page stack transitions via `PageStackHost` / `MiuixNavPageStackHost` with predictive back gestures enabled.
+  - Delegate page stack transitions via `PageStackHost` / `MiuixNavPageStackHost` when predictive back gestures are enabled.
   - Present nested sheets using `OverlaySheetHost` / `MiuixNavOverlaySheetHost`.
+- **Material 3 Expressive Conventions**:
+  - Target Material 3 `1.5.0` using `ui/theme/material/MaterialExpressiveContainers.kt` (`segmentedCardShape`, expressive segmented card groups & switches) and `ui/material/SettingsControls.kt` (expanded-only bottom sheet state & settings sliders).
 - **Adaptive / Responsive Layout**:
   - Use `ui/adaptive/AppWindowLayout.kt` and `AdaptiveContainers.kt` for landscape and multi-window width-class adaptation across Material and Miuix screens.
 - **Search Highlighting**:
@@ -433,12 +488,13 @@ gradle/libs.versions.toml       # Version catalog
 
 Key build configuration highlights:
 - `compileSdk = 37.2` (`release(37) { minorApiLevel = 2 }`), `targetSdk = 37`, `minSdk = 35`.
-- `sourceCompatibility = JavaVersion.VERSION_26`, `targetCompatibility = JavaVersion.VERSION_27` (supporting Java 27 bytecode output).
-- Android Gradle Plugin (AGP) `9.5.1`, Kotlin `2.5.0-RC`, Miuix `0.9.5-rc05`.
+- `sourceCompatibility = JavaVersion.VERSION_26`, `targetCompatibility = JavaVersion.VERSION_27` (supporting Java 27 bytecode output). Optional `-PcomposePreviewJvmTarget` overrides source/target JVM versions in both `gradle/scripts/android-app.gradle` and `hidden-api/build.gradle.kts` for Compose Preview rendering compatibility.
+- Android Gradle Plugin (AGP) `9.5.1`, Kotlin `2.5.0-RC`, Compose BOM `2026.09.00`, Material 3 `1.5.0`, Miuix `0.9.5-rc06`.
+- CI PR checks (`.github/workflows/pr_check.yml`) execute `./gradlew testDebugUnitTest` when code files change.
 
 Keep versioning, signing, and Android app options separate. A future `build-logic` convention plugin can replace these scripts once the build shape stops changing frequently.
 
 ## Debug & Tooling (调试与工程工具)
 
 - `app/src/debug/` contains a debug-only center (`DebugCenterActivity` / `MiuixDebugCenterScreen`), a lyric rendering harness (`DebugLyricActivity`), mock playback injection (`TestPlaybackInjector.kt`), QQ romanization debug screens, SuperLyric v40 IPC diagnostics (`SuperLyricDebugActivity`), and full-screen background blur / shader experimentation labs (`BackgroundBlurDebugActivity`, `DebugOklabHalo`, `DebugOrbitFlow`); it is excluded from release builds.
-- `screenshots/` and `perf-artifacts/` store performance captures and UI screenshots used for verification.
+- `screenshots/` stores UI screenshots used for verification.

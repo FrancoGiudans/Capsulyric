@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -45,6 +46,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -61,10 +63,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.example.islandlyrics.R
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.islandlyrics.core.settings.AppPreferences
@@ -247,16 +249,14 @@ fun AppleMusicSettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        OutlinedTextField(
-                            value = mediaUserToken,
-                            onValueChange = {
+                        OutlinedSecureTextField(
+                            state = rememberBoundTextFieldState(mediaUserToken) {
                                 mediaUserToken = it
                                 mutFeedbackRes = null
                             },
+                            textObfuscationMode = TextObfuscationMode.Hidden,
                             label = { Text(stringResource(R.string.apple_music_mut_label)) },
                             placeholder = { Text(stringResource(R.string.apple_music_mut_hint)) },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         tokenStatusRes?.let { res ->

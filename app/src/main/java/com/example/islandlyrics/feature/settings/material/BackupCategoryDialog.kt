@@ -50,6 +50,7 @@ import com.example.islandlyrics.core.settings.BackupCategories
 import com.example.islandlyrics.core.settings.SettingsBackupManager.ListeningImportMode
 import com.example.islandlyrics.feature.settings.BackupCategorySelection
 import com.example.islandlyrics.feature.settings.createExportSelection
+import com.example.islandlyrics.ui.material.rememberExpandedOnlySheetState
 
 /**
  * Material3 dialog for selecting backup categories with per-subgroup checkboxes.
@@ -96,7 +97,7 @@ internal fun BackupExportSheet(
     val selection = remember(context) { createExportSelection(context) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberExpandedOnlySheetState(),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
             Text(stringResource(R.string.backup_dialog_export_title), style = MaterialTheme.typography.titleLarge)

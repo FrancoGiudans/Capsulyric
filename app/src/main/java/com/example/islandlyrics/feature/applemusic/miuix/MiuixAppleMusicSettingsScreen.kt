@@ -45,12 +45,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.ui.miuix.MiuixSecureTextField
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.islandlyrics.core.settings.AppPreferences
@@ -259,12 +260,9 @@ fun MiuixAppleMusicSettingsScreen(
                             text = stringResource(R.string.apple_music_mut_howto_body),
                             color = MiuixTheme.colorScheme.onSurfaceSecondary
                         )
-                        TextField(
-                            value = mediaUserToken,
-                            onValueChange = { mediaUserToken = it },
+                        MiuixSecureTextField(
+                            state = rememberBoundTextFieldState(mediaUserToken) { mediaUserToken = it },
                             label = stringResource(R.string.apple_music_mut_label),
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         tokenStatusRes?.let { res ->
@@ -325,8 +323,7 @@ fun MiuixAppleMusicSettingsScreen(
                     )
                     if (storefrontCustom) {
                         TextField(
-                            value = storefront,
-                            onValueChange = {
+                            state = rememberBoundTextFieldState(storefront) {
                                 storefront = it
                                 save()
                             },
@@ -353,8 +350,7 @@ fun MiuixAppleMusicSettingsScreen(
                     )
                     if (languageCustom) {
                         TextField(
-                            value = language,
-                            onValueChange = {
+                            state = rememberBoundTextFieldState(language) {
                                 language = it
                                 save()
                             },

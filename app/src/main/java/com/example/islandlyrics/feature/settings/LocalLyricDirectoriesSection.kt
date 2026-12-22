@@ -78,7 +78,7 @@ fun LocalLyricDirectoriesSection(
         if (directories.isEmpty()) {
             item {
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_local_lyrics_empty)) },
+                    content = { Text(stringResource(R.string.settings_local_lyrics_empty)) },
                     leadingContent = {
                         Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     },
@@ -91,7 +91,7 @@ fun LocalLyricDirectoriesSection(
                 val isExportDir = dirManager.isExportDirectory(entry.uri)
                 item {
                     ListItem(
-                    headlineContent = { Text(entry.displayName) },
+                    content = { Text(entry.displayName) },
                     supportingContent = {
                         Text(
                             text = stringResource(
@@ -122,7 +122,7 @@ fun LocalLyricDirectoriesSection(
             }
             item {
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_local_lyrics_add)) },
+                    content = { Text(stringResource(R.string.settings_local_lyrics_add)) },
                     leadingContent = {
                         Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     },

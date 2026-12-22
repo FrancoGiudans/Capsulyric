@@ -5,17 +5,23 @@
 
 package com.example.islandlyrics.feature.main.miuix
 
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.LinearGradient
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Shader
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -33,8 +39,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -62,6 +72,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -79,6 +90,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -92,10 +104,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -124,6 +140,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
@@ -149,10 +166,12 @@ import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
 import com.example.islandlyrics.lyrics.timing.SidecarTimingIndex
 import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
+import com.example.islandlyrics.ui.miuix.HyperOsMediaSeekBar
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.blur.rememberMiuixOverlayBackdrop
+import com.example.islandlyrics.ui.miuix.navigation.MiuixBackHandler
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.navigation.LocalPageExpansionProgress
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsClock
@@ -161,18 +180,18 @@ import com.example.islandlyrics.ui.overlay.floating.toLyricsClock
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.ui.overlay.model.forSecondary
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -182,9 +201,11 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.RotateLeft
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Translate
 import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.material.isRenderEffectSupported
@@ -242,9 +263,21 @@ internal fun MiuixLyricsPlaybackScreen(
     start: LyricsPlaybackStart,
     onBack: () -> Unit,
     onOpenOnlineLyricRematch: () -> Unit,
+    oledClockMode: Boolean = false,
+    onOledClockModeChange: (Boolean) -> Unit = {},
+    orientationOverridden: Boolean = false,
+    onOrientationOverriddenChange: (Boolean) -> Unit = {},
 ) {
     MiuixTheme(colors = remember { darkColorScheme() }) {
-        LyricsPlaybackContent(start, onBack, onOpenOnlineLyricRematch)
+        LyricsPlaybackContent(
+            start = start,
+            onBack = onBack,
+            onOpenOnlineLyricRematch = onOpenOnlineLyricRematch,
+            oledClockMode = oledClockMode,
+            onOledClockModeChange = onOledClockModeChange,
+            orientationOverridden = orientationOverridden,
+            onOrientationOverriddenChange = onOrientationOverriddenChange,
+        )
     }
 }
 
@@ -283,6 +316,10 @@ private fun LyricsPlaybackContent(
     start: LyricsPlaybackStart,
     onBack: () -> Unit,
     onOpenOnlineLyricRematch: () -> Unit,
+    oledClockMode: Boolean = false,
+    onOledClockModeChange: (Boolean) -> Unit = {},
+    orientationOverridden: Boolean = false,
+    onOrientationOverriddenChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val layoutInfo = LocalAppWindowLayout.current
@@ -365,7 +402,37 @@ private fun LyricsPlaybackContent(
     val liveLines = remember(parsed) { parsed.playbackLines() }
     val liveWriters = remember(parsed) { parsed.playbackWriters() }
     val prefs = remember(context) { AppPreferences.of(context) }
-    PlaybackSystemBars(LyricsPlaybackPreference.HideSystemBars.observe(prefs))
+    val activity = LocalActivity.current
+    val configuration = LocalConfiguration.current
+    val canToggleOrientation = activity != null && shouldShowOrientationToggle(configuration.smallestScreenWidthDp)
+    val latestOrientationOverridden = rememberUpdatedState(orientationOverridden)
+    val latestOnOrientationOverriddenChange = rememberUpdatedState(onOrientationOverriddenChange)
+    val latestOnOledClockModeChange = rememberUpdatedState(onOledClockModeChange)
+    DisposableEffect(activity) {
+        onDispose {
+            if (activity != null && !activity.isChangingConfigurations) {
+                if (latestOrientationOverridden.value) {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    latestOnOrientationOverriddenChange.value(false)
+                }
+                latestOnOledClockModeChange.value(false)
+            }
+        }
+    }
+    val onToggleOrientation: (() -> Unit)? = if (canToggleOrientation) {
+        {
+            onOrientationOverriddenChange(true)
+            activity.requestedOrientation = nextPlaybackOrientation(layoutInfo.isLandscape)
+        }
+    } else {
+        null
+    }
+    val oledClockConfig = LyricsPlaybackOledClockPreferences.observe(prefs)
+    val oledBrightnessScale = if (oledClockMode) {
+        rememberOledBrightnessScale(oledClockConfig.brightnessPercent)
+    } else 1f
+    PlaybackSystemBars(LyricsPlaybackPreference.HideSystemBars.observe(prefs) || oledClockMode)
+    MiuixBackHandler(enabled = oledClockMode) { onOledClockModeChange(false) }
     val showTranslation = LyricsPlaybackPreference.Translation.observe(prefs)
     val showRomanization = LyricsPlaybackPreference.Romanization.observe(prefs)
     val showWriters = LyricsPlaybackPreference.ShowWriters.observe(prefs)
@@ -582,6 +649,16 @@ private fun LyricsPlaybackContent(
                 )
             }
         }
+    val languageAction: @Composable () -> Unit = {
+        PlaybackLanguageMenu(
+            showTranslation = showTranslation,
+            showRomanization = showRomanization,
+            onTranslationChange = { LyricsPlaybackPreference.Translation.set(prefs, it) },
+            onRomanizationChange = { LyricsPlaybackPreference.Romanization.set(prefs, it) },
+            onExpandedChange = { languageMenuOpen = it },
+            backdrop = playbackBackdrop.takeIf { useSoftGlass },
+        )
+    }
     val controls: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (loopRange != null) {
@@ -591,6 +668,8 @@ private fun LyricsPlaybackContent(
                     cornerRadius = 24.dp,
                 )
             }
+            val compactControls = landscape && layoutInfo.isShortHeight
+            val spaciousLandscapeControls = landscape && !layoutInfo.isShortHeight
             LyricsPlaybackControls(
                 controller = controller.takeIf { hasMatchingSession },
                 position = position,
@@ -599,23 +678,14 @@ private fun LyricsPlaybackContent(
                 actions = actions,
                 isPlaying = playing,
                 onSeek = seek,
+                onOpenVolume = { openSheet(PlaybackSheet.Volume) },
+                onOpenSettings = { openSheet(PlaybackSheet.Settings) },
                 progressColor = if (tintProgress) albumAccent else Color.White,
-                compact = landscape,
+                compact = compactControls,
+                secondaryCenterAction = if (landscape) languageAction else null,
+                secondaryTopSpacing = if (spaciousLandscapeControls) 14.dp else 0.dp,
             )
         }
-    }
-    val playbackActions: @Composable () -> Unit = {
-        PlaybackActions(
-            showTranslation = showTranslation,
-            showRomanization = showRomanization,
-            onOpenSettings = { openSheet(PlaybackSheet.Settings) },
-            onOpenVolume = { openSheet(PlaybackSheet.Volume) },
-            onTranslationChange = { LyricsPlaybackPreference.Translation.set(prefs, it) },
-            onRomanizationChange = { LyricsPlaybackPreference.Romanization.set(prefs, it) },
-            onLanguageMenuExpandedChange = { languageMenuOpen = it },
-            languageMenuBackdrop = playbackBackdrop.takeIf { useSoftGlass },
-            buttonSize = if (landscape) 44.dp else 56.dp,
-        )
     }
     val showFollowButton = lines.isNotEmpty() && !following
     val followButton: @Composable () -> Unit = {
@@ -628,8 +698,8 @@ private fun LyricsPlaybackContent(
         alpha = ((expansionProgress() - 0.1f) / 0.65f).coerceIn(0f, 1f)
     }
     Scaffold(
-        modifier = if (keepScreenOn && playing) Modifier.keepScreenOn() else Modifier,
-        containerColor = MiuixTheme.colorScheme.surface.copy(alpha = 1f),
+        modifier = if (oledClockMode || (keepScreenOn && playing)) Modifier.keepScreenOn() else Modifier,
+        containerColor = if (oledClockMode) Color.Black else MiuixTheme.colorScheme.surface.copy(alpha = 1f),
     ) { insets ->
         val hasOnlineSource by remember(parsed?.apiPath, lyricState) {
             derivedStateOf { isOnlineLyricSource(parsed?.apiPath ?: lyricState.value?.apiPath) }
@@ -651,6 +721,13 @@ private fun LyricsPlaybackContent(
             } else {
                 null
             },
+            onOpenOledClockMode = {
+                if (sheetVisible && sheet == PlaybackSheet.Settings) {
+                    sheetVisible = false
+                    sheet = null
+                    onOledClockModeChange(true)
+                }
+            },
         )
         LyricsPlaybackVolumeSheet(
             show = sheetVisible && sheet == PlaybackSheet.Volume,
@@ -659,7 +736,7 @@ private fun LyricsPlaybackContent(
             onDismissFinished = { finishClosingSheet(PlaybackSheet.Volume) },
         )
         val selection = lyricSelection
-        if (selection != null && selectionPhase != LyricSelectionPhase.Preview) {
+        if (!oledClockMode && selection != null && selectionPhase != LyricSelectionPhase.Preview) {
             CompositionLocalProvider(LocalMiuixBlurBackdrop provides playbackBackdrop) {
                 LyricSelectionSheet(
                     show = selectionPhase == LyricSelectionPhase.Open,
@@ -694,120 +771,233 @@ private fun LyricsPlaybackContent(
             end = insets.calculateEndPadding(layoutDirection) + 20.dp,
         )
         val useBlur = blurLyrics && isRenderEffectSupported()
-        if (landscape) {
-            val hasSubLyrics = remember(lines, showTranslation, showRomanization) {
-                lines.any { playbackSecondaryText(it.roma, it.translation, showRomanization, showTranslation).isNotEmpty() }
-            }
-            Box(Modifier.fillMaxSize().then(playbackBackdropModifier)) {
-                LyricsPlaybackBackground(coverAppearance, playing)
-                LandscapeLyricsPlaybackLayout(
+        Crossfade(
+            targetState = oledClockMode,
+            animationSpec = tween(320),
+            label = "oled clock mode",
+        ) { isOledClock ->
+            if (isOledClock) {
+                val (oledShowTranslation, oledShowRomanization) = resolveOledSecondaryFlags(
+                    mode = oledClockConfig.secondaryTextMode,
+                    playbackShowTranslation = showTranslation,
+                    playbackShowRomanization = showRomanization,
+                )
+                val oledInterludes = remember(lines) { lines.playbackInterludes() }
+                val oledLyricDisplay by remember(
+                    hasTrack,
+                    lines,
+                    oledInterludes,
+                    position,
+                    clock,
+                    duration,
+                    currentLineState,
+                    lyricState,
+                    oledShowTranslation,
+                    oledShowRomanization,
+                ) {
+                    derivedStateOf {
+                        val currentPositionMs = resolveEffectiveOledPositionMs(
+                            livePositionMs = position.value,
+                            clockPositionMs = clock.value?.positionAt(SystemClock.elapsedRealtime()),
+                            durationMs = duration,
+                        )
+                        resolveOledClockLyricDisplay(
+                            hasTrack = hasTrack,
+                            lines = lines,
+                            interludes = oledInterludes,
+                            positionMs = currentPositionMs,
+                            fallbackCurrentLine = currentLineState.value,
+                            fallbackLyric = lyricState.value,
+                            showTranslation = oledShowTranslation,
+                            showRomanization = oledShowRomanization,
+                        )
+                    }
+                }
+                val albumTitle = track?.album?.takeIf { it.isNotBlank() }
+                    ?: media.takeIf { it.belongsTo(reportedTrack.value) }
+                        ?.getString(MediaMetadata.METADATA_KEY_ALBUM)
+                        .orEmpty()
+                LyricsPlaybackOledClockScreen(
+                    hasTrack = hasTrack,
                     title = track?.title ?: title,
                     artist = track?.artist.orEmpty(),
-                    cover = cover,
-                    onBack = onBack,
-                    hasSubLyrics = hasSubLyrics,
-                    playbackActions = playbackActions,
-                    followButton = followButton.takeIf { showFollowButton },
-                    controls = controls,
-                    lyrics = { listModifier, padding, rowSpacing ->
-                        lyricsContent(lyricModifier.then(listModifier), lyricModifier, padding, useBlur, rowSpacing)
+                    album = albumTitle,
+                    lyricDisplay = oledLyricDisplay,
+                    isPlaying = playing,
+                    actions = actions,
+                    controller = controller.takeIf { hasMatchingSession },
+                    landscape = landscape,
+                    isShortHeight = layoutInfo.isShortHeight,
+                    themeColorMode = oledClockConfig.themeColorMode,
+                    customThemeColorArgb = oledClockConfig.customColorArgb,
+                    analogClock = oledClockConfig.analogClock,
+                    dualSecondaryEnabled = oledShowTranslation && oledShowRomanization,
+                    onToggleClockStyle = {
+                        LyricsPlaybackOledClockPreferences.setAnalogClock(prefs, !oledClockConfig.analogClock)
                     },
-                    modifier = Modifier.fillMaxSize()
-                        .padding(top = headerInset + 4.dp, bottom = footerInset + 8.dp),
+                    onToggleOrientation = onToggleOrientation,
+                    brightnessScale = oledBrightnessScale,
+                    onExit = { onOledClockModeChange(false) },
+                    resolveState = resolveState,
                 )
-            }
-            return@Scaffold
-        }
-        var headerHeight by remember { mutableStateOf(0.dp) }
-        var footerHeight by remember { mutableStateOf(0.dp) }
-
-        BoxWithConstraints(Modifier.fillMaxSize().then(playbackBackdropModifier)) {
-            val availableForLyrics = (maxHeight - headerHeight - footerHeight).coerceAtLeast(0.dp)
-            val fadeDistance = (availableForLyrics / 5f).coerceAtMost(56.dp)
-            val anchor = headerHeight + availableForLyrics / 3f
-            val trailingSpace = (maxHeight - anchor - 32.dp).coerceAtLeast(0.dp)
-            val visibleBottomFade = (footerHeight - 8.dp).coerceAtLeast(footerInset)
-            val bottomFade = if (autoHideControls) {
-                animateDpAsState(
-                    targetValue = if (showControls) visibleBottomFade else footerInset,
-                    animationSpec = tween(ControlsVisibilityMillis),
-                    label = "lyric bottom fade position",
-                )
+            } else if (landscape) {
+                val hasSubLyrics = remember(lines, showTranslation, showRomanization) {
+                    lines.any { playbackSecondaryText(it.roma, it.translation, showRomanization, showTranslation).isNotEmpty() }
+                }
+                Box(Modifier.fillMaxSize().then(playbackBackdropModifier)) {
+                    LyricsPlaybackBackground(coverAppearance, playing)
+                    LandscapeLyricsPlaybackLayout(
+                        title = track?.title ?: title,
+                        artist = track?.artist.orEmpty(),
+                        cover = cover,
+                        onBack = onBack,
+                        hasSubLyrics = hasSubLyrics,
+                        followButton = followButton.takeIf { showFollowButton },
+                        onToggleOrientation = onToggleOrientation,
+                        controls = controls,
+                        lyrics = { listModifier, padding, rowSpacing ->
+                            lyricsContent(lyricModifier.then(listModifier), lyricModifier, padding, useBlur, rowSpacing)
+                        },
+                        modifier = Modifier.fillMaxSize()
+                            .padding(top = headerInset + 4.dp, bottom = footerInset + 8.dp),
+                    )
+                }
             } else {
-                rememberUpdatedState(visibleBottomFade)
-            }
+                var headerHeight by remember { mutableStateOf(0.dp) }
+                var footerHeight by remember { mutableStateOf(0.dp) }
+                val headerDragOffsetPx = remember { Animatable(0f) }
+                val scope = rememberCoroutineScope()
+                val dismissThresholdPx = with(density) { 56.dp.toPx() }
+                var dismissTriggered by remember { mutableStateOf(false) }
 
-            Box(Modifier.fillMaxSize()) {
-                LyricsPlaybackBackground(coverAppearance, playing)
-                val topFade = (headerHeight - 16.dp).coerceAtLeast(headerInset)
-                lyricsContent(
-                    lyricModifier.fadeLyricsAroundBars(topFade, bottomFade, fadeDistance).padding(sidePadding),
-                    lyricModifier.padding(sidePadding).padding(top = headerHeight, bottom = footerHeight),
-                    PaddingValues(top = anchor, bottom = trailingSpace),
-                    useBlur,
-                    LyricRowSpacing,
-                )
-            }
+                BoxWithConstraints(
+                    Modifier.fillMaxSize()
+                        .then(playbackBackdropModifier)
+                        .graphicsLayer { translationY = (headerDragOffsetPx.value * 0.35f).coerceAtLeast(0f) },
+                ) {
+                    val availableForLyrics = (maxHeight - headerHeight - footerHeight).coerceAtLeast(0.dp)
+                    val fadeDistance = (availableForLyrics / 5f).coerceAtMost(56.dp)
+                    val anchor = headerHeight + availableForLyrics / 3f
+                    val trailingSpace = (maxHeight - anchor - 32.dp).coerceAtLeast(0.dp)
+                    val visibleBottomFade = (footerHeight - 8.dp).coerceAtLeast(footerInset)
+                    val bottomFade = if (autoHideControls) {
+                        animateDpAsState(
+                            targetValue = if (showControls) visibleBottomFade else footerInset,
+                            animationSpec = tween(ControlsVisibilityMillis),
+                            label = "lyric bottom fade position",
+                        )
+                    } else {
+                        rememberUpdatedState(visibleBottomFade)
+                    }
 
-            LyricsPlaybackHeader(
-                title = track?.title ?: title,
-                artist = track?.artist.orEmpty(),
-                cover = cover,
-                onBack = onBack,
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
-                    .padding(sidePadding).padding(top = headerInset)
-                    .revealPlaybackChrome(expansionProgress),
-            )
+                    Box(Modifier.fillMaxSize()) {
+                        LyricsPlaybackBackground(coverAppearance, playing)
+                        val topFade = (headerHeight - 16.dp).coerceAtLeast(headerInset)
+                        lyricsContent(
+                            lyricModifier.fadeLyricsAroundBars(topFade, bottomFade, fadeDistance).padding(sidePadding),
+                            lyricModifier.padding(sidePadding).padding(top = headerHeight, bottom = footerHeight),
+                            PaddingValues(top = anchor, bottom = trailingSpace),
+                            useBlur,
+                            LyricRowSpacing,
+                        )
+                    }
 
-            if (!showControls && !selectionActive) {
-                val revealLabel = stringResource(R.string.lyrics_playback_show_controls)
-                Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(footerInset + 52.dp)
-                        .semantics { contentDescription = revealLabel }
-                        .clickable(role = Role.Button) { controlsVisible = true },
-                )
-            }
-            AnimatedVisibility(
-                visible = showControls,
-                modifier = Modifier.align(Alignment.BottomCenter),
-                enter = fadeIn(tween(ControlsVisibilityMillis)),
-                exit = fadeOut(tween(ControlsVisibilityMillis)),
-            ) {
-                val interactionModifier = if (autoHideControls) {
-                    Modifier.pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            controlsTouched = true
-                            controlsInteraction++
-                            try {
-                                do {
-                                    val event = awaitPointerEvent(PointerEventPass.Final)
-                                } while (event.changes.any { it.pressed })
-                            } finally {
-                                controlsTouched = false
+                    val headerDragModifier = if (!overlayOpen) {
+                        Modifier.draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { delta ->
+                                if (!dismissTriggered) {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        headerDragOffsetPx.snapTo((headerDragOffsetPx.value + delta).coerceAtLeast(0f))
+                                    }
+                                }
+                            },
+                            onDragStopped = { velocity ->
+                                if (dismissTriggered) return@draggable
+                                if (headerDragOffsetPx.value >= dismissThresholdPx || velocity > 700f) {
+                                    dismissTriggered = true
+                                    onBack()
+                                } else {
+                                    scope.launch {
+                                        headerDragOffsetPx.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                    } else {
+                        Modifier
+                    }
+                    LyricsPlaybackHeader(
+                        title = track?.title ?: title,
+                        artist = track?.artist.orEmpty(),
+                        cover = cover,
+                        onBack = {
+                            if (!dismissTriggered) {
+                                dismissTriggered = true
+                                onBack()
                             }
+                        },
+                        onToggleOrientation = onToggleOrientation,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                            .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
+                            .then(headerDragModifier)
+                            .padding(sidePadding).padding(top = headerInset)
+                            .revealPlaybackChrome(expansionProgress),
+                    )
+
+                    if (!showControls && !selectionActive) {
+                        val revealLabel = stringResource(R.string.lyrics_playback_show_controls)
+                        Box(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(footerInset + 52.dp)
+                                .semantics { contentDescription = revealLabel }
+                                .clickable(role = Role.Button) { controlsVisible = true },
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = showControls,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        enter = fadeIn(tween(ControlsVisibilityMillis)),
+                        exit = fadeOut(tween(ControlsVisibilityMillis)),
+                    ) {
+                        val interactionModifier = if (autoHideControls) {
+                            Modifier.pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    controlsTouched = true
+                                    controlsInteraction++
+                                    try {
+                                        do {
+                                            val event = awaitPointerEvent(PointerEventPass.Final)
+                                        } while (event.changes.any { it.pressed })
+                                    } finally {
+                                        controlsTouched = false
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
+                                .padding(sidePadding).padding(bottom = footerInset + 12.dp)
+                                .revealPlaybackChrome(expansionProgress)
+                                .then(interactionModifier),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                languageAction()
+                                if (showFollowButton) followButton()
+                            }
+                            controls()
                         }
                     }
-                } else {
-                    Modifier
-                }
-                Column(
-                    Modifier.fillMaxWidth()
-                        .onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
-                        .padding(sidePadding).padding(bottom = footerInset + 24.dp)
-                        .revealPlaybackChrome(expansionProgress)
-                        .then(interactionModifier),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        playbackActions()
-                        if (showFollowButton) followButton()
-                    }
-                    controls()
                 }
             }
         }
@@ -837,7 +1027,7 @@ private fun Modifier.revealPlaybackChrome(progress: () -> Float): Modifier = gra
     alpha = ((progress() - 0.42f) / 0.58f).coerceIn(0f, 1f)
 }
 
-private fun playbackSecondaryText(
+internal fun playbackSecondaryText(
     romanization: String?,
     translation: String?,
     showRomanization: Boolean,
@@ -909,24 +1099,24 @@ private fun LandscapeLyricsPlaybackLayout(
     cover: Bitmap?,
     onBack: () -> Unit,
     hasSubLyrics: Boolean,
-    playbackActions: @Composable () -> Unit,
     followButton: (@Composable () -> Unit)?,
     controls: @Composable () -> Unit,
     lyrics: @Composable (Modifier, PaddingValues, Dp) -> Unit,
     modifier: Modifier = Modifier,
+    onToggleOrientation: (() -> Unit)? = null,
 ) {
     val expansionProgress = LocalPageExpansionProgress.current
     val direction = LocalLayoutDirection.current
-    val cutout = WindowInsets.displayCutout.asPaddingValues()
+    val horizontalInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).asPaddingValues()
     Row(modifier) {
         LandscapePlaybackPanel(
-            title, artist, cover, onBack, playbackActions, controls,
-            cutoutStart = cutout.calculateStartPadding(direction),
+            title, artist, cover, onBack, controls,
+            cutoutStart = horizontalInsets.calculateStartPadding(direction),
             modifier = Modifier.weight(0.44f).fillMaxHeight().revealPlaybackChrome(expansionProgress),
         )
         BoxWithConstraints(
             Modifier.weight(0.56f).fillMaxHeight()
-                .padding(start = 24.dp, end = 20.dp + cutout.calculateEndPadding(direction)),
+                .padding(start = 24.dp, end = 20.dp + horizontalInsets.calculateEndPadding(direction)),
         ) {
             val anchor = maxHeight * LandscapeLyricFocusFraction
             val trailingSpace = maxHeight - anchor
@@ -953,13 +1143,68 @@ private fun LandscapeLyricsPlaybackLayout(
                     )
                 }
             }
-            if (followButton != null) {
-                Box(Modifier.align(Alignment.TopEnd).revealPlaybackChrome(expansionProgress)) {
-                    followButton()
+            if (followButton != null || onToggleOrientation != null) {
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd).revealPlaybackChrome(expansionProgress),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    followButton?.invoke()
+                    if (onToggleOrientation != null) {
+                        PlaybackOrientationButton(onClick = onToggleOrientation)
+                    }
                 }
             }
         }
     }
+}
+
+internal data class LandscapePlaybackPanelHorizontalMetrics(
+    val backStart: Int,
+    val coverSize: Int,
+    val coverStart: Int,
+    val trackWidth: Int,
+    val trackStart: Int,
+    val controlsWidth: Int,
+    val controlsStart: Int,
+)
+
+internal fun calculateLandscapePlaybackPanelHorizontalMetrics(
+    panelWidth: Int,
+    safeStartInset: Int,
+    edgeMargin: Int,
+    backEdgeMargin: Int,
+    coverLimit: Int,
+    coverHeightAvailable: Int,
+    minControlsWidth: Int,
+    maxControlsWidth: Int,
+): LandscapePlaybackPanelHorizontalMetrics {
+    val width = panelWidth.coerceAtLeast(0)
+    val safeStart = safeStartInset.coerceIn(0, width)
+    val minContentStart = (safeStart + edgeMargin).coerceAtMost(width)
+    val maxContentEnd = (width - edgeMargin).coerceAtLeast(minContentStart)
+    val availableContentWidth = (maxContentEnd - minContentStart).coerceAtLeast(0)
+    val backStart = (safeStart + backEdgeMargin).coerceAtMost(width)
+    val coverSize = minOf(coverLimit, coverHeightAvailable, availableContentWidth).coerceAtLeast(0)
+    val controlsWidth = minOf(
+        maxOf(coverSize, minControlsWidth),
+        (width * 0.85f).toInt(),
+        availableContentWidth,
+        maxControlsWidth,
+    ).coerceAtLeast(0)
+    val centeredStart = (width - controlsWidth) / 2
+    val maxControlsStart = (maxContentEnd - controlsWidth).coerceAtLeast(minContentStart)
+    val controlsStart = centeredStart.coerceIn(minContentStart, maxControlsStart)
+    val coverStart = controlsStart + (controlsWidth - coverSize) / 2
+    return LandscapePlaybackPanelHorizontalMetrics(
+        backStart = backStart,
+        coverSize = coverSize,
+        coverStart = coverStart,
+        trackWidth = controlsWidth,
+        trackStart = controlsStart,
+        controlsWidth = controlsWidth,
+        controlsStart = controlsStart,
+    )
 }
 
 @Composable
@@ -968,7 +1213,6 @@ private fun LandscapePlaybackPanel(
     artist: String,
     cover: Bitmap?,
     onBack: () -> Unit,
-    playbackActions: @Composable () -> Unit,
     controls: @Composable () -> Unit,
     cutoutStart: Dp,
     modifier: Modifier = Modifier,
@@ -983,63 +1227,90 @@ private fun LandscapePlaybackPanel(
                         MiuixBackIcon(contentDescription = stringResource(R.string.online_lyric_debug_back))
                     }
                 },
-                playbackActions,
                 { LyricsPlaybackCover(cover, Modifier, cornerRadius = 16.dp) },
-                { LyricsPlaybackTrackInfo(title, artist, Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+                { LyricsPlaybackTrackInfo(title, artist, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fadingEdge = true) },
                 controls,
             ),
-        ) { (back, actions, artwork, metadata, transport), constraints ->
+        ) { (back, artwork, metadata, transport), constraints ->
             val width = constraints.maxWidth
             val height = constraints.maxHeight
             val safeStart = cutoutStart.roundToPx().coerceIn(0, width)
-            val safeWidth = width - safeStart
-            val backStart = (safeStart + 20.dp.roundToPx()).coerceAtMost(width)
+            val edgeMargin = 16.dp.roundToPx()
+            val backEdgeMargin = 20.dp.roundToPx()
+            val minContentStart = (safeStart + edgeMargin).coerceAtMost(width)
+            val maxContentEnd = (width - edgeMargin).coerceAtLeast(minContentStart)
+            val availableContentWidth = (maxContentEnd - minContentStart).coerceAtLeast(0)
+            val backStart = (safeStart + backEdgeMargin).coerceAtMost(width)
             val toolbarConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-            val backPlaceable = back.single().measure(toolbarConstraints.copy(maxWidth = width - backStart))
-            val backEnd = backStart + backPlaceable.width
-            val actionsPlaceable = actions.single().measure(toolbarConstraints.copy(maxWidth = width - backEnd))
-            val toolbarHeight = maxOf(backPlaceable.height, actionsPlaceable.height)
-            val groupHeightLimit = height - toolbarHeight
+            val backPlaceable = back.single().measure(
+                toolbarConstraints.copy(maxWidth = (width - backStart).coerceAtLeast(0)),
+            )
+            val toolbarHeight = backPlaceable.height
+            val groupHeightLimit = (height - toolbarHeight).coerceAtLeast(0)
             val controls = transport.single()
-            val controlsHeight = controls.maxIntrinsicHeight(width).coerceAtMost(groupHeightLimit)
-            val metadataHeightLimit = groupHeightLimit - controlsHeight
+            val controlsHeight = controls.maxIntrinsicHeight(availableContentWidth).coerceAtMost(groupHeightLimit)
+            val metadataHeightLimit = (groupHeightLimit - controlsHeight).coerceAtLeast(0)
             val track = metadata.single()
-            val trackHeight = track.maxIntrinsicHeight(width).coerceAtMost(metadataHeightLimit)
-            val available = metadataHeightLimit - trackHeight
+            val trackHeight = track.maxIntrinsicHeight(availableContentWidth).coerceAtMost(metadataHeightLimit)
+            val available = (metadataHeightLimit - trackHeight).coerceAtLeast(0)
             val gap = minOf(16.dp.roundToPx(), available / 4)
-            val coverSize = minOf(coverLimit.roundToPx(), available - 2 * gap, safeWidth)
-            val controlsWidth = minOf(maxOf(coverSize, 250.dp.roundToPx()), (width * 0.85f).toInt(), safeWidth, 400.dp.roundToPx())
-            val centeredControlsStart = (width - controlsWidth) / 2
-            // Only shift the group if the centered controls would overlap the cutout.
-            val controlsStart = maxOf(centeredControlsStart, safeStart)
-            val groupShift = controlsStart - centeredControlsStart
-            val coverStart = (width - coverSize) / 2 + groupShift
-            val trackWidth = (width - 2 * groupShift).coerceAtLeast(0)
-            val trackStart = width - trackWidth
-            val coverPlaceable = artwork.single().measure(Constraints.fixed(coverSize, coverSize))
-            val trackPlaceable = track.measure(Constraints.fixedWidth(trackWidth).copy(maxHeight = trackHeight))
+            val metrics = calculateLandscapePlaybackPanelHorizontalMetrics(
+                panelWidth = width,
+                safeStartInset = safeStart,
+                edgeMargin = edgeMargin,
+                backEdgeMargin = backEdgeMargin,
+                coverLimit = coverLimit.roundToPx(),
+                coverHeightAvailable = (available - 2 * gap).coerceAtLeast(0),
+                minControlsWidth = 250.dp.roundToPx(),
+                maxControlsWidth = 400.dp.roundToPx(),
+            )
+            val coverPlaceable = artwork.single().measure(Constraints.fixed(metrics.coverSize, metrics.coverSize))
+            val trackPlaceable = track.measure(
+                Constraints.fixedWidth(metrics.trackWidth).copy(maxHeight = trackHeight),
+            )
             val controlsPlaceable = controls.measure(
-                Constraints.fixedWidth(controlsWidth).copy(
-                    maxHeight = groupHeightLimit - coverSize - 2 * gap - trackPlaceable.height,
+                Constraints.fixedWidth(metrics.controlsWidth).copy(
+                    maxHeight = (groupHeightLimit - metrics.coverSize - 2 * gap - trackPlaceable.height)
+                        .coerceAtLeast(0),
                 ),
             )
-            val groupHeight = coverSize + 2 * gap + trackPlaceable.height + controlsPlaceable.height
+            val groupHeight = metrics.coverSize + 2 * gap + trackPlaceable.height + controlsPlaceable.height
             layout(width, height) {
-                backPlaceable.placeRelative(backStart, (toolbarHeight - backPlaceable.height) / 2)
-                actionsPlaceable.placeRelative(
-                    (controlsStart + controlsWidth - actionsPlaceable.width).coerceAtLeast(backEnd),
-                    (toolbarHeight - actionsPlaceable.height) / 2,
-                )
+                backPlaceable.placeRelative(metrics.backStart, (toolbarHeight - backPlaceable.height) / 2)
                 val groupTop = toolbarHeight + (groupHeightLimit - groupHeight) / 2
-                coverPlaceable.placeRelative(coverStart, groupTop)
-                val trackTop = groupTop + coverSize + gap
-                trackPlaceable.placeRelative(trackStart, trackTop)
+                coverPlaceable.placeRelative(metrics.coverStart, groupTop)
+                val trackTop = groupTop + metrics.coverSize + gap
+                trackPlaceable.placeRelative(metrics.trackStart, trackTop)
                 controlsPlaceable.placeRelative(
-                    controlsStart,
+                    metrics.controlsStart,
                     trackTop + trackPlaceable.height + gap,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PlaybackOrientationButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier,
+        minWidth = 40.dp,
+        minHeight = 40.dp,
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(
+                symbol = MiuixIcons.Symbol.RotateLeft,
+                weight = SymbolWeights.Medium,
+                defaultSize = 20.dp,
+            ),
+            contentDescription = stringResource(R.string.lyrics_playback_toggle_orientation),
+            tint = Color.White.copy(alpha = 0.72f),
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -1050,17 +1321,45 @@ private fun LyricsPlaybackHeader(
     cover: Bitmap?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleOrientation: (() -> Unit)? = null,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val backLabel = stringResource(R.string.online_lyric_debug_back)
+    Column(
+        modifier = modifier.fillMaxWidth().padding(bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconButton(onClick = onBack) {
-            MiuixBackIcon(contentDescription = stringResource(R.string.online_lyric_debug_back))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(26.dp)
+                .semantics { contentDescription = backLabel }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = backLabel,
+                    onClick = onBack,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.36f)),
+            )
         }
-        LyricsPlaybackCover(cover, Modifier.size(52.dp), cornerRadius = 12.dp)
-        LyricsPlaybackTrackInfo(title, artist, Modifier.weight(1f))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            LyricsPlaybackCover(cover, Modifier.size(52.dp), cornerRadius = 12.dp)
+            LyricsPlaybackTrackInfo(title, artist, Modifier.weight(1f), fadingEdge = true)
+            if (onToggleOrientation != null) {
+                PlaybackOrientationButton(onClick = onToggleOrientation)
+            }
+        }
     }
 }
 
@@ -1094,18 +1393,38 @@ private fun LyricsPlaybackTrackInfo(
     artist: String,
     modifier: Modifier,
     textAlign: TextAlign = TextAlign.Start,
+    fadingEdge: Boolean = false,
 ) {
     val color = MiuixTheme.colorScheme.onSurface
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            title, Modifier.fillMaxWidth(), color = color, style = MiuixTheme.textStyles.title4,
-            textAlign = textAlign, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        if (artist.isNotBlank()) {
+        if (fadingEdge) {
+            FadingEdgeSingleLineText(
+                text = title,
+                color = color,
+                style = MiuixTheme.textStyles.title4,
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (artist.isNotBlank()) {
+                FadingEdgeSingleLineText(
+                    text = artist,
+                    color = color.copy(alpha = 0.72f),
+                    style = MiuixTheme.textStyles.body2,
+                    textAlign = textAlign,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else {
             Text(
-                artist, Modifier.fillMaxWidth(), color = color, style = MiuixTheme.textStyles.body2,
+                title, Modifier.fillMaxWidth(), color = color, style = MiuixTheme.textStyles.title4,
                 textAlign = textAlign, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            if (artist.isNotBlank()) {
+                Text(
+                    artist, Modifier.fillMaxWidth(), color = color, style = MiuixTheme.textStyles.body2,
+                    textAlign = textAlign, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -1948,56 +2267,110 @@ private fun LyricsPlaybackControls(
     actions: Long,
     isPlaying: Boolean,
     onSeek: ((Long) -> Unit)?,
+    onOpenVolume: () -> Unit,
+    onOpenSettings: () -> Unit,
     progressColor: Color,
     compact: Boolean,
     modifier: Modifier = Modifier,
+    secondaryCenterAction: (@Composable () -> Unit)? = null,
+    secondaryTopSpacing: Dp = 0.dp,
 ) {
     val playAction = if (isPlaying) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
     val canToggle = actions and (playAction or PlaybackState.ACTION_PLAY_PAUSE) != 0L
     val controls = controller?.transportControls
     Column(
-        modifier = modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier.fillMaxWidth().padding(top = if (compact) 0.dp else 4.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp),
     ) {
         LyricsPlaybackProgress(position, duration, pendingSeek, progressColor, onSeek)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (compact) Arrangement.SpaceBetween else Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(
+                space = if (compact) 16.dp else 24.dp,
+                alignment = Alignment.CenterHorizontally,
+            ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val buttonModifier = if (compact) Modifier.weight(1f, fill = false) else Modifier
-            val skipButtonSize = if (compact) 44.dp else 56.dp
-            val skipIconSize = if (compact) 30.dp else 34.dp
+            val skipButtonSize = if (compact) 44.dp else 54.dp
+            val skipIconSize = if (compact) 26.dp else 32.dp
             PlaybackControl(
-                R.drawable.ic_skip_previous,
-                R.string.action_previous,
-                actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
-                modifier = buttonModifier,
+                icon = PlaybackTransportIcons.SkipPrevious,
+                description = R.string.action_previous,
+                enabled = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
                 buttonSize = skipButtonSize,
                 iconSize = skipIconSize,
             ) {
                 controls.dispatch { skipToPrevious() }
             }
             PlaybackControl(
-                if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow,
-                if (isPlaying) R.string.lyrics_playback_pause else R.string.action_play,
-                canToggle,
-                modifier = buttonModifier,
-                buttonSize = if (compact) 52.dp else 64.dp,
-                iconSize = if (compact) 34.dp else 40.dp,
+                icon = if (isPlaying) PlaybackTransportIcons.Pause else PlaybackTransportIcons.Play,
+                description = if (isPlaying) R.string.lyrics_playback_pause else R.string.action_play,
+                enabled = canToggle,
+                buttonSize = if (compact) 58.dp else 72.dp,
+                iconSize = if (compact) 38.dp else 48.dp,
             ) {
                 controls.dispatch { if (isPlaying) pause() else play() }
             }
             PlaybackControl(
-                R.drawable.ic_skip_next,
-                R.string.lyrics_playback_next,
-                actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
-                modifier = buttonModifier,
+                icon = PlaybackTransportIcons.SkipNext,
+                description = R.string.lyrics_playback_next,
+                enabled = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
                 buttonSize = skipButtonSize,
                 iconSize = skipIconSize,
             ) {
                 controls.dispatch { skipToNext() }
             }
+        }
+        PlaybackSecondaryActions(
+            onOpenVolume = onOpenVolume,
+            onOpenSettings = onOpenSettings,
+            compact = compact,
+            centerAction = secondaryCenterAction,
+            modifier = Modifier.padding(top = secondaryTopSpacing),
+        )
+    }
+}
+
+@Composable
+private fun PlaybackSecondaryActions(
+    onOpenVolume: () -> Unit,
+    onOpenSettings: () -> Unit,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    centerAction: (@Composable () -> Unit)? = null,
+) {
+    val iconSize = if (compact) 20.dp else 21.dp
+    val buttonSize = if (compact) 36.dp else 44.dp
+    val iconTint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = onOpenVolume,
+            minWidth = buttonSize,
+            minHeight = buttonSize,
+        ) {
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.VolumeUp, defaultSize = iconSize),
+                contentDescription = stringResource(R.string.lyrics_playback_volume),
+                tint = iconTint,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+        centerAction?.invoke()
+        IconButton(
+            onClick = onOpenSettings,
+            minWidth = buttonSize,
+            minHeight = buttonSize,
+        ) {
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Settings, defaultSize = iconSize),
+                contentDescription = stringResource(R.string.settings_fullscreen_playback),
+                tint = iconTint,
+                modifier = Modifier.size(iconSize),
+            )
         }
     }
 }
@@ -2031,24 +2404,23 @@ private fun LyricsPlaybackProgress(
             }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Slider(
+    val timeStyle = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum")
+    val timeColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.52f)
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        HyperOsMediaSeekBar(
             value = fraction,
+            enabled = onSeek != null,
             onValueChange = { draggedProgress = it },
             onValueChangeFinished = {
                 draggedProgress?.let { onSeek?.invoke((it * duration).roundToLong()) }
                 draggedProgress = null
             },
-            enabled = onSeek != null,
-            height = 10.dp,
-            colors = SliderDefaults.sliderColors(
-                foregroundColor = color,
-                disabledForegroundColor = color.copy(alpha = 0.55f),
-                backgroundColor = Color.White.copy(alpha = 0.24f),
-                disabledBackgroundColor = Color.White.copy(alpha = 0.18f),
-                thumbColor = Color.Transparent,
-                disabledThumbColor = Color.Transparent,
-            ),
+            activeColor = color.copy(alpha = if (onSeek != null) 0.56f else 0.30f),
+            interactingActiveColor = color.copy(alpha = 0.88f),
+            trackColor = Color.White.copy(alpha = if (onSeek != null) 0.16f else 0.10f),
+            interactingTrackColor = Color.White.copy(alpha = 0.24f),
+            idleHeight = 6.dp,
+            activeHeight = 12.dp,
             modifier = Modifier.fillMaxWidth().onSizeChanged { trackWidth = it.width }.semantics {
                 if (onSeek != null) {
                     setProgress { target ->
@@ -2059,49 +2431,9 @@ private fun LyricsPlaybackProgress(
             },
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatPlaybackTime(elapsedSecond * 1_000L), style = MiuixTheme.textStyles.body2, maxLines = 1)
-            Text(formatPlaybackTime(duration), style = MiuixTheme.textStyles.body2, maxLines = 1)
+            Text(formatPlaybackTime(elapsedSecond * 1_000L), style = timeStyle, color = timeColor, maxLines = 1)
+            Text(formatPlaybackTime(duration), style = timeStyle, color = timeColor, maxLines = 1)
         }
-    }
-}
-
-@Composable
-private fun PlaybackActions(
-    showTranslation: Boolean,
-    showRomanization: Boolean,
-    onOpenSettings: () -> Unit,
-    onOpenVolume: () -> Unit,
-    onTranslationChange: (Boolean) -> Unit,
-    onRomanizationChange: (Boolean) -> Unit,
-    onLanguageMenuExpandedChange: (Boolean) -> Unit,
-    languageMenuBackdrop: Backdrop?,
-    buttonSize: Dp,
-) {
-    Row(Modifier.width(buttonSize * 3)) {
-        IconButton(onClick = onOpenVolume, modifier = Modifier.weight(1f), minHeight = buttonSize) {
-            Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.VolumeUp),
-                contentDescription = stringResource(R.string.lyrics_playback_volume),
-                modifier = Modifier.size(30.dp),
-            )
-        }
-        IconButton(onClick = onOpenSettings, modifier = Modifier.weight(1f), minHeight = buttonSize) {
-            Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.Settings),
-                contentDescription = stringResource(R.string.settings_fullscreen_playback),
-                modifier = Modifier.size(30.dp),
-            )
-        }
-        PlaybackLanguageMenu(
-            showTranslation = showTranslation,
-            showRomanization = showRomanization,
-            onTranslationChange = onTranslationChange,
-            onRomanizationChange = onRomanizationChange,
-            onExpandedChange = onLanguageMenuExpandedChange,
-            backdrop = languageMenuBackdrop,
-            buttonSize = buttonSize,
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 
@@ -2113,26 +2445,43 @@ private fun PlaybackLanguageMenu(
     onRomanizationChange: (Boolean) -> Unit,
     onExpandedChange: (Boolean) -> Unit,
     backdrop: Backdrop?,
-    buttonSize: Dp,
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val popupBackdrop = rememberMiuixOverlayBackdrop(backdrop)
+    val active = showTranslation || showRomanization
+    val containerColor by animateColorAsState(
+        targetValue = if (active) Color.White.copy(alpha = 0.68f) else Color.White.copy(alpha = 0.14f),
+        animationSpec = tween(180),
+        label = "languageBadgeContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) Color(0xFF141414).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.76f),
+        animationSpec = tween(180),
+        label = "languageBadgeContent",
+    )
+    val shape = remember { RoundedCornerShape(9.dp) }
     Box(modifier) {
-        IconButton(
-            onClick = {
-                expanded = !expanded
-                if (expanded) onExpandedChange(true)
-            },
-            holdDownState = expanded,
-            minWidth = buttonSize,
-            minHeight = buttonSize,
+        Box(
+            modifier = Modifier
+                .size(width = 36.dp, height = 32.dp)
+                .clip(shape)
+                .background(containerColor)
+                .clickable(role = Role.Button) {
+                    expanded = !expanded
+                    if (expanded) onExpandedChange(true)
+                },
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.Translate),
+                painter = rememberSymbolPainter(
+                    symbol = MiuixIcons.Symbol.Translate,
+                    weight = if (active) SymbolWeights.Demibold else SymbolWeights.Medium,
+                    defaultSize = 20.dp,
+                ),
                 contentDescription = stringResource(R.string.lyric_text_display_mode_translation),
-                modifier = Modifier.size(30.dp),
-                tint = MiuixTheme.colorScheme.onSurface.copy(alpha = if (showTranslation || showRomanization) 1f else 0.65f),
+                modifier = Modifier.size(20.dp),
+                tint = contentColor,
             )
         }
         OverlayListPopup(
@@ -2195,9 +2544,87 @@ private inline fun MediaController.TransportControls?.dispatch(action: MediaCont
     }
 }
 
+internal object PlaybackTransportIcons {
+    val Play: ImageVector by lazy {
+        transportIcon("PlaybackPlay") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(6.0f, 6.2f)
+                quadTo(6.0f, 3.8f, 8.08f, 5.0f)
+                lineTo(18.12f, 10.8f)
+                quadTo(20.2f, 12.0f, 18.12f, 13.2f)
+                lineTo(8.08f, 19.0f)
+                quadTo(6.0f, 20.2f, 6.0f, 17.8f)
+                close()
+            }
+        }
+    }
+
+    val Pause: ImageVector by lazy {
+        transportIcon("PlaybackPause") {
+            path(fill = SolidColor(Color.White)) {
+                roundedRect(6.0f, 4.2f, 10.6f, 19.8f, 1.8f)
+                roundedRect(13.4f, 4.2f, 18.0f, 19.8f, 1.8f)
+            }
+        }
+    }
+
+    val SkipNext: ImageVector by lazy {
+        transportIcon("PlaybackSkipNext") {
+            path(fill = SolidColor(Color.White)) {
+                moveTo(4.0f, 7.0f)
+                quadTo(4.0f, 5.0f, 5.73f, 6.0f)
+                lineTo(14.37f, 11.0f)
+                quadTo(16.1f, 12.0f, 14.37f, 13.0f)
+                lineTo(5.73f, 18.0f)
+                quadTo(4.0f, 19.0f, 4.0f, 17.0f)
+                close()
+                roundedRect(16.6f, 5.4f, 19.8f, 18.6f, 1.5f)
+            }
+        }
+    }
+
+    val SkipPrevious: ImageVector by lazy {
+        transportIcon("PlaybackSkipPrevious") {
+            path(fill = SolidColor(Color.White)) {
+                roundedRect(4.2f, 5.4f, 7.4f, 18.6f, 1.5f)
+                moveTo(20.0f, 7.0f)
+                quadTo(20.0f, 5.0f, 18.27f, 6.0f)
+                lineTo(9.63f, 11.0f)
+                quadTo(7.9f, 12.0f, 9.63f, 13.0f)
+                lineTo(18.27f, 18.0f)
+                quadTo(20.0f, 19.0f, 20.0f, 17.0f)
+                close()
+            }
+        }
+    }
+
+    private inline fun transportIcon(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
+        ImageVector.Builder(
+            name = name,
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply(block).build()
+
+    private fun PathBuilder.roundedRect(left: Float, top: Float, right: Float, bottom: Float, radius: Float) {
+        val r = radius.coerceAtMost(minOf(right - left, bottom - top) / 2f)
+        moveTo(left + r, top)
+        lineTo(right - r, top)
+        quadTo(right, top, right, top + r)
+        lineTo(right, bottom - r)
+        quadTo(right, bottom, right - r, bottom)
+        lineTo(left + r, bottom)
+        quadTo(left, bottom, left, bottom - r)
+        lineTo(left, top + r)
+        quadTo(left, top, left + r, top)
+        close()
+    }
+}
+
 @Composable
 private fun PlaybackControl(
-    @DrawableRes icon: Int,
+    icon: ImageVector,
     @StringRes description: Int,
     enabled: Boolean,
     modifier: Modifier = Modifier,
@@ -2208,10 +2635,356 @@ private fun PlaybackControl(
     val color = MiuixTheme.colorScheme.onSurface
     IconButton(onClick = onClick, modifier = modifier, enabled = enabled, minWidth = buttonSize, minHeight = buttonSize) {
         Icon(
-            painterResource(icon),
+            imageVector = icon,
             contentDescription = stringResource(description),
             modifier = Modifier.size(iconSize),
             tint = color.copy(alpha = if (enabled) 1f else 0.38f),
         )
     }
+}
+
+@Composable
+private fun rememberPreviewCoverBitmap(): Bitmap = remember {
+    Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).apply {
+        val canvas = AndroidCanvas(this)
+        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 128f, 128f,
+                intArrayOf(0xFF3A7BD5.toInt(), 0xFF8E44AD.toInt(), 0xFFE67E22.toInt()),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, 128f, 128f, paint)
+    }
+}
+
+@Composable
+private fun rememberPreviewLyricLines(): List<LyricLine> = remember {
+    listOf(
+        LyricLine(0L, 28_000L, "Is this the real life? Is this just fantasy?", translation = "这是真实的人生，还是虚幻的梦境？"),
+        LyricLine(28_000L, 52_000L, "Caught in a landslide, no escape from reality", translation = "深陷泥沼之中，无处逃离现实"),
+        LyricLine(52_000L, 78_000L, "Open your eyes, look up to the skies and see", translation = "睁开你的双眼，抬头仰望天空吧"),
+        LyricLine(78_000L, 105_000L, "I'm just a poor boy, I need no sympathy", translation = "我只是个可怜的孩子，无需任何同情"),
+        LyricLine(105_000L, 132_000L, "Because I'm easy come, easy go, little high, little low", translation = "因为我来去匆匆，起起伏伏"),
+        LyricLine(132_000L, 160_000L, "Any way the wind blows doesn't really matter to me", translation = "无论风吹向何方，对我都无关紧要"),
+    )
+}
+
+@Composable
+private fun LyricsPlaybackPortraitPreviewContent(
+    title: String,
+    artist: String,
+    isPlaying: Boolean,
+    showTranslation: Boolean,
+    positionMs: Long,
+) {
+    MiuixTheme(colors = remember { darkColorScheme() }) {
+        Scaffold(containerColor = MiuixTheme.colorScheme.surface.copy(alpha = 1f)) {
+            val density = LocalDensity.current
+            val headerInset = 28.dp
+            val footerInset = 18.dp
+            val sidePadding = PaddingValues(horizontal = 20.dp)
+            var headerHeight by remember { mutableStateOf(118.dp) }
+            var footerHeight by remember { mutableStateOf(210.dp) }
+            val cover = rememberPreviewCoverBitmap()
+            val lines = rememberPreviewLyricLines()
+            val positionState = remember(positionMs) { mutableStateOf<Long?>(positionMs) }
+            val baseTitleStyle = MiuixTheme.textStyles.title2
+            val baseBodyStyle = MiuixTheme.textStyles.body2
+            val mainLyricStyle = remember(baseTitleStyle) {
+                baseTitleStyle.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            }
+            val secondaryLyricStyle = remember(baseBodyStyle) {
+                baseBodyStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            }
+            val actions = PlaybackState.ACTION_PLAY or
+                PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+                PlaybackState.ACTION_SKIP_TO_NEXT
+
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val availableForLyrics = (maxHeight - headerHeight - footerHeight).coerceAtLeast(0.dp)
+                val fadeDistance = (availableForLyrics / 5f).coerceAtMost(56.dp)
+                val anchor = headerHeight + availableForLyrics / 3f
+                val trailingSpace = (maxHeight - anchor - 32.dp).coerceAtLeast(0.dp)
+                val topFade = (headerHeight - 16.dp).coerceAtLeast(headerInset)
+                val visibleBottomFade = (footerHeight - 8.dp).coerceAtLeast(footerInset)
+                val bottomFade = rememberUpdatedState(visibleBottomFade)
+
+                Box(Modifier.fillMaxSize()) {
+                    StaticPlaybackBackground(
+                        colors = listOf(
+                            0xFF1D3557.toInt(),
+                            0xFF4A2545.toInt(),
+                            0xFF132238.toInt(),
+                            0xFF2B193D.toInt(),
+                        ),
+                    )
+                    LyricsPlaybackList(
+                        lines = lines,
+                        sidecarTimings = SidecarTimingIndex.EMPTY,
+                        writersText = "Written by: Freddie Mercury",
+                        duetAlignment = true,
+                        showTranslation = showTranslation,
+                        showRomanization = false,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        mainStyle = mainLyricStyle,
+                        secondaryStyle = secondaryLyricStyle,
+                        position = positionState,
+                        following = true,
+                        autoFollow = false,
+                        suspendScroll = false,
+                        previewIndex = null,
+                        blurEnabled = false,
+                        landscape = false,
+                        onFollowingChange = {},
+                        onSeek = {},
+                        onSelect = {},
+                        contentPadding = PaddingValues(top = anchor, bottom = trailingSpace),
+                        rowSpacing = LyricRowSpacing,
+                        modifier = Modifier.fillMaxSize()
+                            .fadeLyricsAroundBars(topFade, bottomFade, fadeDistance)
+                            .padding(sidePadding),
+                    )
+                }
+
+                LyricsPlaybackHeader(
+                    title = title,
+                    artist = artist,
+                    cover = cover,
+                    onBack = {},
+                    onToggleOrientation = {},
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
+                        .padding(sidePadding)
+                        .padding(top = headerInset),
+                )
+
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
+                        .padding(sidePadding)
+                        .padding(bottom = footerInset + 12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PlaybackLanguageMenu(
+                            showTranslation = showTranslation,
+                            showRomanization = false,
+                            onTranslationChange = {},
+                            onRomanizationChange = {},
+                            onExpandedChange = {},
+                            backdrop = null,
+                        )
+                    }
+                    LyricsPlaybackControls(
+                        controller = null,
+                        position = positionState,
+                        duration = 238_000L,
+                        pendingSeek = null,
+                        actions = actions,
+                        isPlaying = isPlaying,
+                        onSeek = {},
+                        onOpenVolume = {},
+                        onOpenSettings = {},
+                        progressColor = Color.White,
+                        compact = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview(
+    name = "Portrait Playing + Translation ON + Long Title",
+    widthDp = 412,
+    heightDp = 915,
+    showBackground = true,
+    backgroundColor = 0xFF121212,
+)
+@Composable
+private fun MiuixLyricsPlaybackPortraitPlayingPreview() {
+    LyricsPlaybackPortraitPreviewContent(
+        title = "Bohemian Rhapsody (2011 Remastered Deluxe Edition Live at Wembley)",
+        artist = "Queen & The Royal Philharmonic Orchestra Featuring Guest Artists",
+        isPlaying = true,
+        showTranslation = true,
+        positionMs = 45_000L,
+    )
+}
+
+@Preview(
+    name = "Portrait Paused + Translation OFF + Short Title",
+    widthDp = 412,
+    heightDp = 915,
+    showBackground = true,
+    backgroundColor = 0xFF121212,
+)
+@Composable
+private fun MiuixLyricsPlaybackPortraitPausedPreview() {
+    LyricsPlaybackPortraitPreviewContent(
+        title = "夜曲",
+        artist = "周杰伦",
+        isPlaying = false,
+        showTranslation = false,
+        positionMs = 92_000L,
+    )
+}
+
+@Composable
+private fun LyricsPlaybackLandscapePreviewContent(
+    title: String,
+    artist: String,
+    isPlaying: Boolean,
+    showTranslation: Boolean,
+    positionMs: Long,
+    headerInset: Dp,
+    footerInset: Dp,
+    compact: Boolean,
+    showOrientationToggle: Boolean = true,
+) {
+    MiuixTheme(colors = remember { darkColorScheme() }) {
+        Scaffold(containerColor = MiuixTheme.colorScheme.surface.copy(alpha = 1f)) {
+            val cover = rememberPreviewCoverBitmap()
+            val lines = rememberPreviewLyricLines()
+            val positionState = remember(positionMs) { mutableStateOf<Long?>(positionMs) }
+            val baseTitleStyle = MiuixTheme.textStyles.title2
+            val baseBodyStyle = MiuixTheme.textStyles.body2
+            val mainLyricStyle = remember(baseTitleStyle) {
+                baseTitleStyle.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            }
+            val secondaryLyricStyle = remember(baseBodyStyle) {
+                baseBodyStyle.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            }
+            val actions = PlaybackState.ACTION_PLAY or
+                PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+                PlaybackState.ACTION_SKIP_TO_NEXT
+
+            Box(Modifier.fillMaxSize()) {
+                StaticPlaybackBackground(
+                    colors = listOf(
+                        0xFF1D3557.toInt(),
+                        0xFF4A2545.toInt(),
+                        0xFF132238.toInt(),
+                        0xFF2B193D.toInt(),
+                    ),
+                )
+                LandscapeLyricsPlaybackLayout(
+                    title = title,
+                    artist = artist,
+                    cover = cover,
+                    onBack = {},
+                    hasSubLyrics = showTranslation,
+                    followButton = null,
+                    onToggleOrientation = if (showOrientationToggle) ({}) else null,
+                    controls = {
+                        LyricsPlaybackControls(
+                            controller = null,
+                            position = positionState,
+                            duration = 238_000L,
+                            pendingSeek = null,
+                            actions = actions,
+                            isPlaying = isPlaying,
+                            onSeek = {},
+                            onOpenVolume = {},
+                            onOpenSettings = {},
+                            progressColor = Color.White,
+                            compact = compact,
+                            secondaryCenterAction = {
+                                PlaybackLanguageMenu(
+                                    showTranslation = showTranslation,
+                                    showRomanization = false,
+                                    onTranslationChange = {},
+                                    onRomanizationChange = {},
+                                    onExpandedChange = {},
+                                    backdrop = null,
+                                )
+                            },
+                            secondaryTopSpacing = if (!compact) 14.dp else 0.dp,
+                        )
+                    },
+                    lyrics = { listModifier, padding, rowSpacing ->
+                        LyricsPlaybackList(
+                            lines = lines,
+                            sidecarTimings = SidecarTimingIndex.EMPTY,
+                            writersText = "Written by: Freddie Mercury",
+                            duetAlignment = true,
+                            showTranslation = showTranslation,
+                            showRomanization = false,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            mainStyle = mainLyricStyle,
+                            secondaryStyle = secondaryLyricStyle,
+                            position = positionState,
+                            following = true,
+                            autoFollow = false,
+                            suspendScroll = false,
+                            previewIndex = null,
+                            blurEnabled = false,
+                            landscape = true,
+                            onFollowingChange = {},
+                            onSeek = {},
+                            onSelect = {},
+                            contentPadding = padding,
+                            rowSpacing = rowSpacing,
+                            modifier = Modifier.fillMaxSize().then(listModifier),
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize()
+                        .padding(top = headerInset + 4.dp, bottom = footerInset + 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Preview(
+    name = "Phone Landscape (915x412)",
+    widthDp = 915,
+    heightDp = 412,
+    showBackground = true,
+    backgroundColor = 0xFF121212,
+)
+@Composable
+private fun MiuixLyricsPlaybackPhoneLandscapePreview() {
+    LyricsPlaybackLandscapePreviewContent(
+        title = "Bohemian Rhapsody (2011 Remastered Deluxe Edition Live at Wembley)",
+        artist = "Queen",
+        isPlaying = true,
+        showTranslation = true,
+        positionMs = 45_000L,
+        headerInset = 12.dp,
+        footerInset = 12.dp,
+        compact = true,
+    )
+}
+
+@Preview(
+    name = "Tablet Landscape (1280x800)",
+    widthDp = 1280,
+    heightDp = 800,
+    showBackground = true,
+    backgroundColor = 0xFF121212,
+)
+@Composable
+private fun MiuixLyricsPlaybackTabletLandscapePreview() {
+    LyricsPlaybackLandscapePreviewContent(
+        title = "Bohemian Rhapsody",
+        artist = "Queen",
+        isPlaying = true,
+        showTranslation = true,
+        positionMs = 45_000L,
+        headerInset = 24.dp,
+        footerInset = 16.dp,
+        compact = false,
+        showOrientationToggle = false,
+    )
 }

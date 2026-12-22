@@ -149,7 +149,7 @@ fun ParserRuleScreen(
     }
 
     fun openRuleEditor(packageName: String? = null, suggestedName: String? = null) {
-        if (useMasterDetail && onSelectDetailKey != null) {
+        if (useMasterDetail) {
             val existingRule = if (!packageName.isNullOrBlank()) {
                 rules.firstOrNull { it.packageName == packageName }
             } else {
@@ -186,7 +186,7 @@ fun ParserRuleScreen(
     }
 
     fun openTemplateEditor() {
-        if (useMasterDetail && onSelectDetailKey != null) {
+        if (useMasterDetail) {
             onSelectDetailKey(TEMPLATE_DETAIL_KEY)
             return
         }
@@ -373,7 +373,7 @@ fun ParserRuleScreen(
                             ) {
                                 ListItem(
                                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                    headlineContent = { Text(stringResource(R.string.parser_no_rules), style = MaterialTheme.typography.titleMedium) },
+                                    content = { Text(stringResource(R.string.parser_no_rules), style = MaterialTheme.typography.titleMedium) },
                                     supportingContent = { Text(stringResource(R.string.parser_no_rules_desc), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                                 )
                             }
@@ -518,7 +518,7 @@ fun ParserRuleScreen(
                                 isNewRule = detailEditorState.isNewRule,
                                 isTemplate = detailEditorState.isTemplate,
                                 showBackButton = false,
-                                onBack = { onSelectDetailKey?.invoke(null) },
+                                onBack = { onSelectDetailKey(null) },
                                 onDelete = { rule ->
                                     if (detailEditorState.isTemplate) {
                                         ParserRuleHelper.clearDefaultTemplate(context)
@@ -528,13 +528,13 @@ fun ParserRuleScreen(
                                         ParserRuleHelper.saveRules(context, updatedRules)
                                     }
                                     refreshRules()
-                                    onSelectDetailKey?.invoke(null)
+                                    onSelectDetailKey(null)
                                 },
                                 onSaved = { rule ->
                                     if (detailEditorState.isTemplate) {
                                         ParserRuleHelper.saveDefaultTemplate(context, rule)
                                         refreshRules()
-                                        onSelectDetailKey?.invoke(TEMPLATE_DETAIL_KEY)
+                                        onSelectDetailKey(TEMPLATE_DETAIL_KEY)
                                     } else {
                                         val updatedRules = ParserRuleHelper.loadRules(context).toMutableList()
                                         val index = updatedRules.indexOfFirst { it.packageName == rule.packageName }
@@ -546,7 +546,7 @@ fun ParserRuleScreen(
                                         updatedRules.sort()
                                         ParserRuleHelper.saveRules(context, updatedRules)
                                         refreshRules()
-                                        onSelectDetailKey?.invoke(rule.packageName)
+                                        onSelectDetailKey(rule.packageName)
                                     }
                                 },
                                 onOpenFaq = {
@@ -697,7 +697,7 @@ private fun ParserRuleTemplateCard(
     ) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            headlineContent = {
+            content = {
                 Text(
                     text = stringResource(R.string.parser_template_title),
                     style = MaterialTheme.typography.titleMedium,
@@ -746,7 +746,7 @@ fun ParserRuleItem(
             .fillMaxWidth()
             .combinedClickable(onClick = onEdit, onLongClick = onDelete),
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        headlineContent = {
+        content = {
             Text(
                 text = rule.customName ?: rule.packageName,
                 style = MaterialTheme.typography.titleMedium,

@@ -107,6 +107,7 @@ data class MiuixReorderableListItem(
     val title: String,
     val checked: Boolean = true,
     val enabled: Boolean = true,
+    val leadingContent: (@Composable () -> Unit)? = null,
 )
 
 /**
@@ -376,6 +377,15 @@ private fun MiuixBlurReorderableRow(
                     .padding(4.dp),
             )
             Spacer(modifier = Modifier.width(12.dp))
+            if (item.leadingContent != null) {
+                Box(
+                    modifier = Modifier.size(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    item.leadingContent()
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+            }
             Text(
                 text = item.title,
                 color = MiuixTheme.colorScheme.onSurface,

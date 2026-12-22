@@ -457,6 +457,7 @@ class MainActivity : BaseActivity() {
         var bottomBarVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
         val pageStack = navViewModel.pageStack
         fun pushPage(page: AppPage) {
+            if (page is AppPage.LyricsPlayback) navViewModel.resetLyricsPlaybackSessionState()
             pageStack.add(page)
         }
         fun popPage() {
@@ -744,6 +745,7 @@ class MainActivity : BaseActivity() {
         var bottomBarVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
         val pageStack = navViewModel.pageStack
         fun pushPage(page: AppPage) {
+            if (page is AppPage.LyricsPlayback) navViewModel.resetLyricsPlaybackSessionState()
             pageStack.add(page)
         }
         fun popPage() {
@@ -1535,6 +1537,10 @@ class MainActivity : BaseActivity() {
                 start = page.start,
                 onBack = onBack,
                 onOpenOnlineLyricRematch = { onPushPage(AppPage.OnlineLyricDebug) },
+                oledClockMode = navViewModel.lyricsPlaybackOledClockMode,
+                onOledClockModeChange = { navViewModel.lyricsPlaybackOledClockMode = it },
+                orientationOverridden = navViewModel.lyricsPlaybackOrientationOverridden,
+                onOrientationOverriddenChange = { navViewModel.lyricsPlaybackOrientationOverridden = it },
             )
             is AppPage.CustomSettings -> MiuixAppUiScreen(
                 onBack = onBack,
@@ -1668,6 +1674,13 @@ internal class MainNavigationViewModel : ViewModel() {
     var selectedSettingsDetail by mutableStateOf<AppPage?>(null)
     val settingsDetailSubStack = mutableStateListOf<AppPage>()
     var selectedParserRuleKey by mutableStateOf<String?>(null)
+    var lyricsPlaybackOledClockMode by mutableStateOf(false)
+    var lyricsPlaybackOrientationOverridden by mutableStateOf(false)
+
+    fun resetLyricsPlaybackSessionState() {
+        lyricsPlaybackOledClockMode = false
+        lyricsPlaybackOrientationOverridden = false
+    }
 
     fun sanitizeRestoredTransitions() {
         for (i in pageStack.indices) {

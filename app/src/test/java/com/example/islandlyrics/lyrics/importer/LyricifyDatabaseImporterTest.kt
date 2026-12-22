@@ -377,7 +377,8 @@ class LyricifyDatabaseImporterTest {
         val shifted = LyricifyDatabaseImporter.shiftLines(listOf(line), 1_500).single()
         assertEquals(2_500L, shifted.startTime)
         assertEquals(3_500L, shifted.endTime)
-        assertEquals(2_500L, shifted.syllables!!.single().startTime)
-        assertEquals(3_500L, shifted.syllables!!.single().endTime)
+        val syllable = shifted.syllables!!.single()
+        assertEquals(2_500L, syllable.startTime)
+        assertEquals(3_500L, syllable.endTime)
     }
 }

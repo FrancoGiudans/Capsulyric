@@ -50,9 +50,16 @@ android {
         }
     }
 
+    def previewJvmTarget = providers.gradleProperty('composePreviewJvmTarget').orNull
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_26
-        targetCompatibility JavaVersion.VERSION_27
+        if (previewJvmTarget != null && !previewJvmTarget.isBlank()) {
+            def targetVersion = JavaVersion.toVersion(previewJvmTarget.trim())
+            sourceCompatibility targetVersion
+            targetCompatibility targetVersion
+        } else {
+            sourceCompatibility JavaVersion.VERSION_26
+            targetCompatibility JavaVersion.VERSION_27
+        }
     }
 
     buildFeatures {

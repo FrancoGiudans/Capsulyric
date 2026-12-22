@@ -27,6 +27,7 @@ import com.example.islandlyrics.feature.qqroman.QqRomanDebugViewModel
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -128,15 +129,13 @@ fun MiuixQqRomanDebugScreen(
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                         TextField(
-                            value = uiState.queryTitle,
-                            onValueChange = viewModel::updateTitle,
+                            state = rememberBoundTextFieldState(uiState.queryTitle, viewModel::updateTitle),
                             label = "歌名",
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         TextField(
-                            value = uiState.queryArtist,
-                            onValueChange = viewModel::updateArtist,
+                            state = rememberBoundTextFieldState(uiState.queryArtist, viewModel::updateArtist),
                             label = "歌手",
                             modifier = Modifier.fillMaxWidth()
                         )

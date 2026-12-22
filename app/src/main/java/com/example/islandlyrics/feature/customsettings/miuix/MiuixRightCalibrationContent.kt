@@ -2,6 +2,7 @@ package com.example.islandlyrics.feature.customsettings.miuix
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -10,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
 import com.example.islandlyrics.ui.overlay.superisland.calibration.RightCalibrationProfile
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -62,8 +64,8 @@ internal fun MiuixRightCalibrationContent(
                 BasicComponent(title = stringResource(R.string.wizard_extra_text),
                     summary = stringResource(R.string.wizard_extra_hint), enabled = enabled,
                     onClick = { showCustom = !showCustom })
-                if (showCustom) TextField(value = custom, onValueChange = onCustomChange,
-                    label = stringResource(R.string.wizard_extra_text), singleLine = true, enabled = enabled,
+                if (showCustom) TextField(state = rememberBoundTextFieldState(custom, onCustomChange),
+                    label = stringResource(R.string.wizard_extra_text), lineLimits = TextFieldLineLimits.SingleLine, enabled = enabled,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp))
             }
             if (profiles.isNotEmpty()) {

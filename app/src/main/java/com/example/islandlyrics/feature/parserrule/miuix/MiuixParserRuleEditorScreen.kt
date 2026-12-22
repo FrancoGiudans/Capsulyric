@@ -72,6 +72,7 @@ import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.miuix.reorderable.MiuixBlurReorderablePanel
 import com.example.islandlyrics.ui.miuix.reorderable.MiuixReorderableListItem
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -275,15 +276,13 @@ fun MiuixParserRuleEditorScreen(
                 SmallTitle(text = stringResource(R.string.parser_app_info))
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     TextField(
-                        value = state.customName,
-                        onValueChange = { state = state.copy(customName = it) },
+                        state = rememberBoundTextFieldState(state.customName) { state = state.copy(customName = it) },
                         label = stringResource(R.string.parser_app_name),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     TextField(
-                        value = state.packageName,
-                        onValueChange = { state = state.copy(packageName = it) },
+                        state = rememberBoundTextFieldState(state.packageName) { state = state.copy(packageName = it) },
                         label = stringResource(R.string.parser_package_name),
                         modifier = Modifier.fillMaxWidth(),
                         enabled = isNewRule

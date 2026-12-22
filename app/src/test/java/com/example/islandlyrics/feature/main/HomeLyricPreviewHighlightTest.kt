@@ -9,6 +9,7 @@ import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
 import com.example.islandlyrics.ui.overlay.model.WordProgressCalculator
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HomeLyricPreviewHighlightTest {
@@ -86,5 +87,31 @@ class HomeLyricPreviewHighlightTest {
             primarySlice.spanStyles.map { it.item.color },
             primarySlice.mapAnnotations { it }.spanStyles.map { it.item.color },
         )
+    }
+
+    @Test
+    fun activeWordAnchorCharHandlesNullEmptyAndInterpolation() {
+        assertNull(activeWordAnchorChar(null, 10))
+        val midProgress = WordProgressCalculator.compute("甲乙", 0L, 2_000L, syllables, 1_500L)
+        assertNull(activeWordAnchorChar(midProgress, 0))
+        assertEquals(1.5f, activeWordAnchorChar(midProgress, 2)!!, 0.001f)
+
+        val beforeStart = WordProgressCalculator.compute("甲乙", 0L, 2_000L, syllables, 0L)
+        assertEquals(0f, activeWordAnchorChar(beforeStart, 2)!!, 0.001f)
+
+        val finished = WordProgressCalculator.compute("甲乙", 0L, 2_000L, syllables, 2_500L)
+        assertEquals(2f, activeWordAnchorChar(finished, 2)!!, 0.001f)
+    }
+
+    @Test
+    fun computeWordFollowScrollOffsetClampsProperly() {
+        // Fits inside viewport -> never scrolls.
+        assertEquals(0f, computeWordFollowScrollOffset(120f, 300f, 280f), 0.001f)
+        // Before 42% anchor (126px) -> stays at start.
+        assertEquals(0f, computeWordFollowScrollOffset(100f, 300f, 600f), 0.001f)
+        // Mid-line -> keeps active position near 42% anchor.
+        assertEquals(124f, computeWordFollowScrollOffset(250f, 300f, 600f), 0.001f)
+        // Near end -> clamps to maxScroll (300px).
+        assertEquals(300f, computeWordFollowScrollOffset(550f, 300f, 600f), 0.001f)
     }
 }

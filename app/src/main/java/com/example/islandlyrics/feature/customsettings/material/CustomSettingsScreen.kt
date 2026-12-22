@@ -23,6 +23,7 @@
 package com.example.islandlyrics.feature.customsettings.material
 
 
+import com.example.islandlyrics.ui.material.SettingsSlider
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
@@ -2751,7 +2752,7 @@ private fun MaterialSuperIslandTextLimitSlider(
             style = MaterialTheme.typography.bodyLarge
         )
         if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(
+        SettingsSlider(
             value = clampedValue,
             onValueChange = { raw ->
                 val stepped = (kotlin.math.round(raw * 2f) / 2f).coerceIn(valueRange)
@@ -2784,7 +2785,7 @@ private fun MaterialXmsfBypassDurationSlider(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Slider(
+        SettingsSlider(
             value = clampedValue.toFloat(),
             onValueChange = { raw ->
                 val stepped = snapXmsfBypassDuration(raw.roundToInt())

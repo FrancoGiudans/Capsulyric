@@ -156,7 +156,7 @@ internal fun OobePersonalizationStep(
         capsuleRenderMode = mode
         CapsuleRenderMode.write(prefs, mode)
         if (LyricService.isAlive) {
-            runCatching {
+            val _ = runCatching {
                 context.startService(
                     Intent(context, LyricService::class.java).setAction("ACTION_SET_CAPSULE_RENDER_MODE")
                 )

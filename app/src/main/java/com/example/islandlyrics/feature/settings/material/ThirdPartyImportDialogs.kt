@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.window.DialogProperties
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
+import com.example.islandlyrics.ui.material.rememberExpandedOnlySheetState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -25,7 +26,7 @@ internal fun ThirdPartyImportDialogs(ui: ThirdPartyImportUiState) {
     if (ui.showSources) {
         ModalBottomSheet(
             onDismissRequest = ui.dismissSources,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberExpandedOnlySheetState(),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
