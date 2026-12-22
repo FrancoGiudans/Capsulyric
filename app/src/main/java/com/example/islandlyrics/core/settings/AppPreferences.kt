@@ -121,6 +121,7 @@ object AppPreferences {
         const val FULLSCREEN_PLAYBACK_OLED_THEME_COLOR_MODE = "fullscreen_playback_oled_theme_color_mode"
         const val FULLSCREEN_PLAYBACK_OLED_CUSTOM_COLOR = "fullscreen_playback_oled_custom_color"
         const val FULLSCREEN_PLAYBACK_OLED_SECONDARY_TEXT = "fullscreen_playback_oled_secondary_text"
+        const val FULLSCREEN_PLAYBACK_OLED_BRIGHTNESS = "fullscreen_playback_oled_brightness"
         const val FULLSCREEN_PLAYBACK_OLED_ANALOG_CLOCK = "fullscreen_playback_oled_analog_clock"
         const val MEDIA_CONTROL_TOP_MENU_ENABLED = "media_control_top_menu_enabled"
         const val MEDIA_CONTROL_TOP_MENU_ITEMS = "media_control_top_menu_items"

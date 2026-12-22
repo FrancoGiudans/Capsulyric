@@ -672,6 +672,21 @@ object SettingsSearchRegistry {
             )
         ),
         SettingsSearchItem(
+            id = "pref_oled_clock_brightness",
+            titleRes = R.string.settings_oled_clock_brightness,
+            breadcrumbResList = listOf(
+                R.string.settings_display_appearance_header,
+                R.string.settings_fullscreen_playback,
+                R.string.lyrics_playback_oled_clock
+            ),
+            keywords = listOf("OLED", "桌面时钟", "亮度", "防烧屏", "brightness"),
+            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_oled_brightness"
+            )
+        ),
+        SettingsSearchItem(
             id = "pref_oled_clock_style",
             titleRes = R.string.settings_oled_clock_style,
             breadcrumbResList = listOf(

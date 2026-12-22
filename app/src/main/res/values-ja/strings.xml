@@ -1969,4 +1969,5 @@
     <string name="action_more">その他のオプション</string>
     <string name="action_dismiss">閉じる</string>
     <string name="media_status">再生状態</string>
+    <string name="settings_oled_clock_brightness">時計の明るさの上限</string>
 </resources>

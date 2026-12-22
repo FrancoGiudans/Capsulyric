@@ -1969,4 +1969,5 @@
     <string name="action_more">更多選項</string>
     <string name="action_dismiss">關閉</string>
     <string name="media_status">播放狀態</string>
+    <string name="settings_oled_clock_brightness">時鐘亮度上限</string>
 </resources>

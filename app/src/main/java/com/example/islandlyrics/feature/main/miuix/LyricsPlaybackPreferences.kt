@@ -119,6 +119,7 @@ internal enum class OledClockSecondaryTextMode(val preferenceValue: String) {
 }
 
 internal data class OledClockConfig(
+    val brightnessPercent: Int = 40,
     val analogClock: Boolean = false,
     val themeColorMode: OledClockThemeColorMode = OledClockThemeColorMode.DEFAULT,
     val customColorArgb: Int = LyricsPlaybackOledClockPreferences.DEFAULT_CUSTOM_COLOR,
@@ -126,6 +127,13 @@ internal data class OledClockConfig(
 )
 
 internal object LyricsPlaybackOledClockPreferences {
+    const val BrightnessSettingKey = "key_fullscreen_playback_oled_brightness"
+    val brightnessRange = 10..100
+
+    fun setBrightness(prefs: SharedPreferences, percent: Int) {
+        prefs.edit { putInt(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_BRIGHTNESS, percent.coerceIn(brightnessRange)) }
+    }
+
     const val ClockStyleSettingKey = "key_fullscreen_playback_oled_clock_style"
     const val ThemeColorSettingKey = "key_fullscreen_playback_oled_theme_color"
     const val CustomColorSettingKey = "key_fullscreen_playback_oled_custom_color"
@@ -133,6 +141,7 @@ internal object LyricsPlaybackOledClockPreferences {
     const val DEFAULT_CUSTOM_COLOR: Int = 0xFFE08840.toInt()
 
     private val observedKeys = setOf(
+        AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_BRIGHTNESS,
         AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_ANALOG_CLOCK,
         AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_THEME_COLOR_MODE,
         AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_CUSTOM_COLOR,
@@ -140,6 +149,7 @@ internal object LyricsPlaybackOledClockPreferences {
     )
 
     fun read(prefs: SharedPreferences): OledClockConfig = OledClockConfig(
+        brightnessPercent = prefs.getInt(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_BRIGHTNESS, 40).coerceIn(brightnessRange),
         analogClock = prefs.getBoolean(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_ANALOG_CLOCK, false),
         themeColorMode = OledClockThemeColorMode.from(
             prefs.getString(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_THEME_COLOR_MODE, null),

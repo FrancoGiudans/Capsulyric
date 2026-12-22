@@ -428,6 +428,9 @@ private fun LyricsPlaybackContent(
         null
     }
     val oledClockConfig = LyricsPlaybackOledClockPreferences.observe(prefs)
+    val oledBrightnessScale = if (oledClockMode) {
+        rememberOledBrightnessScale(oledClockConfig.brightnessPercent)
+    } else 1f
     PlaybackSystemBars(LyricsPlaybackPreference.HideSystemBars.observe(prefs) || oledClockMode)
     MiuixBackHandler(enabled = oledClockMode) { onOledClockModeChange(false) }
     val showTranslation = LyricsPlaybackPreference.Translation.observe(prefs)
@@ -833,6 +836,7 @@ private fun LyricsPlaybackContent(
                         LyricsPlaybackOledClockPreferences.setAnalogClock(prefs, !oledClockConfig.analogClock)
                     },
                     onToggleOrientation = onToggleOrientation,
+                    brightnessScale = oledBrightnessScale,
                     onExit = { onOledClockModeChange(false) },
                     resolveState = resolveState,
                 )

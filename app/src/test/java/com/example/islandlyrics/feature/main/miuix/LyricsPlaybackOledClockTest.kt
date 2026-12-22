@@ -53,6 +53,125 @@ class LyricsPlaybackOledClockTest {
     }
 
     @Test
+    fun oledGrid_visitsEveryCellWithSpacedStepsIncludingWraparound() {
+        val offsets = (-1L..322L).map { computeOledBurnInOffset(it, 16f, 18f) }
+        assertEquals(offsets.first(), offsets.last())
+        assertEquals(323, offsets.dropLast(1).distinct().size)
+        offsets.zipWithNext().forEach { (a, b) ->
+            assertTrue(kotlin.math.abs(a.xDp - b.xDp) >= 14f)
+            assertTrue(kotlin.math.abs(a.yDp - b.yDp) >= 10f)
+        }
+    }
+
+    @Test
+    fun oledLoadMap_fallsBackOnMissingOrBlackSample() {
+        assertEquals(180_000L, OledShiftIntervalMs)
+        val map = OledLoadMap(72, 128)
+        val origin = OledBurnInOffset(0f, 0f)
+        val bounds = OledBurnInOffset(16f, 32f)
+        for (sample in listOf(null, IntArray(72 * 128) { 0xff000000.toInt() })) {
+            assertEquals(
+                computeOledBurnInOffset(3L, 16f, 32f),
+                map.next(sample, origin, bounds, 400f, 800f, 3L),
+            )
+        }
+    }
+
+    @Test
+    fun oledLoadMap_avoidsPriorExposureOnTheSameChannel() {
+        val origin = OledBurnInOffset(0f, 0f)
+        val bounds = OledBurnInOffset(8f, 9f)
+        val center = 9 * 17 + 8
+        val red = IntArray(323).apply { this[center] = 0xff0000 }
+        fun select(prior: Int, index: Int): OledBurnInOffset {
+            val map = OledLoadMap(17, 19)
+            val history = IntArray(323).apply { this[index] = prior }
+            map.next(history, origin, bounds, 17f, 19f, 24L)
+            return map.next(red, origin, bounds, 17f, 19f, 25L)
+        }
+        val first = select(0, center)
+        val hotspot = center + first.yDp.toInt() * 17 + first.xDp.toInt()
+        assertEquals(first, select(0x0000ff, hotspot))
+        assertFalse(first == select(0xff0000, hotspot))
+    }
+
+    @Test
+    fun oledLoadMap_prefersInterruptedExposureWhenTotalsMatch() {
+        val map = OledLoadMap(35, 39)
+        val bounds = OledBurnInOffset(8f, 9f)
+        val origin = OledBurnInOffset(0f, 0f)
+        // The first candidate overlaps two successive red samples. All other
+        // destinations have the same cumulative red load with a dark interval.
+        val red = 0xff0000
+        val center = 19 * 35 + 17
+        val target = center - 9 * 35 - 8
+        val rest = IntArray(35 * 39) { red }.apply { this[target] = 0 }
+        map.next(rest, origin, bounds, 35f, 39f, 320L)
+        map.next(rest, origin, bounds, 35f, 39f, 321L)
+        val current = IntArray(rest.size).apply { this[target] = red }
+        map.next(current, origin, bounds, 35f, 39f, 322L)
+        current[center] = red
+        val next = map.next(current, origin, bounds, 35f, 39f, 323L)
+        assertFalse(next == OledBurnInOffset(-8f, -9f))
+    }
+
+    @Test
+    fun oledLoadMap_skipsRecentLocationsEvenWithTiedScores() {
+        val map = OledLoadMap(17, 19)
+        val pixels = IntArray(323) { 0xffffff }
+        val bounds = OledBurnInOffset(8f, 9f)
+        val choices = (1L..33L).map { step ->
+            map.next(pixels, OledBurnInOffset(0f, 0f), bounds, 17f, 19f, step)
+        }
+        assertEquals(33, choices.distinct().size)
+    }
+
+    @Test
+    fun oledLoadMap_distributesEightHoursOfStaticLightWithinBounds() {
+        val map = OledLoadMap(72, 128)
+        val bounds = OledBurnInOffset(8f, 9f)
+        val pixels = IntArray(72 * 128)
+        val exposure = IntArray(pixels.size)
+        var offset = OledBurnInOffset(0f, 0f)
+        for (step in 1L..160L) {
+            pixels.fill(0)
+            val index = (64 + offset.yDp.toInt()) * 72 + 36 + offset.xDp.toInt()
+            pixels[index] = 0xffffff
+            exposure[index]++
+            val next = map.next(pixels, offset, bounds, 72f, 128f, step)
+            assertTrue(next.xDp in -8f..8f && next.yDp in -9f..9f)
+            assertFalse(next == offset)
+            offset = next
+        }
+        assertTrue(exposure.count { it > 0 } > 100)
+        assertTrue(exposure.max() <= 3)
+    }
+
+    @Test
+    fun oledBounds_adaptToSafeAreaAndCapLargeDisplays() {
+        assertEquals(OledBurnInOffset(0f, 0f), oledShiftBounds(0f, 0f))
+        assertEquals(OledBurnInOffset(8f, 6f), oledShiftBounds(200f, 150f))
+        assertEquals(OledBurnInOffset(16f, 32f), oledShiftBounds(400f, 800f))
+        assertEquals(OledBurnInOffset(32f, 16f), oledShiftBounds(800f, 400f))
+        assertEquals(OledBurnInOffset(40f, 36f), oledShiftBounds(1600f, 1200f))
+    }
+
+    @Test
+    fun oledBrightness_limitsManualAndExplicitWindowsWithoutRaisingLowerBrightness() {
+        assertEquals(OledBrightness(-1f, 1f), resolveOledBrightness(-1f, 20, 40))
+        assertEquals(OledBrightness(0.4f, 1f), resolveOledBrightness(-1f, 200, 40))
+        assertEquals(OledBrightness(0.2f, 1f), resolveOledBrightness(0.2f, 255, 40))
+        assertEquals(OledBrightness(0.4f, 1f), resolveOledBrightness(0.8f, null, 40))
+    }
+
+    @Test
+    fun oledBrightness_preservesAutomaticOrUnknownDisplayLevels() {
+        for (level in listOf(null, -1, 1024)) {
+            assertEquals(OledBrightness(-1f, 0.4f), resolveOledBrightness(-1f, level, 40))
+        }
+    }
+
+    @Test
     fun resolveOledClockLyricDisplay_noTrackReturnsEmpty() {
         val display = resolveOledClockLyricDisplay(
             hasTrack = false,

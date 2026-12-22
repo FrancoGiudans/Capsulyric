@@ -95,6 +95,18 @@ internal fun LyricsPlaybackOledClockSettings(
     settingModifier: @Composable (String) -> Modifier = { Modifier },
 ) {
     val config = LyricsPlaybackOledClockPreferences.observe(prefs)
+    val brightnessRange = LyricsPlaybackOledClockPreferences.brightnessRange
+    SliderPreference(
+        title = stringResource(R.string.settings_oled_clock_brightness),
+        value = config.brightnessPercent.toFloat(),
+        valueText = "${config.brightnessPercent}%",
+        valueRange = brightnessRange.first.toFloat()..brightnessRange.last.toFloat(),
+        steps = (brightnessRange.last - brightnessRange.first) / 5 - 1,
+        showKeyPoints = false,
+        hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+        onValueChange = { LyricsPlaybackOledClockPreferences.setBrightness(prefs, it.roundToInt()) },
+        modifier = settingModifier(LyricsPlaybackOledClockPreferences.BrightnessSettingKey),
+    )
     val styleItems = listOf(
         stringResource(R.string.oled_clock_style_digital),
         stringResource(R.string.oled_clock_style_analog),

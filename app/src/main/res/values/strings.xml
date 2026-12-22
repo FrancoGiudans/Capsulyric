@@ -2010,4 +2010,5 @@ If you want to use online lyrics, please turn off Full Offline Mode first.\n\nOn
     <string name="action_more">More options</string>
     <string name="action_dismiss">Dismiss</string>
     <string name="media_status">Playback status</string>
+    <string name="settings_oled_clock_brightness">Clock brightness limit</string>
 </resources>

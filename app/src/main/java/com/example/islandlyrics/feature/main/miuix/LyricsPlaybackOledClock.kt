@@ -12,6 +12,12 @@ import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.toAndroidRect
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -101,7 +107,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private const val OledControlsHideDelayMillis = 3_500L
-private const val OledBurnInShiftAnimationMillis = 900
+private const val OledBurnInShiftAnimationMillis = 1600
 private const val OledInterludeDots = "•••"
 
 internal fun shouldShowOrientationToggle(smallestScreenWidthDp: Int): Boolean =
@@ -128,20 +134,11 @@ internal fun computeAnalogClockAngles(hour24: Int, minute: Int): AnalogClockAngl
 @Immutable
 internal data class OledBurnInOffset(val xDp: Float, val yDp: Float)
 
-internal fun computeOledBurnInOffset(
-    minuteEpoch: Long,
-    maxShiftXDp: Float = 10f,
-    maxShiftYDp: Float = 8f,
-): OledBurnInOffset {
-    val xStep = Math.floorMod(minuteEpoch, 24L).toDouble()
-    val yStep = Math.floorMod(minuteEpoch, 16L).toDouble()
-    val xPhase = 2.0 * PI * (xStep / 24.0)
-    val yPhase = 2.0 * PI * (yStep / 16.0) + PI / 4.0
-    return OledBurnInOffset(
-        xDp = (sin(xPhase) * maxShiftXDp).toFloat(),
-        yDp = (sin(yPhase) * maxShiftYDp).toFloat(),
+internal fun oledShiftBounds(widthDp: Float, heightDp: Float): OledBurnInOffset =
+    OledBurnInOffset(
+        xDp = (widthDp * 0.04f).coerceIn(0f, 40f),
+        yDp = (heightDp * 0.04f).coerceIn(0f, 36f),
     )
-}
 
 @Immutable
 internal data class OledClockLyricDisplay(
@@ -417,6 +414,7 @@ internal fun LyricsPlaybackOledClockScreen(
     dualSecondaryEnabled: Boolean = false,
     resolveState: LyricRepository.LyricResolveState = LyricRepository.LyricResolveState.PENDING,
     previewTimeMillis: Long? = null,
+    brightnessScale: Float = 1f,
     initialControlsVisible: Boolean = false,
 ) {
     val palette = remember(themeColorMode, customThemeColorArgb) {
@@ -442,13 +440,12 @@ internal fun LyricsPlaybackOledClockScreen(
         }
     }
     val nowMillis = previewTimeMillis ?: liveTimeMillis
-    val targetShift = remember(nowMillis, previewTimeMillis) {
-        if (previewTimeMillis != null) {
-            OledBurnInOffset(0f, 0f)
-        } else {
-            computeOledBurnInOffset(nowMillis / 60_000L)
-        }
+    var safeArea by remember { mutableStateOf(android.graphics.Rect()) }
+    val bounds = with(LocalDensity.current) {
+        oledShiftBounds(safeArea.width().toDp().value, safeArea.height().toDp().value)
     }
+    var controlsVisible by remember { mutableStateOf(initialControlsVisible) }
+    val targetShift = rememberOledShift(safeArea, bounds, controlsVisible, previewTimeMillis != null)
     val shiftX by animateDpAsState(
         targetValue = targetShift.xDp.dp,
         animationSpec = tween(OledBurnInShiftAnimationMillis),
@@ -459,8 +456,20 @@ internal fun LyricsPlaybackOledClockScreen(
         animationSpec = tween(OledBurnInShiftAnimationMillis),
         label = "oled burn-in y",
     )
-    var controlsVisible by remember { mutableStateOf(initialControlsVisible) }
     var interactionTick by remember { mutableIntStateOf(0) }
+    var idle by remember { mutableStateOf(false) }
+    LaunchedEffect(interactionTick, previewTimeMillis) {
+        idle = false
+        if (previewTimeMillis == null) {
+            delay(30_000L)
+            idle = true
+        }
+    }
+    val idleAlpha by animateFloatAsState(
+        targetValue = if (idle) 0.55f else 1f,
+        animationSpec = tween(if (idle) 2_000 else 150),
+        label = "OLED idle dimming",
+    )
     LaunchedEffect(controlsVisible, interactionTick, previewTimeMillis) {
         if (previewTimeMillis != null || !controlsVisible) return@LaunchedEffect
         delay(OledControlsHideDelayMillis)
@@ -472,6 +481,15 @@ internal fun LyricsPlaybackOledClockScreen(
         modifier = modifier
             .fillMaxSize()
             .background(palette.background)
+            .graphicsLayer { alpha = brightnessScale }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed && !it.previousPressed }) interactionTick++
+                    }
+                }
+            }
             .keepScreenOn()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -485,13 +503,15 @@ internal fun LyricsPlaybackOledClockScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(safeCutout)
+                .onGloballyPositioned { safeArea = it.boundsInWindow().toAndroidRect() }
                 .padding(
-                    horizontal = if (landscape) 16.dp else 20.dp,
-                    vertical = if (landscape) 14.dp else 20.dp,
+                    horizontal = maxOf(if (landscape) 16.dp else 20.dp, bounds.xDp.dp),
+                    vertical = maxOf(if (landscape) 14.dp else 20.dp, bounds.yDp.dp),
                 )
                 .graphicsLayer {
-                    translationX = shiftX.toPx()
-                    translationY = shiftY.toPx()
+                    alpha = idleAlpha
+                    translationX = shiftX.toPx().coerceIn(-bounds.xDp.dp.toPx(), bounds.xDp.dp.toPx())
+                    translationY = shiftY.toPx().coerceIn(-bounds.yDp.dp.toPx(), bounds.yDp.dp.toPx())
                 },
         ) {
             if (landscape) {
