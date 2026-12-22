@@ -44,7 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -76,6 +75,7 @@ import com.example.islandlyrics.feature.settings.material.SettingsSwitchItem
 import com.example.islandlyrics.feature.settings.material.SettingsTextItem
 import com.example.islandlyrics.ui.adaptive.AdaptiveReadableBox
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
+import com.example.islandlyrics.ui.material.SettingsSlider
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.material.search.materialSettingHighlight
@@ -213,7 +213,7 @@ fun FullscreenPlaybackSettingsScreen(
                     ) {
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            headlineContent = {
+                            content = {
                                 Text(
                                     text = stringResource(R.string.settings_floating_text_size),
                                     style = MaterialTheme.typography.bodyLarge,
@@ -227,7 +227,7 @@ fun FullscreenPlaybackSettingsScreen(
                                 )
                             },
                         )
-                        Slider(
+                        SettingsSlider(
                             value = typography.size.toFloat(),
                             onValueChange = { LyricsPlaybackTypography.setSize(prefs, it.roundToInt()) },
                             valueRange = sizeRange.first.toFloat()..sizeRange.last.toFloat(),

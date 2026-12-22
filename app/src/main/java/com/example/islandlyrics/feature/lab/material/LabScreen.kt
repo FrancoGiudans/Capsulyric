@@ -38,12 +38,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
+import com.example.islandlyrics.ui.material.SettingsSlider
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -306,7 +306,7 @@ internal fun LabScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Slider(
+                                SettingsSlider(
                                     value = superIslandSmartMinContrast,
                                     onValueChange = { raw ->
                                         val stepped = ((raw * 10f).roundToInt() / 10f)
@@ -342,7 +342,7 @@ internal fun LabScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Slider(
+                                SettingsSlider(
                                     value = superIslandSmartWhiteRatio,
                                     onValueChange = { raw ->
                                         val stepped = ((raw * 20f).roundToInt() / 20f)

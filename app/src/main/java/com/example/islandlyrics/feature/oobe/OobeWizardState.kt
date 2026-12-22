@@ -404,7 +404,7 @@ private fun queryInstalledPackageLabels(
         "android.media.browse.MediaBrowserService",
     )
 
-    runCatching {
+    val _ = runCatching {
         val activities = pm.queryIntentActivities(launcherIntent, 0)
         for (info in activities) {
             val pkg = info.activityInfo?.packageName ?: continue
@@ -415,7 +415,7 @@ private fun queryInstalledPackageLabels(
     }
 
     for (action in mediaServiceActions) {
-        runCatching {
+        val _ = runCatching {
             val services = pm.queryIntentServices(Intent(action), 0)
             for (info in services) {
                 val pkg = info.serviceInfo?.packageName ?: continue

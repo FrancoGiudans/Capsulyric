@@ -1994,7 +1994,7 @@ internal fun rememberListeningProfileSummary(): ListeningProfileSummary {
 
     DisposableEffect(appContext, lifecycleOwner) {
         val mainHandler = Handler(Looper.getMainLooper())
-        val triggerRefresh = {
+        val triggerRefresh: () -> Unit = {
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 refreshTick++
             } else {

@@ -63,7 +63,7 @@ internal data class FloatingLyricsSession(
         val changedTrack = nextTrack != null && track != null && nextTrack.differsFrom(track)
         val confirmedTrack = when {
             changedTrack || track == null -> nextTrack
-            nextTrack != null && track != null -> track.copy(
+            nextTrack != null -> track.copy(
                 mediaId = nextTrack.mediaId.ifBlank { track.mediaId },
                 mediaUri = nextTrack.mediaUri.ifBlank { track.mediaUri },
                 title = nextTrack.title.ifBlank { track.title },

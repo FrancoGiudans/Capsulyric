@@ -24,6 +24,7 @@
 
 package com.example.islandlyrics.feature.settings.miuix
 
+import com.example.islandlyrics.ui.miuix.MiuixSecureTextField
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackHandler
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -87,7 +88,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.ui.adaptive.LocalAdaptiveHasStartRail
@@ -105,6 +105,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
@@ -1822,26 +1823,22 @@ internal fun MiuixSensitiveBackupPasswordDialog(
                 color = MiuixTheme.colorScheme.onSurfaceSecondary,
                 fontSize = MiuixTheme.textStyles.body2.fontSize
             )
-            TextField(
-                value = password,
-                onValueChange = {
+            MiuixSecureTextField(
+                state = rememberBoundTextFieldState(password) {
                     password = it
                     error = null
                 },
                 label = stringResource(R.string.backup_sensitive_password),
-                visualTransformation = PasswordVisualTransformation(),
                 enabled = !submitting,
                 modifier = Modifier.fillMaxWidth()
             )
             if (requireConfirmation) {
-                TextField(
-                    value = confirmation,
-                    onValueChange = {
+                MiuixSecureTextField(
+                    state = rememberBoundTextFieldState(confirmation) {
                         confirmation = it
                         error = null
                     },
                     label = stringResource(R.string.backup_sensitive_password_confirm),
-                    visualTransformation = PasswordVisualTransformation(),
                     enabled = !submitting,
                     modifier = Modifier.fillMaxWidth()
                 )

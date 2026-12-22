@@ -56,7 +56,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +89,7 @@ import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
 import com.example.islandlyrics.integration.scrobble.HistoryTransferDirection
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
+import com.example.islandlyrics.ui.material.rememberExpandedOnlySheetState
 
 @Composable
 internal fun MaterialLocalRecordMenu(
@@ -322,7 +322,7 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
         } else stringResource(R.string.local_merge_summary_empty)
         ModalBottomSheet(
             onDismissRequest = state::closeOverlay,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberExpandedOnlySheetState(),
         ) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
                 Text(stringResource(R.string.local_listening_settings),
@@ -369,33 +369,33 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
                             }
                         }
                     },
-                    headlineContent = { Text(stringResource(R.string.local_listening_profile_title)) },
+                    content = { Text(stringResource(R.string.local_listening_profile_title)) },
                     supportingContent = {
                         Text(state.localProfileName ?: stringResource(R.string.local_listening_profile_summary_default))
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.local_listening_enable)) },
+                    content = { Text(stringResource(R.string.local_listening_enable)) },
                     supportingContent = state.deviceHint?.let { { Text(stringResource(it)) } },
                     trailingContent = { Switch(state.localSelected, state::setLocalRecording) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.local_listening_auto_normalize)) },
+                    content = { Text(stringResource(R.string.local_listening_auto_normalize)) },
                     supportingContent = { Text(stringResource(R.string.local_listening_auto_normalize_summary)) },
                     trailingContent = { Switch(state.localAutoNormalize, state::updateLocalAutoNormalize, enabled = !state.busy) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.local_listening_split_artists)) },
+                    content = { Text(stringResource(R.string.local_listening_split_artists)) },
                     supportingContent = { Text(stringResource(R.string.local_listening_split_artists_summary)) },
                     trailingContent = { Switch(state.localSplitArtists, state::updateLocalSplitArtists, enabled = !state.busy) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
                 ListItem(
                     modifier = Modifier.clickable(role = Role.Button) { state.openLocalMergeManager() },
-                    headlineContent = { Text(stringResource(R.string.local_merge_manage)) },
+                    content = { Text(stringResource(R.string.local_merge_manage)) },
                     supportingContent = { Text(mergeSubtitle) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
@@ -409,12 +409,12 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
                             state.openPlayerPermissions(context)
                         }
                     },
-                    headlineContent = { Text(stringResource(R.string.listening_sync_player_permissions)) },
+                    content = { Text(stringResource(R.string.listening_sync_player_permissions)) },
                     supportingContent = { Text(stringResource(R.string.local_listening_players_hint)) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.history_transfer_title)) },
+                    content = { Text(stringResource(R.string.history_transfer_title)) },
                     modifier = Modifier.clickable(enabled = !state.busy, role = Role.Button, onClick = state::openTransfer),
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )

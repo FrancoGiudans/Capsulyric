@@ -22,6 +22,7 @@
 
 package com.example.islandlyrics.feature.customsettings.material
 
+import com.example.islandlyrics.ui.material.SettingsSlider
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 
 import android.content.SharedPreferences
@@ -411,7 +412,7 @@ fun FloatingLyricsSettingsSubScreen(
                 ListItem(
                     modifier = settingModifier("key_floating_font_settings").clickable { showFontSettings = true },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = {
+                    content = {
                         Text(stringResource(R.string.settings_floating_font_settings), style = MaterialTheme.typography.bodyLarge)
                     },
                     trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
@@ -573,7 +574,7 @@ private fun MaterialFloatingFontSettingsSheet(
             )
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = {
+                content = {
                     Text(stringResource(R.string.settings_floating_text_size), style = MaterialTheme.typography.bodyLarge)
                 },
                 trailingContent = {
@@ -584,7 +585,7 @@ private fun MaterialFloatingFontSettingsSheet(
                     )
                 }
             )
-            Slider(
+            SettingsSlider(
                 value = textSizeSp,
                 onValueChange = onTextSizeChange,
                 valueRange = 10f..32f,

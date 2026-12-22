@@ -363,7 +363,7 @@ fun LogViewerScreen(
                         MaterialExpressiveGroup(horizontalPadding = 0.dp) {
                             item {
                                 ListItem(
-                                    headlineContent = { Text(stringResource(R.string.log_viewer_no_match_title)) },
+                                    content = { Text(stringResource(R.string.log_viewer_no_match_title)) },
                                     supportingContent = { Text(stringResource(R.string.log_viewer_no_match_summary)) },
                                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 )

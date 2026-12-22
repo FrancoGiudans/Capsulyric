@@ -178,7 +178,7 @@ fun MiuixParserRuleScreen(
     }
 
     fun openRuleEditor(packageName: String? = null, suggestedName: String? = null) {
-        if (useMasterDetail && onSelectDetailKey != null) {
+        if (useMasterDetail) {
             val existingRule = if (!packageName.isNullOrBlank()) {
                 rules.firstOrNull { it.packageName == packageName }
             } else {
@@ -215,7 +215,7 @@ fun MiuixParserRuleScreen(
     }
 
     fun openTemplateEditor() {
-        if (useMasterDetail && onSelectDetailKey != null) {
+        if (useMasterDetail) {
             onSelectDetailKey(TEMPLATE_DETAIL_KEY)
             return
         }
@@ -536,7 +536,7 @@ fun MiuixParserRuleScreen(
                                 isNewRule = detailEditorState.isNewRule,
                                 isTemplate = detailEditorState.isTemplate,
                                 showBackButton = false,
-                                onBack = { onSelectDetailKey?.invoke(null) },
+                                onBack = { onSelectDetailKey(null) },
                                 onDelete = { rule ->
                                     if (detailEditorState.isTemplate) {
                                         ParserRuleHelper.clearDefaultTemplate(context)
@@ -546,13 +546,13 @@ fun MiuixParserRuleScreen(
                                         ParserRuleHelper.saveRules(context, updatedRules)
                                     }
                                     refreshRules()
-                                    onSelectDetailKey?.invoke(null)
+                                    onSelectDetailKey(null)
                                 },
                                 onSaved = { rule ->
                                     if (detailEditorState.isTemplate) {
                                         ParserRuleHelper.saveDefaultTemplate(context, rule)
                                         refreshRules()
-                                        onSelectDetailKey?.invoke(TEMPLATE_DETAIL_KEY)
+                                        onSelectDetailKey(TEMPLATE_DETAIL_KEY)
                                     } else {
                                         val updatedRules = ParserRuleHelper.loadRules(context).toMutableList()
                                         val index = updatedRules.indexOfFirst { it.packageName == rule.packageName }
@@ -564,7 +564,7 @@ fun MiuixParserRuleScreen(
                                         updatedRules.sort()
                                         ParserRuleHelper.saveRules(context, updatedRules)
                                         refreshRules()
-                                        onSelectDetailKey?.invoke(rule.packageName)
+                                        onSelectDetailKey(rule.packageName)
                                     }
                                 },
                                 onOpenFaq = {

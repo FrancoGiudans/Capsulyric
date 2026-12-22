@@ -277,7 +277,7 @@ private fun LibraryListItem(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
-        headlineContent = {
+        content = {
             Text(
                 text = library.displayName,
                 style = MaterialTheme.typography.bodyLarge,

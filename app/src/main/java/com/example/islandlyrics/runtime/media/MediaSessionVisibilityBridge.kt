@@ -94,7 +94,7 @@ internal object MediaSessionVisibilityBridge {
             private fun complete(reason: String, markCompleted: Boolean) {
                 if (!finished.compareAndSet(false, true)) return
                 mainHandler.removeCallbacks(timeoutRunnable)
-                runCatching { appContext.unbindService(this) }
+                val _ = runCatching { appContext.unbindService(this) }
                 if (markCompleted) {
                     completedPackages.add(targetPackage)
                 }
@@ -122,7 +122,7 @@ internal object MediaSessionVisibilityBridge {
 
         timeoutRunnable = Runnable {
             if (!finished.compareAndSet(false, true)) return@Runnable
-            runCatching { appContext.unbindService(connection) }
+            val _ = runCatching { appContext.unbindService(connection) }
             inFlightPackages.remove(targetPackage)
             AppLogger.getInstance().log(
                 TAG,
@@ -145,7 +145,7 @@ internal object MediaSessionVisibilityBridge {
             if (finished.compareAndSet(false, true)) {
                 mainHandler.removeCallbacks(timeoutRunnable)
                 if (boundResult.isSuccess) {
-                    runCatching { appContext.unbindService(connection) }
+                    val _ = runCatching { appContext.unbindService(connection) }
                 }
                 inFlightPackages.remove(targetPackage)
             }

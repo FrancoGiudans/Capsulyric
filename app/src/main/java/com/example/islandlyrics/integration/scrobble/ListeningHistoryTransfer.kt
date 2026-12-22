@@ -445,7 +445,7 @@ internal class ListeningHistoryTransfer(private val context: Context) {
                 val mirrorBuffer = ArrayList<HistoryTransferPlay>(512)
                 fun flushMirror() {
                     if (mirrorBuffer.isEmpty()) return
-                    stage.write(HistoryTransferSlot.TARGET) { insert -> mirrorBuffer.forEach { insert(it) } }
+                    stage.write(HistoryTransferSlot.TARGET) { insert -> mirrorBuffer.forEach { val _ = insert(it) } }
                     mirrorBuffer.clear()
                 }
                 try {
@@ -482,7 +482,9 @@ internal class ListeningHistoryTransfer(private val context: Context) {
                                 when (result.match) {
                                     HistoryTransferMatch.PRESENT ->
                                         result.existing?.sources?.singleOrNull()?.let { matchedLinks.add(play.key to it) }
-                                    HistoryTransferMatch.NEW -> insert(play.copy(approvedNew = true))
+                                    HistoryTransferMatch.NEW -> {
+                                        val _ = insert(play.copy(approvedNew = true))
+                                    }
                                     HistoryTransferMatch.REVIEW -> Unit
                                 }
                             }
@@ -777,7 +779,7 @@ internal class ListeningHistoryTransfer(private val context: Context) {
         stage.write(HistoryTransferSlot.SOURCE) { insert ->
             fun finish(play: HistoryTransferPlay) {
                 if (qualifiesListening(requireNotNull(play.event.durationMs), requireNotNull(play.event.listenedMs))) {
-                    insert(play.copy(fragment = null))
+                    val _ = insert(play.copy(fragment = null))
                 } else counts = counts.copy(short = counts.short + 1)
             }
             var previous: HistoryTransferPlay? = null

@@ -26,6 +26,8 @@ package com.example.islandlyrics.feature.settings.material
 
 
 
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.material3.OutlinedSecureTextField
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
 
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
@@ -99,7 +101,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -139,6 +140,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.window.DialogProperties
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import com.example.islandlyrics.core.settings.LauncherAliasManager
 import com.example.islandlyrics.core.settings.SettingsBackupManager
@@ -965,7 +967,7 @@ internal fun SettingsScreen(
                                     }
                                 }
                             },
-                            headlineContent = {
+                            content = {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2258,7 +2260,7 @@ fun SettingsSwitchItem(
                 )
             }
         },
-        headlineContent = {
+        content = {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
@@ -2320,7 +2322,7 @@ fun SettingsActionItem(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
-        headlineContent = {
+        content = {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
@@ -2460,7 +2462,7 @@ fun SettingsTextItem(
                 )
             }
         },
-        headlineContent = {
+        content = {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
@@ -2516,29 +2518,25 @@ private fun SensitiveBackupPasswordDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = {
+                OutlinedSecureTextField(
+                    state = rememberBoundTextFieldState(password) {
                         password = it
                         error = null
                     },
+                    textObfuscationMode = TextObfuscationMode.Hidden,
                     label = { Text(stringResource(R.string.backup_sensitive_password)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
                     isError = error != null,
                     enabled = !submitting,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (requireConfirmation) {
-                    OutlinedTextField(
-                        value = confirmation,
-                        onValueChange = {
+                    OutlinedSecureTextField(
+                        state = rememberBoundTextFieldState(confirmation) {
                             confirmation = it
                             error = null
                         },
+                        textObfuscationMode = TextObfuscationMode.Hidden,
                         label = { Text(stringResource(R.string.backup_sensitive_password_confirm)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
                         isError = error != null,
                         enabled = !submitting,
                         modifier = Modifier.fillMaxWidth()

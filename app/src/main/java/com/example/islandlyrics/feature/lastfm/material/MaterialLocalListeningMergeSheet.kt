@@ -69,7 +69,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -102,6 +101,7 @@ import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
+import com.example.islandlyrics.ui.material.rememberExpandedOnlySheetState
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 
@@ -229,7 +229,7 @@ internal fun MaterialLocalListeningMergeScreen(
                                             },
                                         ) {
                                             ListItem(
-                                                headlineContent = {
+                                                content = {
                                                     Text(stringResource(R.string.local_merge_section_auto, overview.autoClusters.size))
                                                 },
                                                 supportingContent = { Text(stringResource(R.string.local_merge_auto_hint)) },
@@ -477,7 +477,7 @@ private fun MaterialExclusionCard(
 ) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         ListItem(
-            headlineContent = {
+            content = {
                 Text("${item.leftLabel} ↔ ${item.rightLabel}", maxLines = 2, overflow = TextOverflow.Ellipsis)
             },
             supportingContent = { Text(stringResource(item.reason.labelRes)) },
@@ -497,7 +497,7 @@ internal fun MaterialLocalMergeModals(merge: LocalListeningMergeState) {
     merge.picker?.let { picker ->
         ModalBottomSheet(
             onDismissRequest = merge::dismissDialogs,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = rememberExpandedOnlySheetState(),
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -536,7 +536,7 @@ internal fun MaterialLocalMergeModals(merge: LocalListeningMergeState) {
                                         merge.togglePickerSelection(item.canonicalKeyHex)
                                     },
                                     leadingContent = { Checkbox(checked = selected, onCheckedChange = { merge.togglePickerSelection(item.canonicalKeyHex) }) },
-                                    headlineContent = { Text(item.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    content = { Text(item.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     supportingContent = {
                                         val meta = listOfNotNull(
                                             item.displayArtist?.takeIf { it.isNotBlank() },

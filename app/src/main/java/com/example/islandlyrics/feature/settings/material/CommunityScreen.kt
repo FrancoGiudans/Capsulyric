@@ -224,7 +224,7 @@ private fun MaterialExpressiveGroupScope.addCommunitySectionItems(
                 leadingContent = {
                     LoadingIndicator(modifier = Modifier.size(24.dp))
                 },
-                headlineContent = {
+                content = {
                     Text(
                         text = stringResource(R.string.community_loading_title),
                         style = MaterialTheme.typography.bodyLarge,

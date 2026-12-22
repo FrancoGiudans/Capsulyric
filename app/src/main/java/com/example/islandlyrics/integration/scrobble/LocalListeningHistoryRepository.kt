@@ -129,7 +129,7 @@ internal class LocalListeningHistoryRepository private constructor(private val c
             stage.write(HistoryTransferSlot.SOURCE) { insert ->
                 db?.visitTransferPlays { play ->
                     check()
-                    insert(play)
+                    val _ = insert(play)
                 }
             }
         }

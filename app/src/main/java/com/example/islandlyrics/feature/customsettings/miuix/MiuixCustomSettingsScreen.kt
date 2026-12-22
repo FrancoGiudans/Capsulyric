@@ -521,7 +521,7 @@ fun MiuixCustomSettingsScreen(
                             val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
                             Column(modifier = Modifier.windowInsetsPadding(tabCutoutInsets)) {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                if (useSoftGlass && backdrop != null) {
+                                if (useSoftGlass) {
                                     GlassSegmentedTabRow(
                                         tabs = tabLabels,
                                         selectedIndex = pagerState.currentPage,

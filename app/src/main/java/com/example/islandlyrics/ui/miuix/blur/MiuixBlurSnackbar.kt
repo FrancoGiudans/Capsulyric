@@ -126,7 +126,7 @@ fun MiuixBlurSnackbar(
                 }
                 .padding(SnackbarDefaults.OuterPadding)
                 .then(
-                    if (useSoftGlass && backdrop != null) {
+                    if (useSoftGlass) {
                         Modifier.glassPanel(
                             backdrop = backdrop,
                             shape = GlassShape(cornerRadius),
@@ -147,7 +147,7 @@ fun MiuixBlurSnackbar(
                                 ),
                             )
                             .then(
-                                if (shouldUseBlur && backdrop != null) {
+                                if (shouldUseBlur) {
                                     Modifier.miuixSurfaceBlur(
                                         enabled = true,
                                         backdrop = backdrop,

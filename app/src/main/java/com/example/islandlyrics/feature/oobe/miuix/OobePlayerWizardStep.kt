@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +63,7 @@ import com.example.islandlyrics.feature.oobe.loadAppIconBitmap
 import com.example.islandlyrics.feature.oobe.scanAllLaunchableApps
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackHandler
+import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -189,11 +191,10 @@ internal fun OobePlayerWizardStep(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     TextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
+                        state = rememberBoundTextFieldState(searchQuery) { searchQuery = it },
                         label = stringResource(R.string.oobe_player_search_hint),
                         useLabelAsPlaceholder = true,
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         leadingIcon = {
                             Icon(
                                 painter = rememberSymbolPainter(MiuixIcons.Symbol.Search),
