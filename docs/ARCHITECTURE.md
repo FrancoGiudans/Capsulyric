@@ -393,6 +393,7 @@ Guidelines:
 
 - Keep business decisions out of Material/Miuix component files when a shared ViewModel or contract can own them.
 - **Miuix 0.9.5-rc05 Conventions**:
+  - The optional `MiuixTopLevelLiquidGlassNavigationBar` uses the existing `liquid` navigation preference with either material. Its Miuix glass panel samples the page, and a sibling lens samples the panel and tabs only while pressed. Disabling advanced materials keeps drag navigation and removes sampling. Wide layouts keep their existing rails.
   - Use `MiuixBlurScaffold`, `MiuixBlurTopAppBar`, `MiuixTopBarIconButton`, `MiuixBlurBottomSheet`, `MiuixBlurDialog`, `MiuixBlurPopupHost`, and `MiuixBlurNavigationBar` / `MiuixTopLevelGlassNavigationBar` / `MiuixTopLevelGlassNavigationRail` for blur and dual-material (`MiuixMaterialStyle`: Frosted glass vs Soft glass) consistency.
   - Wrap dropdowns and popup menus in `BlurBackdrop` / `MiuixBlurPopupHost`.
   - Delegate page stack transitions via `PageStackHost` / `MiuixNavPageStackHost` with predictive back gestures enabled.

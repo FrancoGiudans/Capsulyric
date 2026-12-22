@@ -28,13 +28,12 @@ import androidx.core.content.edit
 
 enum class MiuixNavigationBarStyle(val preferenceValue: String) {
     NORMAL("normal"),
-    FLOATING("floating");
+    FLOATING("floating"),
+    LIQUID("liquid");
 
     companion object {
-        fun fromPreference(value: String?): MiuixNavigationBarStyle = when (value) {
-            "liquid" -> FLOATING
-            else -> entries.firstOrNull { it.preferenceValue == value } ?: NORMAL
-        }
+        fun fromPreference(value: String?): MiuixNavigationBarStyle =
+            entries.firstOrNull { it.preferenceValue == value } ?: NORMAL
     }
 }
 

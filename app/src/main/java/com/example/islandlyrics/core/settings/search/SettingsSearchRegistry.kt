@@ -448,7 +448,7 @@ object SettingsSearchRegistry {
             titleRes = R.string.settings_visual_style_title,
             summaryRes = R.string.settings_visual_style_desc,
             breadcrumbResList = listOf(R.string.page_title_personalization, R.string.tab_app_ui),
-            keywords = listOf("视觉风格", "材质风格", "柔光玻璃", "磨砂玻璃", "液态玻璃", "Soft glass", "Frosted glass", "visual style", "glass"),
+            keywords = listOf("视觉风格", "材质风格", "柔光玻璃", "磨砂玻璃", "Soft glass", "Frosted glass", "visual style", "glass"),
             supportedVariants = setOf(SettingsUiVariant.MIUIX),
             isVisible = { AppPreferences.of(it).getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false) },
             action = SettingsSearchAction.Navigate(
@@ -480,13 +480,11 @@ object SettingsSearchRegistry {
             titleRes = R.string.settings_navigation_bar_style,
             summaryRes = R.string.settings_navigation_bar_style_desc,
             breadcrumbResList = listOf(R.string.page_title_personalization, R.string.tab_app_ui),
-            keywords = listOf("导航栏样式", "浮动药丸", "药丸导航栏", "悬浮导航", "水滴导航"),
+            keywords = listOf(
+                "导航栏样式", "浮动药丸", "药丸导航栏", "悬浮导航", "水滴导航",
+                "液态玻璃", "液態玻璃", "リキッドガラス", "Liquid glass", "柔光玻璃", "Soft glass"
+            ),
             supportedVariants = setOf(SettingsUiVariant.MIUIX),
-            isVisible = {
-                val p = AppPreferences.of(it)
-                !(p.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false) &&
-                    AppPreferences.miuixMaterialStyle(p) == MiuixMaterialStyle.SOFT_GLASS)
-            },
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.APP_UI,
                 tab = CustomSettingsTab.APP_UI,
