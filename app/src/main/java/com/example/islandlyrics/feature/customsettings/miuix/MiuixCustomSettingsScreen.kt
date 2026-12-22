@@ -1755,7 +1755,7 @@ fun MiuixCustomSettingsScreen(
                                     }
                                     if (miuixEnabled) {
                                         val softGlass = cardBlurEnabled && miuixMaterialStyle == MiuixMaterialStyle.SOFT_GLASS
-                                        // Soft glass replaces both standard and floating bars without changing the stored style.
+                                        // NORMAL and FLOATING share the first item in soft glass mode.
                                         val navigationBarStyles = if (softGlass) {
                                             listOf(MiuixNavigationBarStyle.NORMAL, MiuixNavigationBarStyle.LIQUID)
                                         } else {
@@ -1790,9 +1790,11 @@ fun MiuixCustomSettingsScreen(
                                             selectedIndex = currentNavigationBarStyleIndex,
                                             modifier = settingModifier("key_navigation_bar_style"),
                                             onSelectedIndexChange = { index ->
-                                                val style = navigationBarStyles[index]
-                                                miuixNavigationBarStyle = style
-                                                viewModel.dispatch(CustomSettingsAction.SetMiuixNavigationBarStyle(style))
+                                                if (index != currentNavigationBarStyleIndex) {
+                                                    val style = navigationBarStyles[index]
+                                                    miuixNavigationBarStyle = style
+                                                    viewModel.dispatch(CustomSettingsAction.SetMiuixNavigationBarStyle(style))
+                                                }
                                             }
                                         )
                                     }
