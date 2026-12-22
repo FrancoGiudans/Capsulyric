@@ -5,6 +5,7 @@
 
 package com.example.islandlyrics.feature.main.miuix
 
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
@@ -19,6 +20,7 @@ import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -169,6 +171,7 @@ import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.blur.rememberMiuixOverlayBackdrop
+import com.example.islandlyrics.ui.miuix.navigation.MiuixBackHandler
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.navigation.LocalPageExpansionProgress
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsClock
@@ -198,6 +201,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.RotateLeft
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Translate
 import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
@@ -259,9 +263,21 @@ internal fun MiuixLyricsPlaybackScreen(
     start: LyricsPlaybackStart,
     onBack: () -> Unit,
     onOpenOnlineLyricRematch: () -> Unit,
+    oledClockMode: Boolean = false,
+    onOledClockModeChange: (Boolean) -> Unit = {},
+    orientationOverridden: Boolean = false,
+    onOrientationOverriddenChange: (Boolean) -> Unit = {},
 ) {
     MiuixTheme(colors = remember { darkColorScheme() }) {
-        LyricsPlaybackContent(start, onBack, onOpenOnlineLyricRematch)
+        LyricsPlaybackContent(
+            start = start,
+            onBack = onBack,
+            onOpenOnlineLyricRematch = onOpenOnlineLyricRematch,
+            oledClockMode = oledClockMode,
+            onOledClockModeChange = onOledClockModeChange,
+            orientationOverridden = orientationOverridden,
+            onOrientationOverriddenChange = onOrientationOverriddenChange,
+        )
     }
 }
 
@@ -300,6 +316,10 @@ private fun LyricsPlaybackContent(
     start: LyricsPlaybackStart,
     onBack: () -> Unit,
     onOpenOnlineLyricRematch: () -> Unit,
+    oledClockMode: Boolean = false,
+    onOledClockModeChange: (Boolean) -> Unit = {},
+    orientationOverridden: Boolean = false,
+    onOrientationOverriddenChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val layoutInfo = LocalAppWindowLayout.current
@@ -382,7 +402,34 @@ private fun LyricsPlaybackContent(
     val liveLines = remember(parsed) { parsed.playbackLines() }
     val liveWriters = remember(parsed) { parsed.playbackWriters() }
     val prefs = remember(context) { AppPreferences.of(context) }
-    PlaybackSystemBars(LyricsPlaybackPreference.HideSystemBars.observe(prefs))
+    val activity = LocalActivity.current
+    val configuration = LocalConfiguration.current
+    val canToggleOrientation = activity != null && shouldShowOrientationToggle(configuration.smallestScreenWidthDp)
+    val latestOrientationOverridden = rememberUpdatedState(orientationOverridden)
+    val latestOnOrientationOverriddenChange = rememberUpdatedState(onOrientationOverriddenChange)
+    val latestOnOledClockModeChange = rememberUpdatedState(onOledClockModeChange)
+    DisposableEffect(activity) {
+        onDispose {
+            if (activity != null && !activity.isChangingConfigurations) {
+                if (latestOrientationOverridden.value) {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    latestOnOrientationOverriddenChange.value(false)
+                }
+                latestOnOledClockModeChange.value(false)
+            }
+        }
+    }
+    val onToggleOrientation: (() -> Unit)? = if (canToggleOrientation) {
+        {
+            onOrientationOverriddenChange(true)
+            activity.requestedOrientation = nextPlaybackOrientation(layoutInfo.isLandscape)
+        }
+    } else {
+        null
+    }
+    val oledClockConfig = LyricsPlaybackOledClockPreferences.observe(prefs)
+    PlaybackSystemBars(LyricsPlaybackPreference.HideSystemBars.observe(prefs) || oledClockMode)
+    MiuixBackHandler(enabled = oledClockMode) { onOledClockModeChange(false) }
     val showTranslation = LyricsPlaybackPreference.Translation.observe(prefs)
     val showRomanization = LyricsPlaybackPreference.Romanization.observe(prefs)
     val showWriters = LyricsPlaybackPreference.ShowWriters.observe(prefs)
@@ -648,8 +695,8 @@ private fun LyricsPlaybackContent(
         alpha = ((expansionProgress() - 0.1f) / 0.65f).coerceIn(0f, 1f)
     }
     Scaffold(
-        modifier = if (keepScreenOn && playing) Modifier.keepScreenOn() else Modifier,
-        containerColor = MiuixTheme.colorScheme.surface.copy(alpha = 1f),
+        modifier = if (oledClockMode || (keepScreenOn && playing)) Modifier.keepScreenOn() else Modifier,
+        containerColor = if (oledClockMode) Color.Black else MiuixTheme.colorScheme.surface.copy(alpha = 1f),
     ) { insets ->
         val hasOnlineSource by remember(parsed?.apiPath, lyricState) {
             derivedStateOf { isOnlineLyricSource(parsed?.apiPath ?: lyricState.value?.apiPath) }
@@ -671,6 +718,13 @@ private fun LyricsPlaybackContent(
             } else {
                 null
             },
+            onOpenOledClockMode = {
+                if (sheetVisible && sheet == PlaybackSheet.Settings) {
+                    sheetVisible = false
+                    sheet = null
+                    onOledClockModeChange(true)
+                }
+            },
         )
         LyricsPlaybackVolumeSheet(
             show = sheetVisible && sheet == PlaybackSheet.Volume,
@@ -679,7 +733,7 @@ private fun LyricsPlaybackContent(
             onDismissFinished = { finishClosingSheet(PlaybackSheet.Volume) },
         )
         val selection = lyricSelection
-        if (selection != null && selectionPhase != LyricSelectionPhase.Preview) {
+        if (!oledClockMode && selection != null && selectionPhase != LyricSelectionPhase.Preview) {
             CompositionLocalProvider(LocalMiuixBlurBackdrop provides playbackBackdrop) {
                 LyricSelectionSheet(
                     show = selectionPhase == LyricSelectionPhase.Open,
@@ -714,161 +768,232 @@ private fun LyricsPlaybackContent(
             end = insets.calculateEndPadding(layoutDirection) + 20.dp,
         )
         val useBlur = blurLyrics && isRenderEffectSupported()
-        if (landscape) {
-            val hasSubLyrics = remember(lines, showTranslation, showRomanization) {
-                lines.any { playbackSecondaryText(it.roma, it.translation, showRomanization, showTranslation).isNotEmpty() }
-            }
-            Box(Modifier.fillMaxSize().then(playbackBackdropModifier)) {
-                LyricsPlaybackBackground(coverAppearance, playing)
-                LandscapeLyricsPlaybackLayout(
+        Crossfade(
+            targetState = oledClockMode,
+            animationSpec = tween(320),
+            label = "oled clock mode",
+        ) { isOledClock ->
+            if (isOledClock) {
+                val (oledShowTranslation, oledShowRomanization) = resolveOledSecondaryFlags(
+                    mode = oledClockConfig.secondaryTextMode,
+                    playbackShowTranslation = showTranslation,
+                    playbackShowRomanization = showRomanization,
+                )
+                val oledInterludes = remember(lines) { lines.playbackInterludes() }
+                val oledLyricDisplay by remember(
+                    hasTrack,
+                    lines,
+                    oledInterludes,
+                    position,
+                    clock,
+                    duration,
+                    currentLineState,
+                    lyricState,
+                    oledShowTranslation,
+                    oledShowRomanization,
+                ) {
+                    derivedStateOf {
+                        val currentPositionMs = resolveEffectiveOledPositionMs(
+                            livePositionMs = position.value,
+                            clockPositionMs = clock.value?.positionAt(SystemClock.elapsedRealtime()),
+                            durationMs = duration,
+                        )
+                        resolveOledClockLyricDisplay(
+                            hasTrack = hasTrack,
+                            lines = lines,
+                            interludes = oledInterludes,
+                            positionMs = currentPositionMs,
+                            fallbackCurrentLine = currentLineState.value,
+                            fallbackLyric = lyricState.value,
+                            showTranslation = oledShowTranslation,
+                            showRomanization = oledShowRomanization,
+                        )
+                    }
+                }
+                val albumTitle = track?.album?.takeIf { it.isNotBlank() }
+                    ?: media.takeIf { it.belongsTo(reportedTrack.value) }
+                        ?.getString(MediaMetadata.METADATA_KEY_ALBUM)
+                        .orEmpty()
+                LyricsPlaybackOledClockScreen(
+                    hasTrack = hasTrack,
                     title = track?.title ?: title,
                     artist = track?.artist.orEmpty(),
-                    cover = cover,
-                    onBack = onBack,
-                    hasSubLyrics = hasSubLyrics,
-                    followButton = followButton.takeIf { showFollowButton },
-                    controls = controls,
-                    lyrics = { listModifier, padding, rowSpacing ->
-                        lyricsContent(lyricModifier.then(listModifier), lyricModifier, padding, useBlur, rowSpacing)
+                    album = albumTitle,
+                    lyricDisplay = oledLyricDisplay,
+                    isPlaying = playing,
+                    actions = actions,
+                    controller = controller.takeIf { hasMatchingSession },
+                    landscape = landscape,
+                    isShortHeight = layoutInfo.isShortHeight,
+                    themeColorMode = oledClockConfig.themeColorMode,
+                    customThemeColorArgb = oledClockConfig.customColorArgb,
+                    analogClock = oledClockConfig.analogClock,
+                    dualSecondaryEnabled = oledShowTranslation && oledShowRomanization,
+                    onToggleClockStyle = {
+                        LyricsPlaybackOledClockPreferences.setAnalogClock(prefs, !oledClockConfig.analogClock)
                     },
-                    modifier = Modifier.fillMaxSize()
-                        .padding(top = headerInset + 4.dp, bottom = footerInset + 8.dp),
+                    onToggleOrientation = onToggleOrientation,
+                    onExit = { onOledClockModeChange(false) },
+                    resolveState = resolveState,
                 )
-            }
-            return@Scaffold
-        }
-        var headerHeight by remember { mutableStateOf(0.dp) }
-        var footerHeight by remember { mutableStateOf(0.dp) }
-        val headerDragOffsetPx = remember { Animatable(0f) }
-        val scope = rememberCoroutineScope()
-        val dismissThresholdPx = with(density) { 56.dp.toPx() }
-        var dismissTriggered by remember { mutableStateOf(false) }
-
-        BoxWithConstraints(
-            Modifier.fillMaxSize()
-                .then(playbackBackdropModifier)
-                .graphicsLayer { translationY = (headerDragOffsetPx.value * 0.35f).coerceAtLeast(0f) },
-        ) {
-            val availableForLyrics = (maxHeight - headerHeight - footerHeight).coerceAtLeast(0.dp)
-            val fadeDistance = (availableForLyrics / 5f).coerceAtMost(56.dp)
-            val anchor = headerHeight + availableForLyrics / 3f
-            val trailingSpace = (maxHeight - anchor - 32.dp).coerceAtLeast(0.dp)
-            val visibleBottomFade = (footerHeight - 8.dp).coerceAtLeast(footerInset)
-            val bottomFade = if (autoHideControls) {
-                animateDpAsState(
-                    targetValue = if (showControls) visibleBottomFade else footerInset,
-                    animationSpec = tween(ControlsVisibilityMillis),
-                    label = "lyric bottom fade position",
-                )
-            } else {
-                rememberUpdatedState(visibleBottomFade)
-            }
-
-            Box(Modifier.fillMaxSize()) {
-                LyricsPlaybackBackground(coverAppearance, playing)
-                val topFade = (headerHeight - 16.dp).coerceAtLeast(headerInset)
-                lyricsContent(
-                    lyricModifier.fadeLyricsAroundBars(topFade, bottomFade, fadeDistance).padding(sidePadding),
-                    lyricModifier.padding(sidePadding).padding(top = headerHeight, bottom = footerHeight),
-                    PaddingValues(top = anchor, bottom = trailingSpace),
-                    useBlur,
-                    LyricRowSpacing,
-                )
-            }
-
-            val headerDragModifier = if (!overlayOpen) {
-                Modifier.draggable(
-                    orientation = Orientation.Vertical,
-                    state = rememberDraggableState { delta ->
-                        if (!dismissTriggered) {
-                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                headerDragOffsetPx.snapTo((headerDragOffsetPx.value + delta).coerceAtLeast(0f))
-                            }
-                        }
-                    },
-                    onDragStopped = { velocity ->
-                        if (dismissTriggered) return@draggable
-                        if (headerDragOffsetPx.value >= dismissThresholdPx || velocity > 700f) {
-                            dismissTriggered = true
-                            onBack()
-                        } else {
-                            scope.launch {
-                                headerDragOffsetPx.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
-                                )
-                            }
-                        }
-                    },
-                )
-            } else {
-                Modifier
-            }
-            LyricsPlaybackHeader(
-                title = track?.title ?: title,
-                artist = track?.artist.orEmpty(),
-                cover = cover,
-                onBack = {
-                    if (!dismissTriggered) {
-                        dismissTriggered = true
-                        onBack()
-                    }
-                },
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
-                    .then(headerDragModifier)
-                    .padding(sidePadding).padding(top = headerInset)
-                    .revealPlaybackChrome(expansionProgress),
-            )
-
-            if (!showControls && !selectionActive) {
-                val revealLabel = stringResource(R.string.lyrics_playback_show_controls)
-                Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(footerInset + 52.dp)
-                        .semantics { contentDescription = revealLabel }
-                        .clickable(role = Role.Button) { controlsVisible = true },
-                )
-            }
-            AnimatedVisibility(
-                visible = showControls,
-                modifier = Modifier.align(Alignment.BottomCenter),
-                enter = fadeIn(tween(ControlsVisibilityMillis)),
-                exit = fadeOut(tween(ControlsVisibilityMillis)),
-            ) {
-                val interactionModifier = if (autoHideControls) {
-                    Modifier.pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            controlsTouched = true
-                            controlsInteraction++
-                            try {
-                                do {
-                                    val event = awaitPointerEvent(PointerEventPass.Final)
-                                } while (event.changes.any { it.pressed })
-                            } finally {
-                                controlsTouched = false
-                            }
-                        }
-                    }
-                } else {
-                    Modifier
+            } else if (landscape) {
+                val hasSubLyrics = remember(lines, showTranslation, showRomanization) {
+                    lines.any { playbackSecondaryText(it.roma, it.translation, showRomanization, showTranslation).isNotEmpty() }
                 }
-                Column(
-                    Modifier.fillMaxWidth()
-                        .onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
-                        .padding(sidePadding).padding(bottom = footerInset + 12.dp)
-                        .revealPlaybackChrome(expansionProgress)
-                        .then(interactionModifier),
+                Box(Modifier.fillMaxSize().then(playbackBackdropModifier)) {
+                    LyricsPlaybackBackground(coverAppearance, playing)
+                    LandscapeLyricsPlaybackLayout(
+                        title = track?.title ?: title,
+                        artist = track?.artist.orEmpty(),
+                        cover = cover,
+                        onBack = onBack,
+                        hasSubLyrics = hasSubLyrics,
+                        followButton = followButton.takeIf { showFollowButton },
+                        onToggleOrientation = onToggleOrientation,
+                        controls = controls,
+                        lyrics = { listModifier, padding, rowSpacing ->
+                            lyricsContent(lyricModifier.then(listModifier), lyricModifier, padding, useBlur, rowSpacing)
+                        },
+                        modifier = Modifier.fillMaxSize()
+                            .padding(top = headerInset + 4.dp, bottom = footerInset + 8.dp),
+                    )
+                }
+            } else {
+                var headerHeight by remember { mutableStateOf(0.dp) }
+                var footerHeight by remember { mutableStateOf(0.dp) }
+                val headerDragOffsetPx = remember { Animatable(0f) }
+                val scope = rememberCoroutineScope()
+                val dismissThresholdPx = with(density) { 56.dp.toPx() }
+                var dismissTriggered by remember { mutableStateOf(false) }
+
+                BoxWithConstraints(
+                    Modifier.fillMaxSize()
+                        .then(playbackBackdropModifier)
+                        .graphicsLayer { translationY = (headerDragOffsetPx.value * 0.35f).coerceAtLeast(0f) },
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        languageAction()
-                        if (showFollowButton) followButton()
+                    val availableForLyrics = (maxHeight - headerHeight - footerHeight).coerceAtLeast(0.dp)
+                    val fadeDistance = (availableForLyrics / 5f).coerceAtMost(56.dp)
+                    val anchor = headerHeight + availableForLyrics / 3f
+                    val trailingSpace = (maxHeight - anchor - 32.dp).coerceAtLeast(0.dp)
+                    val visibleBottomFade = (footerHeight - 8.dp).coerceAtLeast(footerInset)
+                    val bottomFade = if (autoHideControls) {
+                        animateDpAsState(
+                            targetValue = if (showControls) visibleBottomFade else footerInset,
+                            animationSpec = tween(ControlsVisibilityMillis),
+                            label = "lyric bottom fade position",
+                        )
+                    } else {
+                        rememberUpdatedState(visibleBottomFade)
                     }
-                    controls()
+
+                    Box(Modifier.fillMaxSize()) {
+                        LyricsPlaybackBackground(coverAppearance, playing)
+                        val topFade = (headerHeight - 16.dp).coerceAtLeast(headerInset)
+                        lyricsContent(
+                            lyricModifier.fadeLyricsAroundBars(topFade, bottomFade, fadeDistance).padding(sidePadding),
+                            lyricModifier.padding(sidePadding).padding(top = headerHeight, bottom = footerHeight),
+                            PaddingValues(top = anchor, bottom = trailingSpace),
+                            useBlur,
+                            LyricRowSpacing,
+                        )
+                    }
+
+                    val headerDragModifier = if (!overlayOpen) {
+                        Modifier.draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { delta ->
+                                if (!dismissTriggered) {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        headerDragOffsetPx.snapTo((headerDragOffsetPx.value + delta).coerceAtLeast(0f))
+                                    }
+                                }
+                            },
+                            onDragStopped = { velocity ->
+                                if (dismissTriggered) return@draggable
+                                if (headerDragOffsetPx.value >= dismissThresholdPx || velocity > 700f) {
+                                    dismissTriggered = true
+                                    onBack()
+                                } else {
+                                    scope.launch {
+                                        headerDragOffsetPx.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                    } else {
+                        Modifier
+                    }
+                    LyricsPlaybackHeader(
+                        title = track?.title ?: title,
+                        artist = track?.artist.orEmpty(),
+                        cover = cover,
+                        onBack = {
+                            if (!dismissTriggered) {
+                                dismissTriggered = true
+                                onBack()
+                            }
+                        },
+                        onToggleOrientation = onToggleOrientation,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                            .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
+                            .then(headerDragModifier)
+                            .padding(sidePadding).padding(top = headerInset)
+                            .revealPlaybackChrome(expansionProgress),
+                    )
+
+                    if (!showControls && !selectionActive) {
+                        val revealLabel = stringResource(R.string.lyrics_playback_show_controls)
+                        Box(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(footerInset + 52.dp)
+                                .semantics { contentDescription = revealLabel }
+                                .clickable(role = Role.Button) { controlsVisible = true },
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = showControls,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        enter = fadeIn(tween(ControlsVisibilityMillis)),
+                        exit = fadeOut(tween(ControlsVisibilityMillis)),
+                    ) {
+                        val interactionModifier = if (autoHideControls) {
+                            Modifier.pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    controlsTouched = true
+                                    controlsInteraction++
+                                    try {
+                                        do {
+                                            val event = awaitPointerEvent(PointerEventPass.Final)
+                                        } while (event.changes.any { it.pressed })
+                                    } finally {
+                                        controlsTouched = false
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .onSizeChanged { footerHeight = with(density) { it.height.toDp() } }
+                                .padding(sidePadding).padding(bottom = footerInset + 12.dp)
+                                .revealPlaybackChrome(expansionProgress)
+                                .then(interactionModifier),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                languageAction()
+                                if (showFollowButton) followButton()
+                            }
+                            controls()
+                        }
+                    }
                 }
             }
         }
@@ -898,7 +1023,7 @@ private fun Modifier.revealPlaybackChrome(progress: () -> Float): Modifier = gra
     alpha = ((progress() - 0.42f) / 0.58f).coerceIn(0f, 1f)
 }
 
-private fun playbackSecondaryText(
+internal fun playbackSecondaryText(
     romanization: String?,
     translation: String?,
     showRomanization: Boolean,
@@ -974,6 +1099,7 @@ private fun LandscapeLyricsPlaybackLayout(
     controls: @Composable () -> Unit,
     lyrics: @Composable (Modifier, PaddingValues, Dp) -> Unit,
     modifier: Modifier = Modifier,
+    onToggleOrientation: (() -> Unit)? = null,
 ) {
     val expansionProgress = LocalPageExpansionProgress.current
     val direction = LocalLayoutDirection.current
@@ -1013,9 +1139,16 @@ private fun LandscapeLyricsPlaybackLayout(
                     )
                 }
             }
-            if (followButton != null) {
-                Box(Modifier.align(Alignment.TopEnd).revealPlaybackChrome(expansionProgress)) {
-                    followButton()
+            if (followButton != null || onToggleOrientation != null) {
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd).revealPlaybackChrome(expansionProgress),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    followButton?.invoke()
+                    if (onToggleOrientation != null) {
+                        PlaybackOrientationButton(onClick = onToggleOrientation)
+                    }
                 }
             }
         }
@@ -1154,12 +1287,37 @@ private fun LandscapePlaybackPanel(
 }
 
 @Composable
+private fun PlaybackOrientationButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier,
+        minWidth = 40.dp,
+        minHeight = 40.dp,
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(
+                symbol = MiuixIcons.Symbol.RotateLeft,
+                weight = SymbolWeights.Medium,
+                defaultSize = 20.dp,
+            ),
+            contentDescription = stringResource(R.string.lyrics_playback_toggle_orientation),
+            tint = Color.White.copy(alpha = 0.72f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
 private fun LyricsPlaybackHeader(
     title: String,
     artist: String,
     cover: Bitmap?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onToggleOrientation: (() -> Unit)? = null,
 ) {
     val backLabel = stringResource(R.string.online_lyric_debug_back)
     Column(
@@ -1194,6 +1352,9 @@ private fun LyricsPlaybackHeader(
         ) {
             LyricsPlaybackCover(cover, Modifier.size(52.dp), cornerRadius = 12.dp)
             LyricsPlaybackTrackInfo(title, artist, Modifier.weight(1f), fadingEdge = true)
+            if (onToggleOrientation != null) {
+                PlaybackOrientationButton(onClick = onToggleOrientation)
+            }
         }
     }
 }
@@ -2379,7 +2540,7 @@ private inline fun MediaController.TransportControls?.dispatch(action: MediaCont
     }
 }
 
-private object PlaybackTransportIcons {
+internal object PlaybackTransportIcons {
     val Play: ImageVector by lazy {
         transportIcon("PlaybackPlay") {
             path(fill = SolidColor(Color.White)) {
@@ -2590,6 +2751,7 @@ private fun LyricsPlaybackPortraitPreviewContent(
                     artist = artist,
                     cover = cover,
                     onBack = {},
+                    onToggleOrientation = {},
                     modifier = Modifier.align(Alignment.TopCenter)
                         .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
                         .padding(sidePadding)
@@ -2682,6 +2844,7 @@ private fun LyricsPlaybackLandscapePreviewContent(
     headerInset: Dp,
     footerInset: Dp,
     compact: Boolean,
+    showOrientationToggle: Boolean = true,
 ) {
     MiuixTheme(colors = remember { darkColorScheme() }) {
         Scaffold(containerColor = MiuixTheme.colorScheme.surface.copy(alpha = 1f)) {
@@ -2718,6 +2881,7 @@ private fun LyricsPlaybackLandscapePreviewContent(
                     onBack = {},
                     hasSubLyrics = showTranslation,
                     followButton = null,
+                    onToggleOrientation = if (showOrientationToggle) ({}) else null,
                     controls = {
                         LyricsPlaybackControls(
                             controller = null,
@@ -2817,5 +2981,6 @@ private fun MiuixLyricsPlaybackTabletLandscapePreview() {
         headerInset = 24.dp,
         footerInset = 16.dp,
         compact = false,
+        showOrientationToggle = false,
     )
 }

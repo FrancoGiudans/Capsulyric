@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextWeight
 
@@ -30,7 +31,8 @@ internal enum class LyricsPlaybackPreference(
     ShowWriters(AppPreferences.Keys.FULLSCREEN_PLAYBACK_SHOW_WRITERS, "key_fullscreen_playback_show_writers", true),
     DuetAlignment(AppPreferences.Keys.FULLSCREEN_PLAYBACK_DUET_ALIGNMENT, "key_fullscreen_playback_duet_alignment", true),
     Translation(AppPreferences.Keys.FULLSCREEN_PLAYBACK_TRANSLATION, "key_fullscreen_playback_translation"),
-    Romanization(AppPreferences.Keys.FULLSCREEN_PLAYBACK_ROMANIZATION, "key_fullscreen_playback_romanization");
+    Romanization(AppPreferences.Keys.FULLSCREEN_PLAYBACK_ROMANIZATION, "key_fullscreen_playback_romanization"),
+    OledAnalogClock(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_ANALOG_CLOCK, "key_fullscreen_playback_oled_analog_clock");
 
     @Composable
     fun observe(prefs: SharedPreferences): Boolean {
@@ -89,5 +91,96 @@ internal data class LyricsPlaybackTypography(val size: Int, val weight: Floating
                 FloatingLyricsTextWeight.entries.firstOrNull { it.weight == weight } ?: DefaultWeight,
             )
         }
+    }
+}
+
+internal enum class OledClockThemeColorMode(val preferenceValue: String) {
+    DEFAULT("default"),
+    NIGHT_RED("red"),
+    CUSTOM("custom");
+
+    companion object {
+        fun from(value: String?): OledClockThemeColorMode =
+            entries.firstOrNull { it.preferenceValue == value } ?: DEFAULT
+    }
+}
+
+internal enum class OledClockSecondaryTextMode(val preferenceValue: String) {
+    FOLLOW_PLAYBACK("follow_playback"),
+    TRANSLATION("translation"),
+    ROMANIZATION("romanization"),
+    BOTH("both"),
+    NONE("none");
+
+    companion object {
+        fun from(value: String?): OledClockSecondaryTextMode =
+            entries.firstOrNull { it.preferenceValue == value } ?: FOLLOW_PLAYBACK
+    }
+}
+
+internal data class OledClockConfig(
+    val analogClock: Boolean = false,
+    val themeColorMode: OledClockThemeColorMode = OledClockThemeColorMode.DEFAULT,
+    val customColorArgb: Int = LyricsPlaybackOledClockPreferences.DEFAULT_CUSTOM_COLOR,
+    val secondaryTextMode: OledClockSecondaryTextMode = OledClockSecondaryTextMode.FOLLOW_PLAYBACK,
+)
+
+internal object LyricsPlaybackOledClockPreferences {
+    const val ClockStyleSettingKey = "key_fullscreen_playback_oled_clock_style"
+    const val ThemeColorSettingKey = "key_fullscreen_playback_oled_theme_color"
+    const val CustomColorSettingKey = "key_fullscreen_playback_oled_custom_color"
+    const val SecondaryTextSettingKey = "key_fullscreen_playback_oled_secondary_text"
+    const val DEFAULT_CUSTOM_COLOR: Int = 0xFFE08840.toInt()
+
+    private val observedKeys = setOf(
+        AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_ANALOG_CLOCK,
+        AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_THEME_COLOR_MODE,
+        AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_CUSTOM_COLOR,
+        AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_SECONDARY_TEXT,
+    )
+
+    fun read(prefs: SharedPreferences): OledClockConfig = OledClockConfig(
+        analogClock = prefs.getBoolean(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_ANALOG_CLOCK, false),
+        themeColorMode = OledClockThemeColorMode.from(
+            prefs.getString(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_THEME_COLOR_MODE, null),
+        ),
+        customColorArgb = prefs.getInt(
+            AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_CUSTOM_COLOR,
+            DEFAULT_CUSTOM_COLOR,
+        ),
+        secondaryTextMode = OledClockSecondaryTextMode.from(
+            prefs.getString(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_SECONDARY_TEXT, null),
+        ),
+    )
+
+    @Composable
+    fun observe(prefs: SharedPreferences): OledClockConfig {
+        var config by remember(prefs) { mutableStateOf(read(prefs)) }
+        DisposableEffect(prefs) {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { source, changedKey ->
+                if (changedKey == null || changedKey in observedKeys) {
+                    config = read(source)
+                }
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        return config
+    }
+
+    fun setAnalogClock(prefs: SharedPreferences, analogClock: Boolean) {
+        prefs.edit { putBoolean(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_ANALOG_CLOCK, analogClock) }
+    }
+
+    fun setThemeColorMode(prefs: SharedPreferences, mode: OledClockThemeColorMode) {
+        prefs.edit { putString(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_THEME_COLOR_MODE, mode.preferenceValue) }
+    }
+
+    fun setCustomColor(prefs: SharedPreferences, argb: Int) {
+        prefs.edit { putInt(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_CUSTOM_COLOR, argb) }
+    }
+
+    fun setSecondaryTextMode(prefs: SharedPreferences, mode: OledClockSecondaryTextMode) {
+        prefs.edit { putString(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_SECONDARY_TEXT, mode.preferenceValue) }
     }
 }

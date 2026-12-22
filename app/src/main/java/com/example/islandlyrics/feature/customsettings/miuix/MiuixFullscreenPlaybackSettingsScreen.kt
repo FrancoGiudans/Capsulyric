@@ -47,6 +47,7 @@ import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
+import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackOledClockSettings
 import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackSettings
 import com.example.islandlyrics.ui.adaptive.LocalAppWindowLayout
 import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
@@ -61,6 +62,7 @@ import com.example.islandlyrics.ui.miuix.search.miuixSettingHighlight
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 
@@ -143,6 +145,17 @@ fun MiuixFullscreenPlaybackSettingsScreen(
                 item {
                     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                         LyricsPlaybackSettings(
+                            prefs = prefs,
+                            settingModifier = { settingModifier(it) },
+                        )
+                    }
+                }
+                item {
+                    SmallTitle(text = stringResource(R.string.lyrics_playback_oled_clock))
+                }
+                item {
+                    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        LyricsPlaybackOledClockSettings(
                             prefs = prefs,
                             settingModifier = { settingModifier(it) },
                         )

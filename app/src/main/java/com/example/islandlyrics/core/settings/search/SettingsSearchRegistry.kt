@@ -672,6 +672,51 @@ object SettingsSearchRegistry {
             )
         ),
         SettingsSearchItem(
+            id = "pref_oled_clock_style",
+            titleRes = R.string.settings_oled_clock_style,
+            breadcrumbResList = listOf(
+                R.string.settings_display_appearance_header,
+                R.string.settings_fullscreen_playback,
+                R.string.lyrics_playback_oled_clock
+            ),
+            keywords = listOf("OLED", "桌面时钟", "时钟样式", "双行数字", "指针表盘", "StandBy", "clock style"),
+            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_oled_clock_style"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_oled_clock_theme_color",
+            titleRes = R.string.settings_oled_clock_theme_color,
+            breadcrumbResList = listOf(
+                R.string.settings_display_appearance_header,
+                R.string.settings_fullscreen_playback,
+                R.string.lyrics_playback_oled_clock
+            ),
+            keywords = listOf("OLED", "桌面时钟", "主题色", "夜间护眼红", "自定义颜色", "theme color", "night red"),
+            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_oled_theme_color"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_oled_clock_secondary_text",
+            titleRes = R.string.settings_oled_clock_secondary_text,
+            breadcrumbResList = listOf(
+                R.string.settings_display_appearance_header,
+                R.string.settings_fullscreen_playback,
+                R.string.lyrics_playback_oled_clock
+            ),
+            keywords = listOf("OLED", "桌面时钟", "次要歌词", "翻译", "拼音歌词", "secondary lyric"),
+            supportedVariants = setOf(SettingsUiVariant.MIUIX),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
+                targetItemKey = "key_fullscreen_playback_oled_secondary_text"
+            )
+        ),
+        SettingsSearchItem(
             id = "pref_media_control_top_menu",
             titleRes = R.string.settings_media_control_top_menu,
             summaryRes = R.string.settings_media_control_top_menu_desc,
