@@ -51,6 +51,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -77,12 +78,11 @@ import top.yukonga.miuix.kmp.basic.SnackbarData
 import top.yukonga.miuix.kmp.basic.SnackbarDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
@@ -90,6 +90,17 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+internal fun resolveMiuixBlurSnackbarColors(
+    useSoftGlass: Boolean,
+    colors: SnackbarColors,
+    defaultColors: SnackbarColors,
+    softGlassColors: SnackbarColors,
+): SnackbarColors = if (useSoftGlass && colors == defaultColors) {
+    softGlassColors
+} else {
+    colors
+}
 
 /**
  * A [Snackbar] variant with a MIUIX texture-blur background.
@@ -112,11 +123,25 @@ fun MiuixBlurSnackbar(
     val blurEnabled = LocalMiuixBlurEnabled.current
     val shouldUseBlur = blurEnabled && backdrop != null && !LocalMiuixBlurSurfaceActive.current
     val useSoftGlass = shouldUseBlur && isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()
-    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val defaultColors = SnackbarDefaults.snackbarColors()
+    val softGlassColors = SnackbarDefaults.snackbarColors(
+        containerColor = MiuixTheme.colorScheme.surfaceContainer,
+        contentColor = MiuixTheme.colorScheme.onSurface,
+        actionContentColor = MiuixTheme.colorScheme.onPrimary,
+        dismissActionContentColor = MiuixTheme.colorScheme.onSurfaceSecondary,
+        actionContainerColor = MiuixTheme.colorScheme.primary,
+    )
+    val resolvedColors = resolveMiuixBlurSnackbarColors(
+        useSoftGlass = useSoftGlass,
+        colors = colors,
+        defaultColors = defaultColors,
+        softGlassColors = softGlassColors,
+    )
     val surfaceShape = RoundedCornerShape(cornerRadius)
 
     CompositionLocalProvider(
-        LocalContentColor provides colors.contentColor,
+        LocalContentColor provides resolvedColors.contentColor,
     ) {
         Box(
             modifier = modifier
@@ -129,12 +154,12 @@ fun MiuixBlurSnackbar(
                     if (useSoftGlass) {
                         Modifier.glassPanel(
                             backdrop = backdrop,
-                            shape = GlassShape(cornerRadius),
+                            shape = remember(cornerRadius) { GlassShape(cornerRadius) },
                             style = GlassDefaults.style(isDark),
-                            material = GlassMaterials.puredThinGlass(isDark),
-                            stroke = GlassEdgeStrokes.forTheme(isDark),
-                            shadow = GlassShadows.Float,
-                            shading = true,
+                            material = GlassPopupDefaults.material(),
+                            stroke = GlassPopupDefaults.stroke(),
+                            shadow = GlassShadows.Regular,
+                            shading = false,
                         )
                     } else {
                         Modifier
@@ -152,15 +177,15 @@ fun MiuixBlurSnackbar(
                                         enabled = true,
                                         backdrop = backdrop,
                                         shape = surfaceShape,
-                                        fallbackColor = colors.containerColor,
+                                        fallbackColor = resolvedColors.containerColor,
                                         blurRadius = MiuixBlurStyleDefaults.SnackbarBlurRadius,
                                         noiseCoefficient = MiuixBlurStyleDefaults.SnackbarNoiseCoefficient,
-                                        colors = miuixDialogBlurColors(surfaceColor = colors.containerColor),
+                                        colors = miuixDialogBlurColors(surfaceColor = resolvedColors.containerColor),
                                         edgeSize = MiuixBlurEdgeSize.SMALL,
                                     )
                                 } else {
                                     Modifier.squircleBackground(
-                                        color = colors.containerColor,
+                                        color = resolvedColors.containerColor,
                                         cornerRadius = cornerRadius,
                                     )
                                 }
@@ -179,7 +204,7 @@ fun MiuixBlurSnackbar(
             ) {
                 Text(
                     text = visuals.message,
-                    color = colors.contentColor,
+                    color = resolvedColors.contentColor,
                     style = MiuixTheme.textStyles.body2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -197,8 +222,8 @@ fun MiuixBlurSnackbar(
                         minWidth = 26.dp,
                         minHeight = 26.dp,
                         colors = ButtonDefaults.textButtonColorsPrimary(
-                            color = colors.actionContainerColor,
-                            textColor = colors.actionContentColor,
+                            color = resolvedColors.actionContainerColor,
+                            textColor = resolvedColors.actionContentColor,
                         ),
                         insideMargin = SnackbarDefaults.ActionInsideMargin,
                         textStyle = TextStyle(fontSize = 15.sp),
@@ -210,7 +235,7 @@ fun MiuixBlurSnackbar(
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                         contentDescription = stringResource(R.string.action_dismiss),
-                        tint = colors.dismissActionContentColor,
+                        tint = resolvedColors.dismissActionContentColor,
                         modifier = Modifier
                             .padding(start = 8.dp)
                             .size(20.dp)
