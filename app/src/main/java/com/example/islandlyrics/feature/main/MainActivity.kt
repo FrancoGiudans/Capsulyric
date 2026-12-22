@@ -69,6 +69,7 @@ import com.example.islandlyrics.feature.navigation.MaterialTopLevelNavigationBar
 import com.example.islandlyrics.feature.navigation.MaterialTopLevelNavigationRail
 import com.example.islandlyrics.feature.navigation.MiuixTopLevelFloatingNavigationBar
 import com.example.islandlyrics.feature.navigation.MiuixTopLevelGlassNavigationBar
+import com.example.islandlyrics.feature.navigation.MiuixTopLevelLiquidGlassNavigationBar
 import com.example.islandlyrics.feature.navigation.MiuixTopLevelGlassNavigationRail
 import com.example.islandlyrics.feature.navigation.MiuixTopLevelNavigationBar
 import com.example.islandlyrics.feature.navigation.MiuixTopLevelNavigationRail
@@ -838,7 +839,8 @@ class MainActivity : BaseActivity() {
             ) {
                 val layoutInfo = LocalAppWindowLayout.current
                 val useSoftGlass = blurEnabled && materialStyle == MiuixMaterialStyle.SOFT_GLASS
-                val useGlassNavBar = useSoftGlass
+                val useLiquidNavBar = navigationBarStyle == MiuixNavigationBarStyle.LIQUID
+                val useGlassNavBar = useSoftGlass || useLiquidNavBar
                 val targetBottomBarVisible =
                     (if (!useGlassNavBar && navigationBarStyle == MiuixNavigationBarStyle.NORMAL) true else bottomBarVisible) &&
                         pageStack.isEmpty()
@@ -846,7 +848,6 @@ class MainActivity : BaseActivity() {
                 val hasBottomBar = !layoutInfo.useNavigationRail
                 val showNavigationRail = layoutInfo.useNavigationRail && !topIsFullScreenLyrics
                 val useGlassNavRail = showNavigationRail && useSoftGlass
-                val recordMainBackdrop = blurEnabled || useGlassNavBar
                 val showBottomBar = hasBottomBar && targetBottomBarVisible
                 var navigationBounds by remember { mutableStateOf(Rect.Zero) }
 
@@ -938,7 +939,7 @@ class MainActivity : BaseActivity() {
                                             .fillMaxSize()
                                             .clipToBounds()
                                             .then(
-                                                if (recordMainBackdrop) {
+                                                if (blurEnabled) {
                                                     Modifier.layerBackdrop(backdrop)
                                                 } else {
                                                     Modifier.background(MiuixTheme.colorScheme.surface)
@@ -1121,7 +1122,7 @@ class MainActivity : BaseActivity() {
 
                                     if (hasBottomBar) {
                                         if (useGlassNavBar) {
-                                            // GlassNavigationBar settles on release, before currentPage crosses the midpoint.
+                                            // Keep the tapped tab selected while the pager animation catches up.
                                             var pendingDestination by remember(pagerState) {
                                                 mutableStateOf<TopLevelDestination?>(null)
                                             }
@@ -1133,14 +1134,37 @@ class MainActivity : BaseActivity() {
                                                     if (pendingDestination == target) pendingDestination = null
                                                 }
                                             }
-                                            MiuixTopLevelGlassNavigationBar(
-                                                currentDestination = pendingDestination
-                                                    ?: TopLevelDestination.entries[pagerState.currentPage],
-                                                onNavigate = { pendingDestination = it },
-                                                backdrop = if (recordMainBackdrop) backdrop else null,
-                                                visible = targetBottomBarVisible,
-                                                modifier = Modifier.align(Alignment.BottomCenter),
-                                            )
+                                            val destination = pendingDestination ?: TopLevelDestination.entries[pagerState.currentPage]
+                                            if (useLiquidNavBar) {
+                                                AdaptiveNavBottomBarContainer(
+                                                    visible = showBottomBar,
+                                                    modifier = Modifier.align(Alignment.BottomCenter),
+                                                ) {
+                                                    MiuixTopLevelLiquidGlassNavigationBar(
+                                                        currentDestination = destination,
+                                                        onNavigate = {
+                                                            if (showBottomBar && it != destination) pendingDestination = it
+                                                        },
+                                                        onDragNavigate = {
+                                                            if (showBottomBar) {
+                                                                // A reversal can arrive before recomposition. Always apply
+                                                                // the latest crossing, superseding any tap animation.
+                                                                pendingDestination = null
+                                                                pagerState.requestScrollToPage(it.ordinal)
+                                                            }
+                                                        },
+                                                        backdrop = if (blurEnabled) backdrop else null,
+                                                    )
+                                                }
+                                            } else {
+                                                MiuixTopLevelGlassNavigationBar(
+                                                    currentDestination = destination,
+                                                    onNavigate = { pendingDestination = it },
+                                                    backdrop = if (blurEnabled) backdrop else null,
+                                                    visible = targetBottomBarVisible,
+                                                    modifier = Modifier.align(Alignment.BottomCenter),
+                                                )
+                                            }
                                         } else {
                                             AdaptiveNavBottomBarContainer(
                                                 visible = showBottomBar,
@@ -1154,28 +1178,14 @@ class MainActivity : BaseActivity() {
                                                         }
                                                     )
                                             ) {
-                                                when (navigationBarStyle) {
-                                                    MiuixNavigationBarStyle.NORMAL -> {
-                                                        MiuixTopLevelNavigationBar(
-                                                            currentDestination = TopLevelDestination.entries[pagerState.currentPage],
-                                                            onNavigate = { destination ->
-                                                                scope.launch {
-                                                                    pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
-                                                                }
-                                                            }
-                                                        )
-                                                    }
-
-                                                    MiuixNavigationBarStyle.FLOATING -> {
-                                                        MiuixTopLevelFloatingNavigationBar(
-                                                            currentDestination = TopLevelDestination.entries[pagerState.currentPage],
-                                                            onNavigate = { destination ->
-                                                                scope.launch {
-                                                                    pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
-                                                                }
-                                                            }
-                                                        )
-                                                    }
+                                                val navigate: (TopLevelDestination) -> Unit = { destination ->
+                                                    scope.launch { pagerState.animateScrollToPage(destination.ordinal) }
+                                                }
+                                                val current = TopLevelDestination.entries[pagerState.currentPage]
+                                                if (navigationBarStyle == MiuixNavigationBarStyle.FLOATING) {
+                                                    MiuixTopLevelFloatingNavigationBar(current, navigate)
+                                                } else {
+                                                    MiuixTopLevelNavigationBar(current, navigate)
                                                 }
                                             }
                                         }

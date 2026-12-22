@@ -1765,13 +1765,24 @@ fun MiuixCustomSettingsScreen(
                                             )
                                         }
                                     }
-                                    if (miuixEnabled && !(cardBlurEnabled && miuixMaterialStyle == MiuixMaterialStyle.SOFT_GLASS)) {
-                                        val navigationBarStyles = MiuixNavigationBarStyle.entries
+                                    if (miuixEnabled) {
+                                        val softGlass = cardBlurEnabled && miuixMaterialStyle == MiuixMaterialStyle.SOFT_GLASS
+                                        // NORMAL and FLOATING share the first item in soft glass mode.
+                                        val navigationBarStyles = if (softGlass) {
+                                            listOf(MiuixNavigationBarStyle.NORMAL, MiuixNavigationBarStyle.LIQUID)
+                                        } else {
+                                            MiuixNavigationBarStyle.entries
+                                        }
                                         val navigationBarStyleLabels = navigationBarStyles.map { style ->
                                             stringResource(
                                                 when (style) {
-                                                    MiuixNavigationBarStyle.NORMAL -> R.string.settings_navigation_bar_style_normal
+                                                    MiuixNavigationBarStyle.NORMAL -> if (softGlass) {
+                                                        R.string.settings_visual_style_soft_glass
+                                                    } else {
+                                                        R.string.settings_navigation_bar_style_normal
+                                                    }
                                                     MiuixNavigationBarStyle.FLOATING -> R.string.settings_navigation_bar_style_floating
+                                                    MiuixNavigationBarStyle.LIQUID -> R.string.settings_navigation_bar_style_liquid
                                                 }
                                             )
                                         }
@@ -1780,14 +1791,22 @@ fun MiuixCustomSettingsScreen(
                                             .takeIf { it >= 0 } ?: 0
                                         SuperDropdown(
                                             title = stringResource(R.string.settings_navigation_bar_style),
-                                            summary = stringResource(R.string.settings_navigation_bar_style_desc),
+                                            summary = stringResource(
+                                                if (!cardBlurEnabled && miuixNavigationBarStyle == MiuixNavigationBarStyle.LIQUID) {
+                                                    R.string.settings_navigation_bar_liquid_effects_off
+                                                } else {
+                                                    R.string.settings_navigation_bar_style_desc
+                                                }
+                                            ),
                                             items = navigationBarStyleLabels,
                                             selectedIndex = currentNavigationBarStyleIndex,
                                             modifier = settingModifier("key_navigation_bar_style"),
                                             onSelectedIndexChange = { index ->
-                                                val style = navigationBarStyles[index]
-                                                miuixNavigationBarStyle = style
-                                                viewModel.dispatch(CustomSettingsAction.SetMiuixNavigationBarStyle(style))
+                                                if (index != currentNavigationBarStyleIndex) {
+                                                    val style = navigationBarStyles[index]
+                                                    miuixNavigationBarStyle = style
+                                                    viewModel.dispatch(CustomSettingsAction.SetMiuixNavigationBarStyle(style))
+                                                }
                                             }
                                         )
                                     }
