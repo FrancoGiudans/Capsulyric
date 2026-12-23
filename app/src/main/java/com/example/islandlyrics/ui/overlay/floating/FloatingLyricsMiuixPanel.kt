@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -383,31 +384,36 @@ internal fun FloatingLyricsMiuixQuickSettings(
                 prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_TEXT_BACKGROUND, it) }
             }
             QuickSwitch(R.string.settings_floating_show_second_line, display.showSecondLine) {
-                prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_SHOW_NEIGHBOR_LINE, it) }
+                display.copy(showSecondLine = it).saveSecondLine(prefs)
             }
             if (display.showSecondLine) {
                 Column(Modifier.padding(start = 12.dp)) {
                     BasicComponent(
                         title = stringResource(R.string.settings_floating_secondary_text_mode),
-                        summary = stringResource(
+                        summary = if (display.secondaryTextModes.size > 1) stringResource(
                             R.string.settings_floating_secondary_text_mode_summary,
-                            display.secondaryTextModes.map { stringResource(secondaryLineLabel(it)) }.joinToString(" → ")
-                        )
+                            display.secondaryTextModes.map { stringResource(it.floatingLabel) }.joinToString(" → ")
+                        ) else null
                     )
                     for (mode in SecondaryTextMode.entries) {
-                        val label = secondaryLineLabel(mode)
-                        QuickSwitch(label, mode in display.secondaryTextModes) { checked ->
+                        QuickSwitch(mode.floatingLabel, mode in display.secondaryTextModes) { checked ->
                             val selectedModes = display.secondaryTextModes
                             val modes = if (checked) selectedModes + mode else selectedModes - mode
-                            if (modes.isNotEmpty()) SecondaryTextMode.write(prefs, FloatingLyricsRenderer.PREF_SECONDARY_TEXT_MODES, modes)
+                            if (modes.isEmpty()) {
+                                Toast.makeText(context, R.string.settings_home_lyric_preview_keep_one, Toast.LENGTH_SHORT).show()
+                            } else {
+                                SecondaryTextMode.write(prefs, FloatingLyricsRenderer.PREF_SECONDARY_TEXT_MODES, modes)
+                            }
                         }
                     }
-                    QuickSwitch(
-                        R.string.settings_floating_split_neighbor_alignment,
-                        display.neighborAlignment == FloatingLyricsNeighborAlignment.SPLIT_START_END
-                    ) { checked ->
-                        val alignment = if (checked) FloatingLyricsNeighborAlignment.SPLIT_START_END else FloatingLyricsNeighborAlignment.CENTER
-                        prefs.edit { putString(FloatingLyricsRenderer.PREF_NEIGHBOR_ALIGNMENT, alignment.value) }
+                    if (display.canAlignNextLine) {
+                        QuickSwitch(
+                            R.string.settings_floating_split_neighbor_alignment,
+                            display.neighborAlignment == FloatingLyricsNeighborAlignment.SPLIT_START_END
+                        ) { checked ->
+                            val alignment = if (checked) FloatingLyricsNeighborAlignment.SPLIT_START_END else FloatingLyricsNeighborAlignment.CENTER
+                            prefs.edit { putString(FloatingLyricsRenderer.PREF_NEIGHBOR_ALIGNMENT, alignment.value) }
+                        }
                     }
                 }
             }
@@ -452,10 +458,3 @@ private fun QuickSwitch(@StringRes label: Int, enabled: Boolean, change: (Boolea
 @Composable
 private fun floatingPanelColor(blur: Boolean): Color =
     MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (blur) 0.86f else 1f)
-
-@StringRes
-private fun secondaryLineLabel(mode: SecondaryTextMode): Int = when (mode) {
-    SecondaryTextMode.NEXT_LYRIC -> R.string.super_island_secondary_text_next_lyric
-    SecondaryTextMode.ROMANIZATION -> R.string.super_island_secondary_text_romanization
-    SecondaryTextMode.TRANSLATION -> R.string.super_island_secondary_text_translation
-}

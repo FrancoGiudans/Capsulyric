@@ -68,7 +68,6 @@ import com.example.islandlyrics.lyrics.timing.SidecarTimingIndex
 import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.overlay.model.LyricPresentation
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
 import com.example.islandlyrics.ui.overlay.model.VisibleSidecarTiming
 import java.util.function.Consumer
 
@@ -92,6 +91,11 @@ class FloatingLyricsRenderer(
 
     companion object {
         private const val TAG = "FloatingLyricsRenderer"
+        // Only the service publishes frames. Never retain a preview view or its Activity here.
+        internal var windowAttached by mutableStateOf(false)
+            private set
+        internal var windowFrame by mutableStateOf<FloatingLyricsWindowFrame?>(null)
+            private set
         const val PREF_TEXT_SIZE       = FloatingLyricsStyleStore.KEY_TEXT_SIZE
         const val PREF_TEXT_WEIGHT     = AppPreferences.Keys.FLOATING_TEXT_WEIGHT
         const val PREF_TEXT_COLOR      = FloatingLyricsStyleStore.KEY_TEXT_COLOR
@@ -195,7 +199,10 @@ class FloatingLyricsRenderer(
     }
 
     var isRunning = false
-        private set
+        private set(value) {
+            field = value
+            windowAttached = value
+        }
 
     // ── 逐字平滑动画：悬浮窗专属高频刷新队列（30/60 FPS） ────────────────────
     // 与全局 120ms 显示循环解耦：只负责当前句的逐字进度插值渲染。
@@ -244,6 +251,9 @@ class FloatingLyricsRenderer(
         val displayConfig: FloatingLyricsDisplayConfig,
         val presentation: LyricPresentation,
         val sidecarTimings: LineSidecarTimings?,
+        val expanded: Boolean,
+        val blur: Boolean,
+        val widthPx: Int,
     )
 
     private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -258,7 +268,10 @@ class FloatingLyricsRenderer(
                     renderLatestState()
                 }
             }
-            AppPreferences.Keys.CARD_BLUR_ENABLED -> mainHandler.post { updateWindowBlur() }
+            AppPreferences.Keys.CARD_BLUR_ENABLED -> mainHandler.post {
+                updateWindowBlur()
+                requestLineUpdate()
+            }
             AppPreferences.Keys.UI_USE_MIUIX -> mainHandler.post { remountForTheme() }
             AppPreferences.Keys.THEME_FOLLOW_SYSTEM, AppPreferences.Keys.THEME_DARK_MODE,
             AppPreferences.Keys.MATERIAL_THEME_FOLLOW_SYSTEM, AppPreferences.Keys.MATERIAL_THEME_DARK_MODE ->
@@ -528,6 +541,7 @@ class FloatingLyricsRenderer(
         boundState = null
         completedWordLine = null
         crossWindowBlurEnabled = false
+        windowFrame = null
         isRunning = false
         Log.i(TAG, "Floating lyrics overlay detached")
     }
@@ -555,7 +569,7 @@ class FloatingLyricsRenderer(
     }
 
     private fun overlayWidth(screenWidth: Int, useMiuix: Boolean): Int =
-        if (useMiuix) minOf((screenWidth * 0.90f).toInt(), dpToPx(420)) else (screenWidth * 0.88f).toInt()
+        FloatingLyricsChrome.overlayWidth(screenWidth, context.resources.displayMetrics.density, useMiuix)
 
     private fun contentLayoutParams() =
         ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -599,8 +613,9 @@ class FloatingLyricsRenderer(
 
     // ── View builders ─────────────────────────────────────────────────────────
 
-    internal fun createMaterialPreview(expanded: Boolean): View =
-        if (expanded) {
+    internal fun createMaterialPreview(expanded: Boolean, blur: Boolean): View {
+        crossWindowBlurEnabled = blur
+        return if (expanded) {
             buildExpandedView(interactive = false).apply {
                 visibility = View.VISIBLE
                 background = buildPanelBackground()
@@ -609,24 +624,14 @@ class FloatingLyricsRenderer(
         } else {
             buildMinimalView(interactive = false)
         }
+    }
 
-    internal fun materialPreviewTextColor(
-        albumColor: Int,
-        style: FloatingLyricsStyle,
-        expanded: Boolean,
-        themeBackground: Int
-    ): Int = style.textColor(albumColor, materialLyricBackground(expanded, style, themeBackground))
+    internal fun materialPreviewBackground(expanded: Boolean, style: FloatingLyricsStyle): Int =
+        materialLyricBackground(expanded, style, defaultThemeBackground())
 
-    internal fun bindMaterialPreview(
-        state: UIState,
-        style: FloatingLyricsStyle,
-        display: FloatingLyricsDisplayConfig,
-        textColor: Int,
-        sidecarTimings: LineSidecarTimings?,
-        positionMs: Long?,
-    ) {
-        val lyrics = expandedContentView ?: minimalContentView
-        lyrics?.render(state, style, display, textColor, state.fullLyric, sidecarTimings, positionMs)
+    internal val materialPreviewLyrics get() = expandedContentView ?: minimalContentView
+
+    internal fun bindMaterialPreview(state: UIState, style: FloatingLyricsStyle) {
         bindMaterialPanel(state, style, state.isPlaying)
     }
 
@@ -945,11 +950,15 @@ class FloatingLyricsRenderer(
         addSettingsPopupRow(list, buildBooleanPopupRow(
             title = context.getString(R.string.settings_floating_show_second_line),
             currentValue = { displayConfig.showSecondLine },
-            onToggle = { value -> prefs().edit { putBoolean(PREF_SHOW_NEIGHBOR_LINE, value) } },
+            onToggle = { value -> displayConfig.copy(showSecondLine = value).saveSecondLine(prefs()) },
             anchor = anchor
         ))
         if (displayConfig.showSecondLine) {
-            for (row in listOf(buildSecondaryTextModePopupRow(anchor), buildNeighborAlignmentPopupRow(anchor))) {
+            val rows = buildList {
+                add(buildSecondaryTextModePopupRow(anchor))
+                if (displayConfig.canAlignNextLine) add(buildNeighborAlignmentPopupRow(anchor))
+            }
+            for (row in rows) {
                 row.setPaddingRelative(
                     row.paddingStart + dpToPx(12), row.paddingTop, row.paddingEnd, row.paddingBottom
                 )
@@ -1063,18 +1072,20 @@ class FloatingLyricsRenderer(
             minimumHeight = dpToPx(58)
             setPadding(dpToPx(16), dpToPx(10), dpToPx(16), dpToPx(10))
 
-            val order = displayConfig.secondaryTextModes.joinToString(" → ", transform = ::secondaryTextModeLabel)
             addView(buildSettingsPopupTitle(context.getString(R.string.settings_floating_secondary_text_mode)), matchW())
-            addView(buildSettingsPopupTitle(context.getString(R.string.settings_floating_secondary_text_mode_summary, order)), matchW())
+            if (displayConfig.secondaryTextModes.size > 1) {
+                val order = displayConfig.secondaryTextModes.joinToString(" → ") { context.getString(it.floatingLabel) }
+                addView(buildSettingsPopupTitle(context.getString(R.string.settings_floating_secondary_text_mode_summary, order)), matchW())
+            }
 
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
             SecondaryTextMode.entries.forEach { mode ->
-                val isSelected = mode.preferenceValue in displayConfig.secondaryTextModes.map { it.preferenceValue }
+                val isSelected = mode in displayConfig.secondaryTextModes
                 row.addView(buildPopupChip(
-                    text = secondaryTextModeLabel(mode),
+                    text = context.getString(mode.floatingLabel),
                     selected = isSelected,
                     onClick = {
                         val nextModes = toggleSecondaryTextMode(
@@ -1110,7 +1121,7 @@ class FloatingLyricsRenderer(
             }
             FloatingLyricsNeighborAlignment.entries.forEach { alignment ->
                 row.addView(buildPopupChip(
-                    text = neighborAlignmentLabel(alignment),
+                    text = context.getString(alignment.label),
                     selected = displayConfig.neighborAlignment == alignment,
                     onClick = {
                         applyPopupSetting(anchor) {
@@ -1325,21 +1336,6 @@ class FloatingLyricsRenderer(
         return next
     }
 
-    private fun secondaryTextModeLabel(mode: SecondaryTextMode): String {
-        return when (mode) {
-            SecondaryTextMode.NEXT_LYRIC -> context.getString(R.string.super_island_secondary_text_next_lyric)
-            SecondaryTextMode.ROMANIZATION -> context.getString(R.string.super_island_secondary_text_romanization)
-            SecondaryTextMode.TRANSLATION -> context.getString(R.string.super_island_secondary_text_translation)
-        }
-    }
-
-    private fun neighborAlignmentLabel(alignment: FloatingLyricsNeighborAlignment): String {
-        return when (alignment) {
-            FloatingLyricsNeighborAlignment.CENTER -> context.getString(R.string.settings_floating_alignment_center)
-            FloatingLyricsNeighborAlignment.SPLIT_START_END -> context.getString(R.string.settings_floating_alignment_split)
-        }
-    }
-
     // ── State switching ───────────────────────────────────────────────────────
 
     private fun currentLyricOffset(): Point? {
@@ -1460,6 +1456,9 @@ class FloatingLyricsRenderer(
             displayConfig = displayConfig,
             presentation = presentation,
             sidecarTimings = sidecarTimings,
+            expanded = currentState == DisplayState.EXPANDED,
+            blur = currentState == DisplayState.EXPANDED && settingsBlur,
+            widthPx = windowParams?.width ?: return,
         )
         if (snapshot == lastAppliedSnapshot) {
             syncWordAnimation()
@@ -1469,7 +1468,11 @@ class FloatingLyricsRenderer(
 
         val wordPosition = resolveWordPosition(presentation.currentLine)
         val wordProgress = wordPosition?.let { presentation.currentLine?.wordProgressAt(it) }
-        val frame = state.copy(lyricPresentation = presentation.copy(wordProgress = wordProgress))
+        val frame = state.copy(
+            isPlaying = playing,
+            fullLyric = lyric,
+            lyricPresentation = presentation.copy(wordProgress = wordProgress)
+        )
         minimalContentView?.render(
             frame, style, displayConfig, style.textColor(state.albumColor, compactBackground), lyric, sidecarTimings, wordPosition,
         )
@@ -1478,6 +1481,13 @@ class FloatingLyricsRenderer(
         )
         miuixPanel?.bind(state, style, playing)
         bindMaterialPanel(state, style, playing)
+        windowFrame = FloatingLyricsWindowFrame(
+            content = FloatingLyricsPreviewFrame(frame, sidecarTimings, wordPosition),
+            expanded = snapshot.expanded,
+            blur = snapshot.blur,
+            widthPx = snapshot.widthPx,
+            background = if (snapshot.expanded) expandedBackground else compactBackground
+        )
         syncWordAnimation()
     }
 
@@ -1549,6 +1559,7 @@ class FloatingLyricsRenderer(
         val progress = position?.let { line?.wordProgressAt(it) }
         minimalContentView?.renderWordProgress(progress, position)
         expandedContentView?.renderWordProgress(progress, position)
+        windowFrame?.content?.updateProgress(progress, position)
         val sharedEnd = visibleSharedTranslation.timing?.endMs
         return progress?.isFullySung() == false || (position != null && sharedEnd != null && position < sharedEnd)
     }
@@ -1702,8 +1713,6 @@ internal fun LyricPresentation.sharedTranslationFor(display: FloatingLyricsDispl
     if (!display.wordHighlight || !display.showSecondLine) return null
     val line = currentLine ?: return null
     val shared = line.sharedTranslation ?: return null
-    val selected = SecondaryTextResolver.resolveWithMode(
-        display.secondaryTextModes, line.translation, line.romanization, nextLine?.text,
-    )
+    val selected = display.resolveSecondary(this)
     return shared.takeIf { selected?.mode == SecondaryTextMode.TRANSLATION && selected.text == it.text }
 }

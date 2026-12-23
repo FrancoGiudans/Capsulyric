@@ -70,7 +70,8 @@ class FloatingLyricsWindowTest {
             FloatingLyricsRenderer.PREF_TEXT_BACKGROUND, FloatingLyricsRenderer.PREF_WORD_HIGHLIGHT,
             FloatingLyricsRenderer.PREF_POS_X, FloatingLyricsRenderer.PREF_POS_Y,
             FloatingLyricsVisibility.RECOVERY, FloatingLyricsVisibility.MANUALLY_HIDDEN,
-            FloatingLyricsRenderer.PREF_SHOW_ALBUM_ART, FloatingLyricsRenderer.PREF_SHOW_NEIGHBOR_LINE
+            FloatingLyricsRenderer.PREF_SHOW_ALBUM_ART, FloatingLyricsRenderer.PREF_SHOW_NEIGHBOR_LINE,
+            FloatingLyricsRenderer.PREF_SECONDARY_TEXT_MODES, FloatingLyricsRenderer.PREF_NEIGHBOR_ALIGNMENT
         )
         val oldPrefs = prefs.all.filterKeys { it in trackedKeys }
         val serviceInfo = automation.serviceInfo
@@ -129,6 +130,11 @@ class FloatingLyricsWindowTest {
             val openPlayer = context.getString(R.string.floating_window_open_player)
             val close = context.getString(R.string.floating_window_close)
             val beforeDrag = boundsOf(expand)
+            waitUntil("Preview did not receive the compact window") {
+                val window = FloatingLyricsRenderer.windowFrame
+                window?.expanded == false && window.content.state.fullLyric == lyric &&
+                    window.content.state.albumArt === cover && !window.content.state.isPlaying
+            }
             screenshot("miuix-compact").let {
                 assertFalse(it.containsColor(artColor))
                 it.recycle()
@@ -140,7 +146,9 @@ class FloatingLyricsWindowTest {
             val expandedAt = SystemClock.uptimeMillis()
             tap(boundsOf(expand))
             boundsOf(openPlayer)
+            waitUntil { FloatingLyricsRenderer.windowFrame?.expanded == true }
             waitUntil("Expanded lyrics did not collapse after inactivity") { findBounds(expand) != null && findBounds(close) == null }
+            assertEquals(false, FloatingLyricsRenderer.windowFrame?.expanded)
             assertTrue("Collapsed before the four-second inactivity period", SystemClock.uptimeMillis() - expandedAt >= 3_900)
             assertSamePosition(compactLyric, lyricInkBounds("miuix-compact-after-timeout", lyricColor))
 
@@ -160,6 +168,9 @@ class FloatingLyricsWindowTest {
 
             val lyricBounds = boundsOf(lyric)
             updatePosition(renderer, 1_950)
+            waitUntil("Preview did not follow the backward seek") {
+                FloatingLyricsRenderer.windowFrame?.content?.words?.value?.positionMs == 1_950L
+            }
             val singing = screenshot("miuix-light-singing")
             updatePosition(renderer, 2_500)
             val complete = screenshot("miuix-light-complete")
@@ -238,6 +249,8 @@ class FloatingLyricsWindowTest {
                 it.recycle()
             }
             val materialBounds = windowBoundsOf(openPlayer)
+            assertEquals(true, FloatingLyricsRenderer.windowFrame?.expanded)
+            assertEquals(materialBounds.width(), FloatingLyricsRenderer.windowFrame?.widthPx)
             click(settings)
             val albumColor = context.getString(R.string.floating_settings_color_album)
             val materialSettingsBounds = windowBoundsOf(albumColor)
@@ -277,6 +290,7 @@ class FloatingLyricsWindowTest {
             waitUntil("The hide button did not remove the floating window") {
                 FloatingLyricsVisibility.session.value.isHidden && findBounds(close) == null && findBounds(expand) == null
             }
+            assertEquals(null, FloatingLyricsRenderer.windowFrame)
             assertTrue(prefs.getBoolean(LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED, false))
             assertTrue(FloatingLyricsVisibility.session.value.isHidden)
 
@@ -368,6 +382,41 @@ class FloatingLyricsWindowTest {
         render(LyricPresentation(currentLine = first, nextLine = second, currentLineIndex = 0))
         assertEquals("First", upper.text.toString())
         assertEquals("Second", lower.text.toString())
+    }
+
+    @Test
+    fun alternatingLayoutReturnsToCenteredOriginalWhenThereIsNoNextLineToDisplay() = onMain {
+        val view = FloatingLyricsContentView(context)
+        val upper = (view.getChildAt(0) as ViewGroup).getChildAt(1) as TextView
+        val lower = (view.getChildAt(1) as ViewGroup).getChildAt(1) as TextView
+        val config = FloatingLyricsDisplayConfig(
+            listOf(SecondaryTextMode.TRANSLATION, SecondaryTextMode.NEXT_LYRIC),
+            true, FloatingLyricsNeighborAlignment.SPLIT_START_END, true
+        )
+        val style = FloatingLyricsStyleStore(context).style.copy(textSizeSp = 20f)
+        val current = LyricPresentation.DisplayLine("Current", romanization = "unselected")
+        val frame = LyricPresentation(
+            currentLine = current, nextLine = LyricPresentation.DisplayLine("Next"), currentLineIndex = 1
+        )
+        fun render(value: LyricPresentation) {
+            view.render(UIState(lyricPresentation = value), style, config, Color.WHITE, "")
+        }
+
+        render(frame)
+        assertEquals("Current", lower.text.toString())
+        assertEquals("Next", upper.text.toString())
+        render(frame.copy(currentLine = current.copy(translation = "Translation")))
+        assertEquals("Current", upper.text.toString())
+        assertEquals("Translation", lower.text.toString())
+        assertEquals(Gravity.CENTER_HORIZONTAL, upper.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
+        assertEquals(Gravity.CENTER_HORIZONTAL, lower.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
+        assertTrue(lower.textSize < upper.textSize)
+
+        render(frame)
+        render(frame.copy(nextLine = null))
+        assertEquals("Current", upper.text.toString())
+        assertEquals(Gravity.CENTER_HORIZONTAL, upper.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
+        assertEquals(View.GONE, view.getChildAt(1).visibility)
     }
 
     @Test
@@ -485,11 +534,19 @@ class FloatingLyricsWindowTest {
                     val preview = context.getString(R.string.settings_floating_preview)
                     val previewBounds = boundsOf(preview)
                     assertEquals(preview, findNode(preview)?.contentDescription?.toString())
+                    val idle = repo.isPlaying.value != true &&
+                        FloatingLyricsVisibility.session.value.playback == FloatingLyricsPlayback.INACTIVE
+                    val waiting = context.getString(R.string.settings_floating_preview_idle)
+                    if (idle) boundsOf(waiting)
                     tap(previewBounds)
-                    boundsOf(context.getString(R.string.media_control_unknown_title))
+                    if (idle) {
+                        boundsOf(waiting)
+                        assertEquals(null, findBounds(context.getString(R.string.media_control_unknown_title)))
+                    }
                     screenshot(if (miuix) "miuix-settings-preview" else "material-settings-preview").recycle()
                     assertFalse(LabFeatureManager.isFloatingLyricsEnabled(prefs))
                     val settingsWindow = windowBoundsOf(preview)
+                    scrollTo(context.getString(R.string.settings_floating_position_reset), settingsWindow)
                     scrollTo(context.getString(R.string.settings_floating_text_stroke), settingsWindow)
                 } finally {
                     onMain { activity.finish() }

@@ -23,8 +23,13 @@
 package com.example.islandlyrics.ui.overlay.floating
 
 import android.content.SharedPreferences
+import androidx.annotation.StringRes
+import androidx.core.content.edit
+import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.ui.overlay.model.LyricPresentation
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
+import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
 
 internal data class FloatingLyricsDisplayConfig(
     val secondaryTextModes: List<SecondaryTextMode>,
@@ -32,6 +37,33 @@ internal data class FloatingLyricsDisplayConfig(
     val neighborAlignment: FloatingLyricsNeighborAlignment,
     val wordHighlight: Boolean
 ) {
+    val canAlignNextLine: Boolean
+        get() = showSecondLine && SecondaryTextMode.NEXT_LYRIC in secondaryTextModes
+
+    /** The shared resolver has an unrestricted fallback. Desktop lyrics only show checked modes. */
+    fun resolveSecondary(presentation: LyricPresentation): SecondaryTextResolver.Resolved? {
+        if (!showSecondLine) return null
+        return SecondaryTextResolver.resolveWithMode(
+            modes = secondaryTextModes,
+            translation = presentation.currentLine?.translation,
+            romanization = presentation.currentLine?.romanization,
+            nextLyric = presentation.nextLine?.text
+        )?.takeIf { it.mode in secondaryTextModes }
+    }
+
+    fun alternates(secondary: SecondaryTextResolver.Resolved?): Boolean =
+        canAlignNextLine && neighborAlignment == FloatingLyricsNeighborAlignment.SPLIT_START_END &&
+            secondary?.mode == SecondaryTextMode.NEXT_LYRIC
+
+    /** Save the whole selection together, including the order inferred from legacy preferences. */
+    fun saveSecondLine(prefs: SharedPreferences) {
+        prefs.edit {
+            putBoolean(KEY_SHOW_NEIGHBOR_LINE, showSecondLine)
+            putString(KEY_SECONDARY_TEXT_MODES, secondaryTextModes.joinToString(",") { it.preferenceValue })
+            putString(KEY_NEIGHBOR_ALIGNMENT, neighborAlignment.value)
+        }
+    }
+
     companion object {
         const val KEY_DISPLAY_MODE = AppPreferences.Keys.FLOATING_DISPLAY_MODE
         const val KEY_SECONDARY_TEXT_MODES = AppPreferences.Keys.FLOATING_SECONDARY_TEXT_MODES
@@ -170,9 +202,17 @@ internal enum class FloatingLyricsDisplayMode(val value: String) {
     }
 }
 
-internal enum class FloatingLyricsNeighborAlignment(val value: String) {
-    CENTER("center"),
-    SPLIT_START_END("split_start_end");
+@get:StringRes
+internal val SecondaryTextMode.floatingLabel: Int
+    get() = when (this) {
+        SecondaryTextMode.NEXT_LYRIC -> R.string.super_island_secondary_text_next_lyric
+        SecondaryTextMode.TRANSLATION -> R.string.super_island_secondary_text_translation
+        SecondaryTextMode.ROMANIZATION -> R.string.super_island_secondary_text_romanization
+    }
+
+internal enum class FloatingLyricsNeighborAlignment(val value: String, @param:StringRes val label: Int) {
+    CENTER("center", R.string.settings_floating_alignment_center),
+    SPLIT_START_END("split_start_end", R.string.settings_floating_alignment_split);
 
     companion object {
         fun from(value: String?): FloatingLyricsNeighborAlignment {

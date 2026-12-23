@@ -35,7 +35,6 @@ import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
 import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.overlay.model.LyricPresentation
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
 import com.example.islandlyrics.ui.overlay.model.UIState
 import com.example.islandlyrics.ui.overlay.model.WordProgressCalculator
 import com.example.islandlyrics.ui.overlay.model.forSecondary
@@ -74,20 +73,8 @@ internal class FloatingLyricsContentView(context: Context) : LinearLayout(contex
         val presentation = state.lyricPresentation
         val currentLine = presentation.currentLine
 
-        val secondary = if (displayConfig.showSecondLine) {
-            SecondaryTextResolver.resolveWithMode(
-                modes = displayConfig.secondaryTextModes,
-                translation = currentLine?.translation,
-                romanization = currentLine?.romanization,
-                nextLyric = presentation.nextLine?.text
-            )
-        } else {
-            null
-        }
-
-        alternating = displayConfig.showSecondLine &&
-            displayConfig.neighborAlignment == FloatingLyricsNeighborAlignment.SPLIT_START_END &&
-            SecondaryTextMode.NEXT_LYRIC in displayConfig.secondaryTextModes
+        val secondary = displayConfig.resolveSecondary(presentation)
+        alternating = displayConfig.alternates(secondary)
         val upcomingFirstLine = currentLine == null && secondary?.mode == SecondaryTextMode.NEXT_LYRIC
         val activeOnEnd = alternating && (upcomingFirstLine || presentation.currentLineIndex % 2 == 1)
         val maxLines = if (alternating) 1 else 2
@@ -110,9 +97,8 @@ internal class FloatingLyricsContentView(context: Context) : LinearLayout(contex
         secondaryColor = withAlpha(textColor, 0.74f)
         lastSecondaryProgress = secondaryTiming?.let { timing -> positionMs?.let { WordProgressCalculator.compute(timing, it) } }
 
-        if (secondary != null || alternating) {
-            val sameSize = alternating && (secondary == null || secondary.mode == SecondaryTextMode.NEXT_LYRIC)
-            val inactiveSize = if (sameSize) style.textSizeSp else max(10f, style.textSizeSp * 0.72f)
+        if (secondary != null) {
+            val inactiveSize = if (alternating) style.textSizeSp else max(10f, style.textSizeSp * 0.72f)
             val inactiveGravity = when {
                 activeOnEnd -> Gravity.START
                 alternating -> Gravity.END
@@ -123,14 +109,10 @@ internal class FloatingLyricsContentView(context: Context) : LinearLayout(contex
                 inactiveGravity, style.enableTextStroke, maxLines
             )
             inactiveLyric.minimumHeight = if (alternating) activeLyric.singleLineHeight else 0
-            val text = secondary?.text.orEmpty()
+            val text = secondary.text
             inactiveLyric.setLine(text, lastSecondaryProgress?.let { highlightedText(text, it, secondaryColor) } ?: text)
         }
-        inactiveLyric.visibility = when {
-            secondary != null -> VISIBLE
-            alternating -> INVISIBLE
-            else -> GONE
-        }
+        inactiveLyric.visibility = if (secondary != null) VISIBLE else GONE
     }
 
     fun renderWordProgress(progress: LyricPresentation.WordProgress?, positionMs: Long? = null) {
