@@ -23,32 +23,27 @@
 package com.example.islandlyrics.feature.customsettings.material
 
 import android.content.SharedPreferences
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import com.example.islandlyrics.R
 import com.example.islandlyrics.feature.customsettings.FloatingLyricsSettingsState
 import com.example.islandlyrics.feature.customsettings.rememberFloatingLyricsSettings
@@ -64,11 +59,9 @@ import com.example.islandlyrics.ui.material.rememberExpandedOnlySheetState
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsNeighborAlignment
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRecovery
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsSettingsPreview
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextWeight
-import com.example.islandlyrics.ui.overlay.floating.floatingLabel
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
-import kotlin.math.roundToInt
 
 @Composable
 fun FloatingLyricsSettingsSubScreen(
@@ -83,7 +76,7 @@ fun FloatingLyricsSettingsSubScreen(
         Box(modifier, contentAlignment = Alignment.Center) {
             FloatingLyricsSettingsPreview(
                 style = state.previewStyle,
-                display = state.previewDisplay,
+                display = state.display,
                 wordAnimationHighFps = state.highFps,
                 useMiuix = false
             )
@@ -103,7 +96,7 @@ fun FloatingLyricsSettingsSubScreen(
             }
         }
 
-        SettingsSectionHeader(stringResource(R.string.settings_floating_section_window))
+        SettingsSectionHeader(stringResource(R.string.settings_floating_section_window), marginTop = 16.dp)
         MaterialExpressiveGroup {
             item {
                 val status = state.windowStatus()
@@ -146,15 +139,40 @@ fun FloatingLyricsSettingsSubScreen(
             }
         }
 
-        SettingsSectionHeader(stringResource(R.string.settings_floating_section_lyrics))
+        SettingsSectionHeader(stringResource(R.string.settings_floating_section_lyrics), marginTop = 16.dp)
         MaterialExpressiveGroup {
             item {
-                FloatingSheetLink(
-                    title = stringResource(R.string.settings_floating_mode_neighbor),
-                    summary = state.secondLineSummary(),
-                    modifier = settingModifier("key_floating_show_second_line"),
-                    onClick = state::editSecondLine
+                val choices = FloatingLyricsTextMode.primaryOptions
+                FloatingDropdown(
+                    title = stringResource(R.string.settings_floating_primary_lyrics),
+                    labels = choices.map { stringResource(it.label) },
+                    selected = choices.indexOf(state.display.primary),
+                    modifier = settingModifier("key_floating_primary_lyrics"),
+                    onSelect = { state.changePrimary(choices[it]) }
                 )
+            }
+            item {
+                val choices = state.display.secondaryOptions
+                val highlight = settingModifier("key_floating_show_second_line")
+                FloatingDropdown(
+                    title = stringResource(R.string.settings_floating_second_line),
+                    labels = state.display.secondaryLabels.map { stringResource(it) },
+                    selected = choices.indexOf(state.display.secondary),
+                    modifier = if (state.display.canAlignNextLine) highlight else
+                        highlight.then(settingModifier("key_floating_neighbor_alignment")),
+                    onSelect = { state.changeSecondary(choices[it]) }
+                )
+            }
+            if (state.display.canAlignNextLine) {
+                item {
+                    FloatingDropdown(
+                        title = stringResource(R.string.settings_floating_neighbor_alignment),
+                        labels = FloatingLyricsNeighborAlignment.entries.map { stringResource(it.label) },
+                        selected = state.display.neighborAlignment.ordinal,
+                        modifier = settingModifier("key_floating_neighbor_alignment"),
+                        onSelect = state::changeAlignment
+                    )
+                }
             }
             item {
                 val highlight = settingModifier("key_floating_word_highlight")
@@ -179,7 +197,7 @@ fun FloatingLyricsSettingsSubScreen(
             }
         }
 
-        SettingsSectionHeader(stringResource(R.string.settings_floating_section_text))
+        SettingsSectionHeader(stringResource(R.string.settings_floating_section_appearance), marginTop = 16.dp)
         MaterialExpressiveGroup {
             item {
                 FloatingSheetLink(
@@ -206,13 +224,9 @@ fun FloatingLyricsSettingsSubScreen(
                     onCheckedChange = state::changeStroke
                 )
             }
-        }
-
-        SettingsSectionHeader(stringResource(R.string.settings_floating_section_collapsed))
-        MaterialExpressiveGroup {
             item {
                 SettingsSwitchItem(
-                    title = stringResource(R.string.settings_floating_compact_cover),
+                    title = stringResource(R.string.settings_floating_show_album_art),
                     checked = state.style.showAlbumArt,
                     modifier = settingModifier("key_floating_show_album_art"),
                     onCheckedChange = state::changeCover
@@ -220,7 +234,7 @@ fun FloatingLyricsSettingsSubScreen(
             }
             item {
                 SettingsSwitchItem(
-                    title = stringResource(R.string.settings_floating_compact_background),
+                    title = stringResource(R.string.settings_floating_text_background),
                     checked = state.style.enableTextBackground,
                     modifier = settingModifier("key_floating_text_background"),
                     onCheckedChange = state::changeBackground
@@ -285,7 +299,6 @@ fun FloatingLyricsSettingsSubScreen(
             onDismiss = { state.showFont = false }
         )
     }
-    if (state.showSecondLineSheet) FloatingSecondLineSheet(state)
     if (state.showColor) FloatingColorSheet(state)
 }
 
@@ -322,14 +335,22 @@ private fun FloatingDropdown(
     modifier: Modifier,
     onSelect: (Int) -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(labels, selected) { mutableStateOf(false) }
     Box {
         SettingsTextItem(title = title, value = labels[selected], modifier = modifier, onClick = { expanded = true })
         MaterialBlurDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             labels.forEachIndexed { index, label ->
+                val checked = index == selected
                 DropdownMenuItem(
+                    modifier = Modifier.semantics { this.selected = checked },
                     text = { Text(label) },
-                    onClick = { onSelect(index); expanded = false }
+                    trailingIcon = {
+                        if (checked) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    onClick = {
+                        expanded = false
+                        if (!checked) onSelect(index)
+                    }
                 )
             }
         }
@@ -350,7 +371,7 @@ private fun MaterialFloatingFontSettingsSheet(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             Text(
                 text = stringResource(R.string.settings_floating_font_settings),
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
             ListItem(
@@ -434,52 +455,6 @@ private fun FloatingColorSheet(state: FloatingLyricsSettingsState) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FloatingSecondLineSheet(state: FloatingLyricsSettingsState) {
-    val dismiss = { state.showSecondLineSheet = false }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberExpandedOnlySheetState()) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Text(
-                stringResource(R.string.settings_floating_mode_neighbor),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-            val config = state.draft.config
-            SettingsSwitchItem(
-                title = stringResource(R.string.settings_floating_show_second_line),
-                checked = config.showSecondLine,
-                onCheckedChange = state::changeSecondLine
-            )
-            if (config.showSecondLine) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    Text(stringResource(R.string.settings_floating_secondary_text_mode), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        stringResource(R.string.settings_floating_show_second_line_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-                    )
-                    FloatingModeList(state)
-                    if (config.canAlignNextLine) {
-                        Text(
-                            stringResource(R.string.settings_floating_neighbor_alignment),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
-                        MaterialSegments(
-                            labels = FloatingLyricsNeighborAlignment.entries.map { stringResource(it.label) },
-                            selected = config.neighborAlignment.ordinal,
-                            onSelect = state::changeAlignment
-                        )
-                    }
-                }
-            }
-            FloatingSheetActions(dismiss, state::applySecondLine)
-        }
-    }
-}
-
 @Composable
 private fun FloatingSheetActions(onDismiss: () -> Unit, onApply: () -> Unit) {
     Row(
@@ -488,69 +463,5 @@ private fun FloatingSheetActions(onDismiss: () -> Unit, onApply: () -> Unit) {
     ) {
         TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_btn_cancel)) }
         Button(onClick = onApply) { Text(stringResource(R.string.apply)) }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun FloatingModeList(state: FloatingLyricsSettingsState) {
-    val order = state.draft.order
-    val density = LocalDensity.current
-    val rowHeight = 52.dp * density.fontScale.coerceAtLeast(1f)
-    val step = with(density) { rowHeight.toPx() }
-    var dragging by remember { mutableStateOf<SecondaryTextMode?>(null) }
-    var offset by remember { mutableFloatStateOf(0f) }
-    Box(Modifier.fillMaxWidth().height(rowHeight * order.size)) {
-        order.forEachIndexed { index, mode ->
-            key(mode) {
-                val checked = mode in state.draft.config.secondaryTextModes
-                val active = dragging == mode
-                val y by animateDpAsState(
-                    targetValue = rowHeight * index,
-                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                    label = "secondaryModeReorderY"
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(rowHeight)
-                        .offset { IntOffset(0, if (active) (index * step + offset).roundToInt() else y.roundToPx()) }
-                        .zIndex(if (active) 1f else 0f)
-                        .background(
-                            if (active) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
-                            MaterialTheme.shapes.medium
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        Modifier.weight(1f).fillMaxHeight()
-                            .toggleable(checked, role = Role.Checkbox) { state.toggleMode(mode, it) },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(horizontal = 12.dp))
-                        Text(stringResource(mode.floatingLabel), style = MaterialTheme.typography.bodyLarge)
-                    }
-                    Icon(
-                        Icons.Default.DragHandle,
-                        contentDescription = stringResource(R.string.action_drag_sort),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(48.dp).pointerInput(mode, step) {
-                            detectDragGestures(
-                                onDragStart = { offset = 0f; dragging = mode },
-                                onDragCancel = { dragging = null },
-                                onDragEnd = { dragging = null }
-                            ) { change, amount ->
-                                change.consume()
-                                offset += amount.y
-                                val from = state.draft.order.indexOf(mode)
-                                val to = (from + (offset / step).roundToInt()).coerceIn(0, order.lastIndex)
-                                if (to != from) {
-                                    offset -= (to - from) * step
-                                    state.moveMode(from, to)
-                                }
-                            }
-                        }.padding(12.dp)
-                    )
-                }
-            }
-        }
     }
 }

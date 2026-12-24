@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,11 +66,11 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.ui.miuix.theme.MiuixAppTheme
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.ui.overlay.model.UIState
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -82,6 +82,7 @@ import top.yukonga.miuix.kmp.icon.symbol.OpenWithOtherApp
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -383,38 +384,28 @@ internal fun FloatingLyricsMiuixQuickSettings(
             QuickSwitch(R.string.settings_floating_text_background, style.enableTextBackground) {
                 prefs.edit { putBoolean(FloatingLyricsRenderer.PREF_TEXT_BACKGROUND, it) }
             }
-            QuickSwitch(R.string.settings_floating_show_second_line, display.showSecondLine) {
-                display.copy(showSecondLine = it).saveSecondLine(prefs)
+            val expandedChoice = remember(display) { mutableStateOf<Int?>(null) }
+            val primary = FloatingLyricsTextMode.primaryOptions
+            QuickChoice(
+                R.string.settings_floating_primary_lyrics, primary.map { it.label },
+                primary.indexOf(display.primary), expandedChoice
+            ) {
+                display.withPrimary(primary[it]).saveLines(prefs)
             }
-            if (display.showSecondLine) {
-                Column(Modifier.padding(start = 12.dp)) {
-                    BasicComponent(
-                        title = stringResource(R.string.settings_floating_secondary_text_mode),
-                        summary = if (display.secondaryTextModes.size > 1) stringResource(
-                            R.string.settings_floating_secondary_text_mode_summary,
-                            display.secondaryTextModes.map { stringResource(it.floatingLabel) }.joinToString(" → ")
-                        ) else null
-                    )
-                    for (mode in SecondaryTextMode.entries) {
-                        QuickSwitch(mode.floatingLabel, mode in display.secondaryTextModes) { checked ->
-                            val selectedModes = display.secondaryTextModes
-                            val modes = if (checked) selectedModes + mode else selectedModes - mode
-                            if (modes.isEmpty()) {
-                                Toast.makeText(context, R.string.settings_home_lyric_preview_keep_one, Toast.LENGTH_SHORT).show()
-                            } else {
-                                SecondaryTextMode.write(prefs, FloatingLyricsRenderer.PREF_SECONDARY_TEXT_MODES, modes)
-                            }
-                        }
-                    }
-                    if (display.canAlignNextLine) {
-                        QuickSwitch(
-                            R.string.settings_floating_split_neighbor_alignment,
-                            display.neighborAlignment == FloatingLyricsNeighborAlignment.SPLIT_START_END
-                        ) { checked ->
-                            val alignment = if (checked) FloatingLyricsNeighborAlignment.SPLIT_START_END else FloatingLyricsNeighborAlignment.CENTER
-                            prefs.edit { putString(FloatingLyricsRenderer.PREF_NEIGHBOR_ALIGNMENT, alignment.value) }
-                        }
-                    }
+            val secondary = display.secondaryOptions
+            QuickChoice(
+                R.string.settings_floating_second_line, display.secondaryLabels,
+                secondary.indexOf(display.secondary), expandedChoice
+            ) {
+                display.withSecondary(secondary[it]).saveLines(prefs)
+            }
+            if (display.canAlignNextLine) {
+                val alignments = FloatingLyricsNeighborAlignment.entries
+                QuickChoice(
+                    R.string.settings_floating_neighbor_alignment, alignments.map { it.label },
+                    display.neighborAlignment.ordinal, expandedChoice
+                ) {
+                    display.copy(neighborAlignment = alignments[it]).saveLines(prefs)
                 }
             }
             QuickSwitch(R.string.settings_floating_word_highlight, display.wordHighlight) {
@@ -446,6 +437,44 @@ internal fun FloatingLyricsMiuixQuickSettings(
                 }
             )
             ArrowPreference(title = stringResource(R.string.settings_floating_position_reset), onClick = resetPosition)
+        }
+    }
+}
+
+@Composable
+private fun QuickChoice(
+    @StringRes title: Int,
+    labels: List<Int>,
+    selected: Int,
+    expandedChoice: MutableState<Int?>,
+    onSelect: (Int) -> Unit
+) {
+    val expanded = expandedChoice.value == title
+    val color = MiuixTheme.colorScheme.onSurfaceVariantActions
+    BasicComponent(
+        title = stringResource(title),
+        role = Role.DropdownList,
+        onClick = { expandedChoice.value = if (expanded) null else title },
+        endActions = {
+            Text(
+                text = stringResource(labels[selected]),
+                color = color,
+                style = MiuixTheme.textStyles.body2,
+                modifier = Modifier.padding(end = 8.dp)
+            )
+            DropdownArrowEndAction(actionColor = color)
+        }
+    )
+    if (expanded) {
+        labels.forEachIndexed { index, label ->
+            RadioButtonPreference(
+                title = stringResource(label),
+                selected = index == selected,
+                onClick = {
+                    expandedChoice.value = null
+                    if (index != selected) onSelect(index)
+                }
+            )
         }
     }
 }

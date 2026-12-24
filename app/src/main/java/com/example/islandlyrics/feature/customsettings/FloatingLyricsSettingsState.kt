@@ -33,30 +33,10 @@ import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsPlayback
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRecovery
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRenderer
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsStyleStore
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextWeight
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
-import com.example.islandlyrics.ui.overlay.floating.floatingLabel
 import com.example.islandlyrics.ui.overlay.floating.rememberFloatingLyricsPermissionAction
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
-
-/** Keep unchecked rows in place while dragging. Only checked rows are saved, in visual order. */
-internal data class SecondLineDraft(
-    val config: FloatingLyricsDisplayConfig,
-    val order: List<SecondaryTextMode> = (config.secondaryTextModes + SecondaryTextMode.entries).distinct()
-) {
-    fun move(from: Int, to: Int): SecondLineDraft {
-        val reordered = order.toMutableList().apply { add(to, removeAt(from)) }
-        return copy(
-            order = reordered,
-            config = config.copy(secondaryTextModes = reordered.filter { it in config.secondaryTextModes })
-        )
-    }
-
-    fun toggle(mode: SecondaryTextMode, checked: Boolean): SecondLineDraft? {
-        val selected = order.filter { if (it == mode) checked else it in config.secondaryTextModes }
-        return if (selected.isEmpty()) null else copy(config = config.copy(secondaryTextModes = selected))
-    }
-}
 
 internal data class FloatingWindowStatus(
     @param:StringRes val label: Int,
@@ -90,14 +70,10 @@ internal class FloatingLyricsSettingsState(
     var showColor by mutableStateOf(false)
     var followCover by mutableStateOf(style.followAlbumColor)
     var color by mutableStateOf(Color(style.baseTextColor))
-    var showSecondLineSheet by mutableStateOf(false)
-    var draft by mutableStateOf(SecondLineDraft(display))
-        private set
 
     val previewStyle get() = if (showColor) {
         style.copy(followAlbumColor = followCover, baseTextColor = color.toArgb())
     } else style
-    val previewDisplay get() = if (showSecondLineSheet) draft.config.copy(wordHighlight = display.wordHighlight) else display
 
     // The overlay quick settings can change the same preferences while this page stays open.
     val listener = SharedPreferences.OnSharedPreferenceChangeListener { source, key ->
@@ -108,6 +84,7 @@ internal class FloatingLyricsSettingsState(
             FloatingLyricsVisibility.RECOVERY, FloatingLyricsVisibility.RESUME_NEXT_TRACK ->
                 recovery = FloatingLyricsVisibility.readRecovery(source)
             FloatingLyricsVisibility.KEEP_ON_PAUSE -> keepOnPause = source.getBoolean(key, false)
+            FloatingLyricsRenderer.PREF_PRIMARY_TEXT_MODE,
             FloatingLyricsRenderer.PREF_SHOW_NEIGHBOR_LINE, FloatingLyricsRenderer.PREF_SECONDARY_TEXT_MODES,
             FloatingLyricsRenderer.PREF_NEIGHBOR_ALIGNMENT, FloatingLyricsRenderer.PREF_DISPLAY_MODE,
             FloatingLyricsRenderer.PREF_WORD_HIGHLIGHT -> display = FloatingLyricsDisplayConfig.from(source)
@@ -145,13 +122,6 @@ internal class FloatingLyricsSettingsState(
     }
 
     @Composable
-    fun secondLineSummary(): String {
-        if (!display.showSecondLine) return stringResource(R.string.settings_floating_recover_off)
-        val modes = display.secondaryTextModes.map { stringResource(it.floatingLabel) }.joinToString(" → ")
-        return if (display.canAlignNextLine) "$modes · ${stringResource(display.neighborAlignment.label)}" else modes
-    }
-
-    @Composable
     fun fontSummary(): String {
         val size = stringResource(R.string.floating_settings_text_size_value, style.textSizeSp.toInt())
         return "$size · ${stringResource(style.textWeight.label)}"
@@ -174,31 +144,16 @@ internal class FloatingLyricsSettingsState(
         applyColor()
     }
 
-    fun editSecondLine() {
-        draft = SecondLineDraft(display)
-        showSecondLineSheet = true
+    fun changePrimary(mode: FloatingLyricsTextMode) {
+        display.withPrimary(mode).saveLines(prefs)
     }
 
-    fun changeSecondLine(enabled: Boolean) {
-        draft = draft.copy(config = draft.config.copy(showSecondLine = enabled))
-    }
-
-    fun moveMode(from: Int, to: Int) { draft = draft.move(from, to) }
-
-    fun toggleMode(mode: SecondaryTextMode, checked: Boolean) {
-        val updated = draft.toggle(mode, checked)
-        if (updated == null) {
-            Toast.makeText(context, R.string.settings_home_lyric_preview_keep_one, Toast.LENGTH_SHORT).show()
-        } else draft = updated
+    fun changeSecondary(mode: FloatingLyricsTextMode) {
+        display.withSecondary(mode).saveLines(prefs)
     }
 
     fun changeAlignment(index: Int) {
-        draft = draft.copy(config = draft.config.copy(neighborAlignment = FloatingLyricsNeighborAlignment.entries[index]))
-    }
-
-    fun applySecondLine() {
-        draft.config.saveSecondLine(prefs)
-        showSecondLineSheet = false
+        display.copy(neighborAlignment = FloatingLyricsNeighborAlignment.entries[index]).saveLines(prefs)
     }
 
     fun editColor() {

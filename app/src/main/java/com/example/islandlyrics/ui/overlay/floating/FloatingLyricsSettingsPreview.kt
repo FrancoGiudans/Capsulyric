@@ -247,11 +247,11 @@ private fun rememberPlaybackFrame(display: FloatingLyricsDisplayConfig, highFps:
             }
         }
     }
-    val lineTimings = remember(presentation.currentLine, session.track, wordHighlight, display.showSecondLine, display.secondaryTextModes) {
-        if (wordHighlight && display.showSecondLine) parsed?.sidecarTimings?.forDisplayLine(presentation.currentLine) else null
+    val lineTimings = remember(presentation.currentLine, session.track, display) {
+        if (display.needsSidecarTiming) parsed?.sidecarTimings?.forDisplayLine(presentation.currentLine) else null
     }
     val shared = presentation.sharedTranslationFor(display)
-    val sharedTiming = remember(shared, session.track, display.secondaryTextModes) {
+    val sharedTiming = remember(shared, session.track, display) {
         shared?.let { parsed?.sidecarTimings?.forSharedTranslation(it) }
     }
     val sidecarTimings = if (shared == null) lineTimings else LineSidecarTimings(sharedTiming, lineTimings?.romanization)
@@ -261,7 +261,7 @@ private fun rememberPlaybackFrame(display: FloatingLyricsDisplayConfig, highFps:
         isPlaying = playing,
         albumArt = cover,
         albumColor = albumColor,
-        fullLyric = presentation.currentLine?.text ?: "♪",
+        fullLyric = display.resolvePrimary(presentation.currentLine)?.text ?: "♪",
         lyricPresentation = presentation
     )
     val content = remember(state, sidecarTimings, wordHighlight) {

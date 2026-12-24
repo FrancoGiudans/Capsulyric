@@ -23,6 +23,7 @@
 package com.example.islandlyrics.feature.customsettings.miuix
 
 import android.content.SharedPreferences
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,32 +48,23 @@ import com.example.islandlyrics.ui.adaptive.AdaptiveTwoPane
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.preference.BlurOverlayDropdownPreference as SuperDropdown
-import com.example.islandlyrics.ui.miuix.reorderable.MiuixBlurReorderablePanel
-import com.example.islandlyrics.ui.miuix.reorderable.MiuixReorderableListItem
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsNeighborAlignment
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRecovery
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsSettingsPreview
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextWeight
-import com.example.islandlyrics.ui.overlay.floating.floatingLabel
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import kotlinx.coroutines.CoroutineScope
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference as SuperSwitch
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -91,7 +83,7 @@ fun MiuixFloatingLyricsSettingsSubScreen(
         Box(modifier, contentAlignment = Alignment.Center) {
             FloatingLyricsSettingsPreview(
                 style = state.previewStyle,
-                display = state.previewDisplay,
+                display = state.display,
                 wordAnimationHighFps = state.highFps,
                 useMiuix = true
             )
@@ -110,7 +102,7 @@ fun MiuixFloatingLyricsSettingsSubScreen(
             )
         }
 
-        SmallTitle(text = stringResource(R.string.settings_floating_section_window))
+        FloatingSectionTitle(R.string.settings_floating_section_window, twoPanePreview)
         Card(modifier = card) {
             val status = state.windowStatus()
             BasicComponent(
@@ -149,14 +141,35 @@ fun MiuixFloatingLyricsSettingsSubScreen(
             )
         }
 
-        SmallTitle(text = stringResource(R.string.settings_floating_section_lyrics))
+        FloatingSectionTitle(R.string.settings_floating_section_lyrics, twoPanePreview)
         Card(modifier = card) {
-            SuperArrow(
-                title = stringResource(R.string.settings_floating_mode_neighbor),
-                summary = state.secondLineSummary(),
-                modifier = settingModifier("key_floating_show_second_line"),
-                onClick = state::editSecondLine
+            val primary = FloatingLyricsTextMode.primaryOptions
+            SuperDropdown(
+                title = stringResource(R.string.settings_floating_primary_lyrics),
+                items = primary.map { stringResource(it.label) },
+                selectedIndex = primary.indexOf(state.display.primary),
+                modifier = settingModifier("key_floating_primary_lyrics"),
+                onSelectedIndexChange = { state.changePrimary(primary[it]) }
             )
+            val secondary = state.display.secondaryOptions
+            val secondLineHighlight = settingModifier("key_floating_show_second_line")
+            SuperDropdown(
+                title = stringResource(R.string.settings_floating_second_line),
+                items = state.display.secondaryLabels.map { stringResource(it) },
+                selectedIndex = secondary.indexOf(state.display.secondary),
+                modifier = if (state.display.canAlignNextLine) secondLineHighlight else
+                    secondLineHighlight.then(settingModifier("key_floating_neighbor_alignment")),
+                onSelectedIndexChange = { state.changeSecondary(secondary[it]) }
+            )
+            if (state.display.canAlignNextLine) {
+                SuperDropdown(
+                    title = stringResource(R.string.settings_floating_neighbor_alignment),
+                    items = FloatingLyricsNeighborAlignment.entries.map { stringResource(it.label) },
+                    selectedIndex = state.display.neighborAlignment.ordinal,
+                    modifier = settingModifier("key_floating_neighbor_alignment"),
+                    onSelectedIndexChange = state::changeAlignment
+                )
+            }
             val highlight = settingModifier("key_floating_word_highlight")
             SuperSwitch(
                 title = stringResource(R.string.settings_floating_word_highlight),
@@ -176,7 +189,7 @@ fun MiuixFloatingLyricsSettingsSubScreen(
             }
         }
 
-        SmallTitle(text = stringResource(R.string.settings_floating_section_text))
+        FloatingSectionTitle(R.string.settings_floating_section_appearance, twoPanePreview)
         Card(modifier = card) {
             SuperArrow(
                 title = stringResource(R.string.settings_floating_font_settings),
@@ -203,18 +216,14 @@ fun MiuixFloatingLyricsSettingsSubScreen(
                 modifier = settingModifier("key_floating_text_stroke"),
                 onCheckedChange = state::changeStroke
             )
-        }
-
-        SmallTitle(text = stringResource(R.string.settings_floating_section_collapsed))
-        Card(modifier = card) {
             SuperSwitch(
-                title = stringResource(R.string.settings_floating_compact_cover),
+                title = stringResource(R.string.settings_floating_show_album_art),
                 checked = state.style.showAlbumArt,
                 modifier = settingModifier("key_floating_show_album_art"),
                 onCheckedChange = state::changeCover
             )
             SuperSwitch(
-                title = stringResource(R.string.settings_floating_compact_background),
+                title = stringResource(R.string.settings_floating_text_background),
                 checked = state.style.enableTextBackground,
                 modifier = settingModifier("key_floating_text_background"),
                 onCheckedChange = state::changeBackground
@@ -290,7 +299,6 @@ fun MiuixFloatingLyricsSettingsSubScreen(
         )
     }
     FloatingColorSheet(state)
-    FloatingSecondLineSheet(state)
 }
 
 @Composable
@@ -337,64 +345,10 @@ private fun FloatingColorSheet(state: FloatingLyricsSettingsState) {
 }
 
 @Composable
-private fun FloatingSecondLineSheet(state: FloatingLyricsSettingsState) {
-    val dismiss = { state.showSecondLineSheet = false }
-    MiuixBlurBottomSheet(
-        show = state.showSecondLineSheet,
-        title = stringResource(R.string.settings_floating_mode_neighbor),
-        onDismissRequest = dismiss,
-        startAction = {
-            IconButton(onClick = dismiss) {
-                Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
-                    contentDescription = stringResource(R.string.backup_dialog_cancel),
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions
-                )
-            }
-        },
-        endAction = {
-            IconButton(onClick = state::applySecondLine) {
-                Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
-                    contentDescription = stringResource(R.string.backup_dialog_confirm),
-                    tint = MiuixTheme.colorScheme.primary
-                )
-            }
-        }
-    ) {
-        val config = state.draft.config
-        SuperSwitch(
-            title = stringResource(R.string.settings_floating_show_second_line),
-            checked = config.showSecondLine,
-            onCheckedChange = state::changeSecondLine
-        )
-        if (config.showSecondLine) {
-            BasicComponent(
-                title = stringResource(R.string.settings_floating_secondary_text_mode),
-                summary = stringResource(R.string.settings_floating_show_second_line_desc)
-            )
-            MiuixBlurReorderablePanel(
-                items = state.draft.order.map { mode ->
-                    MiuixReorderableListItem(
-                        id = mode.preferenceValue,
-                        title = stringResource(mode.floatingLabel),
-                        checked = mode in config.secondaryTextModes
-                    )
-                },
-                onMove = state::moveMode,
-                onCheckedChange = { id, checked ->
-                    SecondaryTextMode.from(id)?.let { state.toggleMode(it, checked) }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (config.canAlignNextLine) {
-                BasicComponent(title = stringResource(R.string.settings_floating_neighbor_alignment))
-                MiuixSegments(
-                    labels = FloatingLyricsNeighborAlignment.entries.map { stringResource(it.label) },
-                    selected = config.neighborAlignment.ordinal,
-                    onSelect = state::changeAlignment
-                )
-            }
-        }
-    }
+private fun FloatingSectionTitle(@StringRes textRes: Int, twoPanePreview: Boolean) {
+    Spacer(Modifier.height(8.dp))
+    SmallTitle(
+        text = stringResource(textRes),
+        insideMargin = PaddingValues(horizontal = if (twoPanePreview) 16.dp else 28.dp, vertical = 8.dp)
+    )
 }

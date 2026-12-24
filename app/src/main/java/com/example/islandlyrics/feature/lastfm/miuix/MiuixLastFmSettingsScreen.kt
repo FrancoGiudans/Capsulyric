@@ -371,7 +371,7 @@ internal fun MiuixSegments(labels: List<String>, selected: Int, onSelect: (Int) 
         // Use a separate layer because this control is inside the scaffold's recorded content.
         val backdrop = rememberLayerBackdrop(backgroundColor = colors.surface)
         Box(modifier.fillMaxWidth()) {
-            Spacer(Modifier.matchParentSize().layerBackdrop(backdrop))
+            Spacer(Modifier.matchParentSize().clip(CircleShape).layerBackdrop(backdrop))
             GlassSegmentedTabRow(
                 tabs = labels,
                 selectedIndex = selected,

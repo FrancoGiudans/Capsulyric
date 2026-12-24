@@ -6,14 +6,17 @@
 package com.example.islandlyrics.ui.overlay.floating
 
 import android.content.SharedPreferences
-import com.example.islandlyrics.feature.customsettings.SecondLineDraft
+import com.example.islandlyrics.R
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SharedTranslation
+import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
+import com.example.islandlyrics.lyrics.timing.TimedSidecarText
+import com.example.islandlyrics.lyrics.timing.TimedTextRange
+import com.example.islandlyrics.lyrics.timing.TimingSlice
 import com.example.islandlyrics.ui.overlay.model.LyricPresentation
 import com.example.islandlyrics.ui.overlay.model.LyricPresentation.DisplayLine
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode.NEXT_LYRIC
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode.ROMANIZATION
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode.TRANSLATION
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode.*
 import com.example.islandlyrics.ui.overlay.model.UIState
 import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
@@ -25,13 +28,6 @@ import org.junit.Test
 class FloatingLyricsDisplayConfigTest {
     private val current = DisplayLine("现在", romanization = "xiàn zài", translation = "Now")
     private val frame = LyricPresentation(currentLine = current, nextLine = DisplayLine("下一句"))
-
-    private fun config(vararg modes: SecondaryTextMode) = FloatingLyricsDisplayConfig(
-        secondaryTextModes = modes.toList(),
-        showSecondLine = true,
-        neighborAlignment = FloatingLyricsNeighborAlignment.SPLIT_START_END,
-        wordHighlight = true
-    )
 
     @Test
     fun previewUsesTheWindowWidthAndOnlyMiuixCapsItOnWideScreens() {
@@ -64,55 +60,192 @@ class FloatingLyricsDisplayConfigTest {
     }
 
     @Test
-    fun unavailableChoicesDoNotFallBackToUncheckedContent() {
-        for (missing in listOf(null, "", "  ", " ♪ ")) {
-            assertNull(config(TRANSLATION).resolveSecondary(frame.copy(currentLine = current.copy(translation = missing))))
-            assertNull(config(ROMANIZATION).resolveSecondary(frame.copy(currentLine = current.copy(romanization = missing))))
-            assertNull(config(NEXT_LYRIC).resolveSecondary(frame.copy(nextLine = missing?.let { DisplayLine(it) })))
+    fun simpleChoicesExcludeTheMainSourceAndClearConflicts() {
+        assertEquals(listOf(ORIGINAL, TRANSLATION, ROMANIZATION), FloatingLyricsTextMode.primaryOptions)
+        for (mode in FloatingLyricsTextMode.primaryOptions) {
+            val display = FloatingLyricsDisplayConfig(primary = mode)
+            assertEquals(FloatingLyricsTextMode.entries.filterNot { it == mode }, display.secondaryOptions)
+            assertNull(display.resolveSecondary(frame))
         }
-        assertNull(config(TRANSLATION, ROMANIZATION).resolveSecondary(frame.copy(currentLine = DisplayLine("现在"))))
-        assertNull(config(TRANSLATION).resolveSecondary(frame.copy(currentLine = null)))
+        val display = FloatingLyricsDisplayConfig(secondary = TRANSLATION)
+        assertEquals(NONE, display.withPrimary(TRANSLATION).secondary)
+        assertEquals(TRANSLATION, display.withPrimary(ROMANIZATION).secondary)
+        assertEquals(NONE, display.withSecondary(ORIGINAL).secondary)
     }
 
     @Test
-    fun onlyAnActualNextLineAlternates() {
-        val display = config(TRANSLATION, ROMANIZATION, NEXT_LYRIC)
-        assertTrue(display.canAlignNextLine)
-        val translation = display.resolveSecondary(frame)
-        assertEquals("Now", translation?.text)
-        assertFalse(display.alternates(translation))
-
-        val romanization = display.resolveSecondary(frame.copy(currentLine = current.copy(translation = "♪")))
-        assertEquals(ROMANIZATION, romanization?.mode)
-        assertFalse(display.alternates(romanization))
-
-        val next = display.resolveSecondary(frame.copy(currentLine = DisplayLine("现在")))
-        assertEquals(NEXT_LYRIC, next?.mode)
-        assertTrue(display.alternates(next))
-        assertFalse(display.copy(neighborAlignment = FloatingLyricsNeighborAlignment.CENTER).alternates(next))
-        assertFalse(display.alternates(null))
-        assertFalse(config(TRANSLATION, ROMANIZATION).canAlignNextLine)
+    fun nextLineChoiceFollowsTheMainLanguageWithoutChangingTheStoredMode() {
+        val prefs = preferences(mutableMapOf())
+        val next = FloatingLyricsDisplayConfig(secondary = NEXT_LYRIC)
+        for ((source, label) in listOf(
+            ORIGINAL to R.string.settings_floating_mode_next,
+            TRANSLATION to R.string.settings_floating_mode_next_translation,
+            ROMANIZATION to R.string.settings_floating_mode_next_romanization
+        )) {
+            next.withPrimary(source).saveLines(prefs)
+            val restored = FloatingLyricsDisplayConfig.from(prefs)
+            assertEquals(source, restored.primary)
+            assertEquals(NEXT_LYRIC, restored.secondary)
+            assertEquals(label, restored.secondaryLabels[restored.secondaryOptions.indexOf(NEXT_LYRIC)])
+        }
     }
 
     @Test
-    fun disablingSecondLineRetainsSelectionAndSuppressesAllSecondaryOutput() {
-        val display = config(NEXT_LYRIC, TRANSLATION)
-        val disabled = display.copy(showSecondLine = false)
-        assertFalse(disabled.canAlignNextLine)
-        assertNull(disabled.resolveSecondary(frame))
-        assertEquals(display, disabled.copy(showSecondLine = true))
-        assertEquals(NEXT_LYRIC, display.resolveSecondary(frame.copy(currentLine = null))?.mode)
-        assertEquals(TRANSLATION, display.resolveSecondary(frame.copy(nextLine = null))?.mode)
+    fun eachMainSourceCanStandAloneOrPairWithEitherOtherSource() {
+        val text = mapOf(ORIGINAL to "现在", TRANSLATION to "Now", ROMANIZATION to "xiàn zài")
+        for ((primary, expected) in text) {
+            val display = FloatingLyricsDisplayConfig(primary = primary)
+            assertEquals(expected, display.resolvePrimary(current)?.text)
+            assertNull(display.resolveSecondary(frame))
+            for ((secondary, other) in text) {
+                assertEquals(other.takeUnless { primary == secondary },
+                    display.copy(secondary = secondary).resolveSecondary(frame)?.text)
+            }
+        }
     }
 
     @Test
-    fun turningOffAndBackOnKeepsLegacyOrderAndDoesNotChangeHighlighting() {
-        val values = mutableMapOf<String, Any>(
-            FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE to "translation",
-            FloatingLyricsDisplayConfig.KEY_SHOW_NEIGHBOR_LINE to true,
-            FloatingLyricsDisplayConfig.KEY_NEIGHBOR_ALIGNMENT to "split_start_end",
-            FloatingLyricsDisplayConfig.KEY_WORD_HIGHLIGHT to false
+    fun missingMainFallsBackPerLineAndTheOriginalIsNeverRepeated() {
+        for (source in listOf(TRANSLATION, ROMANIZATION)) {
+            val display = FloatingLyricsDisplayConfig(primary = source, secondary = ORIGINAL)
+            for (missing in listOf(null, "", "  ", " ♪ ")) {
+                val line = if (source == TRANSLATION) current.copy(translation = missing) else current.copy(romanization = missing)
+                assertEquals(FloatingLyricsLine(ORIGINAL, current.text), display.resolvePrimary(line))
+                assertNull(display.resolveSecondary(frame.copy(currentLine = line)))
+                assertNull(FloatingLyricsDisplayConfig(secondary = source).resolveSecondary(frame.copy(currentLine = line)))
+            }
+            assertEquals(source, display.resolvePrimary(current)?.mode)
+            assertEquals(current.text, display.resolveSecondary(frame)?.text)
+            assertNull(display.resolvePrimary(null))
+        }
+    }
+
+    @Test
+    fun hidesMatchingTextAcrossSourcesAndNextLines() {
+        val translated = FloatingLyricsDisplayConfig(primary = TRANSLATION, secondary = ROMANIZATION)
+        assertNull(translated.resolveSecondary(frame.copy(currentLine = current.copy(romanization = " Now "))))
+        assertNull(translated.copy(secondary = NEXT_LYRIC).resolveSecondary(
+            frame.copy(nextLine = DisplayLine("另一句", translation = "Now"))
+        ))
+        assertNull(FloatingLyricsDisplayConfig(secondary = TRANSLATION).resolveSecondary(
+            frame.copy(currentLine = current.copy(translation = " 现在 "))
+        ))
+        assertEquals("xiàn zài", translated.resolveSecondary(frame.copy(currentLine = current.copy(translation = null)))?.text)
+    }
+
+    @Test
+    fun fallbackAndDeduplicationAreTemporaryAcrossLineChangesAndSeeks() {
+        val timeline = requireNotNull(FloatingLyricsTimeline.from(LyricRepository.ParsedLyricsInfo(
+            lines = listOf(
+                LyricLine(0, 1_000, "早上好", translation = "Good morning", roma = "zǎo shang hǎo"),
+                LyricLine(1_000, 2_000, "Good morning"),
+                LyricLine(2_000, 3_000, "Some words", translation = " Some   words ", roma = "Some\twords"),
+                LyricLine(3_000, 4_000, "晚安", translation = "Good night", roma = "wǎn ān")
+            ),
+            hasSyllable = false,
+            timelineCapability = LyricRepository.TimelineCapability.MULTI_LINE
+        )))
+        for (source in listOf(TRANSLATION, ROMANIZATION)) {
+            val display = FloatingLyricsDisplayConfig(source, ORIGINAL)
+            val missing = timeline.presentationAt(1_200)
+            assertEquals(FloatingLyricsLine(ORIGINAL, "Good morning"), display.resolvePrimary(missing.currentLine))
+            assertNull(display.resolveSecondary(missing))
+            assertNull(display.resolveSecondary(timeline.presentationAt(2_300)))
+            assertEquals("晚安", display.resolveSecondary(timeline.presentationAt(3_200))?.text)
+            assertEquals("早上好", display.resolveSecondary(timeline.presentationAt(500))?.text)
+        }
+        val next = FloatingLyricsDisplayConfig(TRANSLATION, NEXT_LYRIC, FloatingLyricsNeighborAlignment.SPLIT_START_END)
+        // The next line falls back to its original, which matches the currently visible translation.
+        assertNull(next.resolveSecondary(timeline.presentationAt(500)))
+        assertTrue(next.alternates(next.resolveSecondary(timeline.presentationAt(1_200))))
+    }
+
+    @Test
+    fun nextLineUsesRequestedLanguageWithIndependentFallbackAndAlignment() {
+        val next = DisplayLine("下一句", translation = "Next", romanization = "xià yī jù")
+        for ((mode, text) in listOf(TRANSLATION to "Next", ROMANIZATION to "xià yī jù")) {
+            val display = FloatingLyricsDisplayConfig(mode, NEXT_LYRIC, FloatingLyricsNeighborAlignment.SPLIT_START_END)
+            assertTrue(display.canAlignNextLine)
+            val result = display.resolveSecondary(frame.copy(currentLine = DisplayLine("现在"), nextLine = next))
+            assertEquals(FloatingLyricsLine(NEXT_LYRIC, text), result)
+            assertTrue(display.alternates(result))
+            assertFalse(display.copy(neighborAlignment = FloatingLyricsNeighborAlignment.CENTER).alternates(result))
+            assertEquals(text, display.resolveSecondary(frame.copy(currentLine = null, nextLine = next))?.text)
+            assertEquals("下一句", display.resolveSecondary(frame)?.text)
+            assertNull(display.resolveSecondary(frame.copy(nextLine = null)))
+            assertNull(display.resolveSecondary(frame.copy(nextLine = DisplayLine("♪"))))
+            assertFalse(display.alternates(null))
+            val original = display.copy(secondary = ORIGINAL)
+            assertFalse(original.canAlignNextLine)
+            assertFalse(original.alternates(original.resolveSecondary(frame)))
+        }
+    }
+
+    @Test
+    fun progressUsesTheDisplayedSourceOnBothLinesAndAfterFallback() {
+        val original = LyricPresentation.WordProgress("现", 1, 2, 0.5f)
+        fun timing(text: String) = TimedSidecarText(
+            text, listOf(TimedTextRange(0, text.length, listOf(TimingSlice(0.0, 1_000.0)))),
+            intArrayOf(0, text.length)
         )
+        val timings = LineSidecarTimings(timing("Now"), timing("xiàn zài"))
+        for (mode in listOf(TRANSLATION, ROMANIZATION)) {
+            val display = FloatingLyricsDisplayConfig(mode, ORIGINAL)
+            assertTrue(display.copy(secondary = NONE).needsSidecarTiming)
+            val primary = requireNotNull(display.resolvePrimary(current))
+            assertEquals(primary.text, primary.progressAt(original, timings, 250L)?.syllables?.single()?.text)
+            assertEquals(0.25f, requireNotNull(primary.progressAt(original, timings, 250L)).lineProgress, 0f)
+            assertNull(primary.progressAt(original, null, 250L))
+            assertNull(primary.copy(text = "changed").progressAt(original, timings, 250L))
+            assertEquals(original, display.resolveSecondary(frame)?.progressAt(original, timings, 250L))
+            assertEquals(original, display.resolvePrimary(DisplayLine("现在"))?.progressAt(original, timings, 250L))
+            assertNull(display.copy(secondary = NEXT_LYRIC).resolveSecondary(frame)?.progressAt(original, timings, 250L))
+        }
+    }
+
+    @Test
+    fun sharedTranslationTimingAppliesToEitherVisibleLine() {
+        val group = SharedTranslation("Now", listOf(0L, 1_000L), 2_000L)
+        val last = frame.copy(currentLine = current.copy(sharedTranslation = group), nextLine = null)
+        assertEquals(group, last.sharedTranslationFor(FloatingLyricsDisplayConfig(primary = TRANSLATION)))
+        assertEquals(group, last.sharedTranslationFor(FloatingLyricsDisplayConfig(ROMANIZATION, TRANSLATION)))
+        assertNull(last.sharedTranslationFor(FloatingLyricsDisplayConfig(secondary = NEXT_LYRIC)))
+        assertNull(last.sharedTranslationFor(FloatingLyricsDisplayConfig(primary = TRANSLATION, wordHighlight = false)))
+        val duplicate = last.copy(currentLine = current.copy(text = "Now", sharedTranslation = group))
+        assertNull(duplicate.sharedTranslationFor(FloatingLyricsDisplayConfig(secondary = TRANSLATION)))
+    }
+
+    @Test
+    fun migratesFirstEnabledChoiceAndRetainsDisabledState() {
+        val values = mutableMapOf<String, Any>()
+        val prefs = preferences(values)
+        assertEquals(FloatingLyricsDisplayConfig(), FloatingLyricsDisplayConfig.from(prefs))
+        values[FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE] = "neighbor_line"
+        assertEquals(NEXT_LYRIC, FloatingLyricsDisplayConfig.from(prefs).secondary)
+        values[FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE] = setOf("lyric", "translation")
+        values[FloatingLyricsDisplayConfig.KEY_SHOW_NEIGHBOR_LINE] = true
+        assertEquals(TRANSLATION, FloatingLyricsDisplayConfig.from(prefs).secondary)
+        values[FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES] = "unknown,romanization,translation,next_lyric"
+        assertEquals(FloatingLyricsDisplayConfig(ORIGINAL, ROMANIZATION), FloatingLyricsDisplayConfig.from(prefs))
+        values[FloatingLyricsDisplayConfig.KEY_SHOW_NEIGHBOR_LINE] = false
+        assertEquals(NONE, FloatingLyricsDisplayConfig.from(prefs).secondary)
+    }
+
+    @Test
+    fun savingLineChoicesPreservesHighlightAndRestoresOriginalAsASecondLine() {
+        val prefs = preferences(mutableMapOf(FloatingLyricsDisplayConfig.KEY_WORD_HIGHLIGHT to false))
+        val display = FloatingLyricsDisplayConfig(TRANSLATION, ORIGINAL, FloatingLyricsNeighborAlignment.SPLIT_START_END)
+        display.saveLines(prefs)
+        assertEquals(display.copy(wordHighlight = false), FloatingLyricsDisplayConfig.from(prefs))
+        display.copy(secondary = NONE).saveLines(prefs)
+        assertEquals(NONE, FloatingLyricsDisplayConfig.from(prefs).secondary)
+        display.copy(secondary = NEXT_LYRIC).saveLines(prefs)
+        assertTrue(FloatingLyricsDisplayConfig.from(prefs).canAlignNextLine)
+        display.copy(secondary = TRANSLATION).saveLines(prefs)
+        assertEquals(NONE, FloatingLyricsDisplayConfig.from(prefs).secondary)
+    }
+
+    private fun preferences(values: MutableMap<String, Any>): SharedPreferences {
         val loader = javaClass.classLoader
         val editor = Proxy.newProxyInstance(loader, arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, args ->
             when (method.name) {
@@ -121,7 +254,7 @@ class FloatingLyricsDisplayConfigTest {
                 else -> error(method.name)
             }
         }
-        val prefs = Proxy.newProxyInstance(loader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
+        return Proxy.newProxyInstance(loader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
             when (method.name) {
                 "getString", "getBoolean" -> values[args!![0]] ?: args[1]
                 "getAll" -> values
@@ -130,42 +263,5 @@ class FloatingLyricsDisplayConfigTest {
                 else -> error(method.name)
             }
         } as SharedPreferences
-
-        val before = FloatingLyricsDisplayConfig.from(prefs)
-        assertEquals(listOf(TRANSLATION, NEXT_LYRIC), before.secondaryTextModes)
-        before.copy(showSecondLine = false, wordHighlight = true).saveSecondLine(prefs)
-        val disabled = FloatingLyricsDisplayConfig.from(prefs)
-        assertEquals(before.copy(showSecondLine = false), disabled)
-        disabled.copy(showSecondLine = true).saveSecondLine(prefs)
-        assertEquals(before, FloatingLyricsDisplayConfig.from(prefs))
-    }
-
-    @Test
-    fun sharedTranslationTimingFollowsTheSameSelectedLineAsRendering() {
-        val group = SharedTranslation("Now", listOf(0L, 1_000L), 2_000L)
-        val last = frame.copy(currentLine = current.copy(sharedTranslation = group), nextLine = null)
-        assertNull(last.sharedTranslationFor(config(NEXT_LYRIC)))
-        assertNull(last.sharedTranslationFor(config(TRANSLATION).copy(showSecondLine = false)))
-        assertNull(last.sharedTranslationFor(config(TRANSLATION).copy(wordHighlight = false)))
-        assertNull(last.sharedTranslationFor(config(ROMANIZATION, TRANSLATION)))
-        assertEquals(group, last.sharedTranslationFor(config(NEXT_LYRIC, TRANSLATION)))
-    }
-
-    @Test
-    fun dragAndCheckUseOneOrderAndNeverClearTheLastSelection() {
-        val original = config(TRANSLATION, NEXT_LYRIC)
-        val draft = SecondLineDraft(original)
-        assertEquals(listOf(TRANSLATION, NEXT_LYRIC, ROMANIZATION), draft.order)
-        val moved = draft.move(2, 0)
-        assertEquals(original, moved.config)
-        val checked = requireNotNull(moved.toggle(ROMANIZATION, true)).move(2, 1)
-        assertEquals(listOf(ROMANIZATION, NEXT_LYRIC, TRANSLATION), checked.config.secondaryTextModes)
-        assertEquals(ROMANIZATION, checked.config.resolveSecondary(frame)?.mode)
-        val noNext = requireNotNull(checked.toggle(NEXT_LYRIC, false))
-        assertFalse(noNext.config.canAlignNextLine)
-        val one = requireNotNull(noNext.toggle(TRANSLATION, false))
-        assertNull(one.toggle(ROMANIZATION, false))
-        assertEquals(listOf(ROMANIZATION, NEXT_LYRIC), one.toggle(NEXT_LYRIC, true)?.config?.secondaryTextModes)
-        assertEquals(original, draft.config)
     }
 }

@@ -32,12 +32,9 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
-import com.example.islandlyrics.lyrics.timing.TimedSidecarText
 import com.example.islandlyrics.ui.overlay.model.LyricPresentation
-import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.ui.overlay.model.UIState
 import com.example.islandlyrics.ui.overlay.model.WordProgressCalculator
-import com.example.islandlyrics.ui.overlay.model.forSecondary
 import com.example.islandlyrics.ui.overlay.views.OutlineTextView
 import kotlin.math.max
 
@@ -50,7 +47,9 @@ internal class FloatingLyricsContentView(context: Context) : LinearLayout(contex
     private var mainText = ""
     private var mainColor = Color.WHITE
     private var lastWordProgress: LyricPresentation.WordProgress? = null
-    private var secondaryTiming: TimedSidecarText? = null
+    private var primaryHighlight: FloatingLyricsLine? = null
+    private var secondaryHighlight: FloatingLyricsLine? = null
+    private var timings: LineSidecarTimings? = null
     private var secondaryColor = Color.WHITE
     private var lastSecondaryProgress: LyricPresentation.WordProgress? = null
 
@@ -73,9 +72,10 @@ internal class FloatingLyricsContentView(context: Context) : LinearLayout(contex
         val presentation = state.lyricPresentation
         val currentLine = presentation.currentLine
 
-        val secondary = displayConfig.resolveSecondary(presentation)
+        val primary = displayConfig.resolvePrimary(currentLine)
+        val secondary = displayConfig.resolveSecondary(presentation, primary)
         alternating = displayConfig.alternates(secondary)
-        val upcomingFirstLine = currentLine == null && secondary?.mode == SecondaryTextMode.NEXT_LYRIC
+        val upcomingFirstLine = currentLine == null && secondary?.mode == FloatingLyricsTextMode.NEXT_LYRIC
         val activeOnEnd = alternating && (upcomingFirstLine || presentation.currentLineIndex % 2 == 1)
         val maxLines = if (alternating) 1 else 2
         activeLyric = if (activeOnEnd) lowerLyric else upperLyric
@@ -89,13 +89,15 @@ internal class FloatingLyricsContentView(context: Context) : LinearLayout(contex
         activeLyric.setStyle(textColor, style.textSizeSp, style.textWeight.weight, activeGravity, style.enableTextStroke, maxLines)
         activeLyric.minimumHeight = 0
         activeLyric.visibility = if (upcomingFirstLine && alternating) INVISIBLE else VISIBLE
-        mainText = currentLine?.text ?: fallbackText.ifBlank { "♪" }
+        mainText = primary?.text ?: fallbackText.ifBlank { "♪" }
         mainColor = textColor
-        lastWordProgress = presentation.wordProgress.takeIf { currentLine != null && displayConfig.wordHighlight }
+        timings = sidecarTimings
+        primaryHighlight = primary?.takeIf { displayConfig.wordHighlight }
+        secondaryHighlight = secondary?.takeIf { displayConfig.wordHighlight && it.mode != FloatingLyricsTextMode.NEXT_LYRIC }
+        lastWordProgress = primaryHighlight?.progressAt(presentation.wordProgress, timings, positionMs)
         updateActiveFill(lastWordProgress)
-        secondaryTiming = if (displayConfig.wordHighlight) secondary?.let { sidecarTimings?.forSecondary(it.mode, it.text) } else null
         secondaryColor = withAlpha(textColor, 0.74f)
-        lastSecondaryProgress = secondaryTiming?.let { timing -> positionMs?.let { WordProgressCalculator.compute(timing, it) } }
+        lastSecondaryProgress = secondaryHighlight?.progressAt(presentation.wordProgress, timings, positionMs)
 
         if (secondary != null) {
             val inactiveSize = if (alternating) style.textSizeSp else max(10f, style.textSizeSp * 0.72f)
@@ -116,16 +118,17 @@ internal class FloatingLyricsContentView(context: Context) : LinearLayout(contex
     }
 
     fun renderWordProgress(progress: LyricPresentation.WordProgress?, positionMs: Long? = null) {
-        if (lastWordProgress != progress) {
-            lastWordProgress = progress
-            updateActiveFill(progress)
+        val mainProgress = primaryHighlight?.progressAt(progress, timings, positionMs)
+        if (lastWordProgress != mainProgress) {
+            lastWordProgress = mainProgress
+            updateActiveFill(mainProgress)
         }
-        val timing = secondaryTiming ?: return
-        val secondaryProgress = positionMs?.let { WordProgressCalculator.compute(timing, it) }
+        val secondary = secondaryHighlight ?: return
+        val secondaryProgress = secondary.progressAt(progress, timings, positionMs)
         if (lastSecondaryProgress == secondaryProgress) return
         lastSecondaryProgress = secondaryProgress
         val lyric = if (activeLyric === upperLyric) lowerLyric else upperLyric
-        lyric.setLine(timing.text, secondaryProgress?.let { highlightedText(timing.text, it, secondaryColor) } ?: timing.text)
+        lyric.setLine(secondary.text, secondaryProgress?.let { highlightedText(secondary.text, it, secondaryColor) } ?: secondary.text)
     }
 
     fun lyricAnchorIn(container: View): Point? {

@@ -155,6 +155,7 @@ object AppPreferences {
         const val FLOATING_TEXT_STROKE = "floating_text_stroke"
         const val FLOATING_TEXT_BACKGROUND = "floating_text_background"
         const val FLOATING_DISPLAY_MODE = "floating_display_mode"
+        const val FLOATING_PRIMARY_TEXT_MODE = "floating_primary_text_mode"
         const val FLOATING_SECONDARY_TEXT_MODES = "floating_secondary_text_modes"
         const val FLOATING_NEIGHBOR_ALIGNMENT = "floating_neighbor_alignment"
         const val FLOATING_WORD_HIGHLIGHT = "floating_word_highlight"
