@@ -25,6 +25,7 @@ import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.HistoryTransferPlay
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,6 +41,28 @@ class ListenBrainzPendingQueueTest {
 
     private fun open() = ListenBrainzPendingQueue(directory.root) { now }
     private fun record() = ListeningRecord(entry.track, entry.listenedAt, "server-msid")
+
+    @Test fun adsNeverEnterTheQueueAndLegacyAdsCannotBeRetriedById() = runBlocking {
+        val song = entry.copy(track = entry.track.copy(title = "Gemini"), durationMs = 30_000L)
+        val ad = song.copy(track = song.track.copy(artist = "广告 • 第 2 个，共 3 个"))
+        val queue = open()
+        queue.enqueue(user, ad)
+        assertTrue(directory.root.listFiles()!!.isEmpty())
+        queue.enqueue(user, song)
+
+        // Recreate an older installation's pending file alongside a real song with the same title.
+        val accountDir = directory.root.listFiles()!!.single()
+        val legacy = accountDir.resolve("${ad.id}.json")
+        val data = JSONObject(accountDir.resolve("${song.id}.json").readText()).put("artist", ad.track.artist)
+        for (phase in listOf(PendingListenPhase.READY, PendingListenPhase.UNCONFIRMED)) {
+            legacy.writeText(data.put("phase", phase.name).toString())
+            val reopened = open()
+            assertEquals(listOf(song), reopened.records(user))
+            reopened.process(user, ad.id, { true }, submit = { error("Ad was submitted") },
+                readBack = { error("Ad was retried") }, confirm = { error("Ad was confirmed") })
+            assertTrue(legacy.isFile)
+        }
+    }
 
     @Test fun pendingHistorySurvivesReopenAndBlocksAnOverlappingLiveSend() = runBlocking {
         val play = HistoryTransferPlay(entry.toTransferEvent().copy(event = ByteArray(16) { 7 }))

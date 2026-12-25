@@ -24,6 +24,7 @@ import com.example.islandlyrics.integration.scrobble.ListeningRecord
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.HistoryTransferPlay
 import com.example.islandlyrics.integration.scrobble.compatibleHistoryTrack
+import com.example.islandlyrics.integration.scrobble.isListeningAdvertisement
 import com.example.islandlyrics.integration.scrobble.listeningAccountKey
 import com.example.islandlyrics.integration.scrobble.normalized
 import com.example.islandlyrics.integration.scrobble.toTransferJson
@@ -84,6 +85,7 @@ internal class ListenBrainzPendingQueue(
 
     @Synchronized
     fun enqueue(user: String, listen: PendingListenBrainzListen) {
+        if (isListeningAdvertisement(listen.track.artist)) return
         if (!file(user, listen.id).isFile) write(user, listen)
     }
 
@@ -225,7 +227,8 @@ internal class ListenBrainzPendingQueue(
         }
     }
 
-    private fun read(file: File): PendingListenBrainzListen = JSONObject(file.readText()).run {
+    // Ignore legacy ads in both the scheduled list and direct retries without deleting the files.
+    private fun read(file: File): PendingListenBrainzListen? = JSONObject(file.readText()).run {
         require(getInt("version") == 1)
         PendingListenBrainzListen(
             listenedAt = getLong("at"),
@@ -237,6 +240,7 @@ internal class ListenBrainzPendingQueue(
             retryAt = getLong("retry_at"),
             acceptedAt = optLong("accepted_at", 0L),
         ).also { require(file.nameWithoutExtension == it.id) }
+            .takeUnless { isListeningAdvertisement(it.track.artist) }
     }
 
     @Synchronized

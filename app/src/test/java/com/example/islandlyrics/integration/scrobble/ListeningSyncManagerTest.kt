@@ -7,6 +7,56 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ListeningSyncManagerTest {
+    @Test fun explicitAdFlagsAndCompleteArtistCountersAreFiltered() {
+        assertTrue(isListeningAdvertisement("Artist", adFlag = 1L))
+        assertTrue(isListeningAdvertisement("Artist", adFlag = -1L))
+        assertFalse(isListeningAdvertisement("Artist", adFlag = 0L))
+        for (label in listOf(
+            "广告 • 第 2 个，共 3 个", "广告 • 第 1 个，共 4 个", "广告 • 第 3 个，共 3 个",
+            "廣告·第１個,共４個", " 广告　•　第２个，共３个 ", "Ad • 2 of 3", "Advertisement · 1 of 2",
+            "AD 1 OF 1", "Ａｄ\u00a0・\u00a0１ of ３", "広告 • １／３",
+        )) {
+            assertTrue(label, isListeningAdvertisement(label, rawArtist = "Player"))
+            assertTrue(label, isListeningAdvertisement("Parsed artist", rawArtist = label))
+        }
+    }
+
+    @Test fun ambiguousNamesFragmentsAndInvalidCountersAreLeftAlone() {
+        for (artist in listOf(
+            "Ad", "广告", "Advertisement", "Gemini", "Android", "Topsify", "Radiohead", "Ad 2",
+            "广告歌", "广告 • 第 1 个", "副歌 广告 • 第 2 个，共 3 个", "Ad • 1 of 2 feat. Artist",
+            "Ad • 0 of 3", "Ad • 3 of 2", "广告 • 第 1 个，共 0 个", "広告 • 2/1",
+        )) {
+            assertFalse(artist, isListeningAdvertisement(artist, rawArtist = artist))
+        }
+    }
+
+    @Test fun consecutiveInterruptionsKeepTheSongAndExcludeTheGapFromBothClocks() {
+        val play = ListeningPlay(sample())
+        for (second in 0L..58L) play.advance(sample(second, second), local = true)
+        for (destination in ListeningDestination.entries) {
+            assertEquals(ListeningUpdate.NOW_PLAYING, play.reserveUpdate(destination))
+        }
+        // The gap is short enough to count as continuous playback without the interruption.
+        play.interrupt()
+        play.interrupt()
+        val resumed = sample(60, 60)
+        assertTrue(play.matches(resumed))
+        play.advance(resumed, local = true)
+        assertEquals(58_000L, play.localListenedMs)
+        assertEquals(58_000L, play.listenedMs)
+        assertFalse(play.reserveLocalListen())
+        for (destination in ListeningDestination.entries) assertNull(play.reserveUpdate(destination))
+
+        play.advance(sample(62, 62), local = true)
+        assertTrue(play.reserveLocalListen())
+        assertFalse(play.reserveLocalListen())
+        for (destination in ListeningDestination.entries) {
+            assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(destination))
+            assertNull(play.reserveUpdate(destination))
+        }
+    }
+
     @Test fun oneClockAllowsOneListenPerEligiblePlatform() {
         val play = ListeningPlay(sample())
         val destinations = ListeningDestination.entries

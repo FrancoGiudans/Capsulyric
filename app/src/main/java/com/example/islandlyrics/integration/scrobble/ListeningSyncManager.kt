@@ -22,6 +22,7 @@ import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
 import java.security.MessageDigest
+import java.text.Normalizer
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -334,6 +335,11 @@ internal fun readListeningSample(
     val mediaUri = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_URI).orEmpty()
     val rawTitle = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
     val rawArtist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
+    // Reject before selecting a play so ads interrupt the clock without replacing the song.
+    @Suppress("DEPRECATION") // The platform MediaMetadata class doesn't expose this AndroidX key.
+    val adFlag = metadata.getLong(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_ADVERTISEMENT)
+    if (isListeningAdvertisement(info.artist, rawArtist, adFlag)) return null
+
     val durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
     val hasMediaKey = mediaId.isNotBlank() || mediaUri.isNotBlank()
     if (mediaId != info.mediaId || mediaUri != info.mediaUri ||
@@ -399,6 +405,28 @@ internal fun extrapolatePlaybackPositionMs(
 }
 
 private fun isTrackText(value: String): Boolean = value.isNotBlank() && !value.equals("Unknown", ignoreCase = true)
+
+// Match only a complete ad counter in the artist field. Titles can contain lyrics or brand names.
+private const val AD_COUNTER_SEPARATOR = """(?:\s*[•·‧・:–—-]\s*|\s+)"""
+private val chineseAdCounter = Regex(
+    """[广廣]告${AD_COUNTER_SEPARATOR}第\s*([0-9]{1,3})\s*[个個]\s*[,、]\s*共\s*([0-9]{1,3})\s*[个個]"""
+)
+private val englishAdCounter = Regex(
+    """Ad(?:vertisement)?${AD_COUNTER_SEPARATOR}([0-9]{1,3})\s+of\s+([0-9]{1,3})""", RegexOption.IGNORE_CASE
+)
+private val japaneseAdCounter = Regex("""広告${AD_COUNTER_SEPARATOR}([0-9]{1,3})\s*/\s*([0-9]{1,3})""")
+
+private fun isAdCounter(artist: String): Boolean {
+    if (artist.none(Char::isDigit)) return false
+    val text = Normalizer.normalize(artist, Normalizer.Form.NFKC).trim()
+    val counter = chineseAdCounter.matchEntire(text) ?: englishAdCounter.matchEntire(text)
+        ?: japaneseAdCounter.matchEntire(text) ?: return false
+    val (index, total) = counter.destructured
+    return index.toInt() in 1..total.toInt()
+}
+
+internal fun isListeningAdvertisement(artist: String, rawArtist: String? = null, adFlag: Long = 0L): Boolean =
+    adFlag != 0L || isAdCounter(artist) || (rawArtist != null && rawArtist != artist && isAdCounter(rawArtist))
 
 internal data class ListeningSample(
     val packageName: String,
