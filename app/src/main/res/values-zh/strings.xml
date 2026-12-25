@@ -583,7 +583,7 @@
     <string name="listening_sync_rate_limited">ListenBrainz 请求受限，请稍后刷新。</string>
     <string name="listening_sync_lastfm_reading">本页支持向 Last.fm 上报正在播放和 Scrobble。Last.fm 统计接口要求 API Key 持有人开通 Pro。连接 ListenBrainz 后，可查看该平台的听歌统计。</string>
     <string name="listening_sync_lastfm_home">打开 Last.fm 主页</string>
-    <string name="listening_sync_playback_conditions">实际播放达到曲目时长的一半或 4 分钟时提交，以先达到的条件为准。</string>
+    <string name="listening_sync_playback_conditions">各平台仅累计启用并绑定当前账号期间的实际收听时间。听满半首或 4 分钟即可提交，以先达到的为准。Last.fm 要求曲长超过 30 秒，ListenBrainz 也支持时长已知的短曲。</string>
     <string name="listening_sync_privacy">凭据加密保存在本机。上传到 ListenBrainz 的播放记录在该平台公开。统计缓存按账号保存在本机，断开时清除。</string>
     <string name="lastfm_settings_summary">查看记录、榜单与同步设置</string>
     <string name="listening_profile_offline_unconfigured">离线模式 · 仅支持本机记录</string>
@@ -823,7 +823,7 @@
     <string name="backup_sub_general_language">语言</string>
     <string name="backup_sub_general_behavior">行为设置</string>
     <string name="backup_sub_general_lyric_display">歌词显示</string>
-    <string name="backup_sub_general_lastfm">听歌记录同步设置</string>
+    <string name="backup_sub_general_lastfm">听歌同步与本机记录进度</string>
     <string name="backup_sub_general_apple_music">Apple Music 设置</string>
     <string name="backup_sub_parser_all">所有规则</string>
     <string name="backup_sub_parser_template">默认解析规则模板</string>
@@ -1819,7 +1819,11 @@
     <string name="local_listening_permission_paused">已暂停，需要通知使用权才能记录</string>
     <string name="local_listening_players_paused">已暂停，请在解析规则中授权至少一个播放器</string>
     <string name="local_listening_settings">本机记录设置</string>
-    <string name="local_listening_data_help">仅记录时长已知且至少 30 秒的曲目。记录保存在本机，可在「备份与恢复」中主动导出。</string>
+    <string name="local_listening_progress">本机记录进度 · %1$d%%</string>
+    <string name="local_listening_progress_decrease">将本机记录进度降低一个百分点</string>
+    <string name="local_listening_progress_increase">将本机记录进度提高一个百分点</string>
+    <string name="local_listening_progress_reset">恢复默认值 %1$d%%</string>
+    <string name="local_listening_data_help">曲长至少 30 秒，播放或拖动到设定进度时，本机记录一次。此设置仅影响本机。云端同步和历史补齐仍按实际收听时长判断，暂停、广告和跳过的部分不计时。可在「备份与恢复」中导出记录。</string>
     <string name="local_listening_clear">清空本机记录</string>
     <string name="local_listening_clear_keep_covers">将清空本机收听记录和足迹统计，保留供 ListenBrainz 使用的专辑缩略图。</string>
     <string name="local_listening_clear_with_covers">将清空本机收听记录、足迹统计和共享专辑缩略图。</string>

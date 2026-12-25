@@ -549,6 +549,7 @@ object SettingsBackupManager {
         val prefs = AppPreferences.of(context)
         val all = prefs.all.toMutableMap()
         if ("general_lastfm" in selectedLeafIds) {
+            all[AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT] = AppPreferences.localListeningProgressPercent(prefs)
             all[AppPreferences.Keys.LASTFM_ENABLED] = AppPreferences.isLastFmEnabled(prefs)
             all[AppPreferences.Keys.LISTENING_SYNC_ENABLED] = AppPreferences.isListeningSyncEnabled(prefs)
             all[AppPreferences.Keys.LISTENBRAINZ_ENABLED] = AppPreferences.isListenBrainzEnabled(prefs)
@@ -1190,6 +1191,14 @@ object SettingsBackupManager {
         key: String,
         rawValue: Any?
     ): Boolean {
+        if (key == AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT) {
+            val percent = if (rawValue is JSONObject && rawValue.optString("type") == "int") {
+                rawValue.opt("value")
+            } else rawValue
+            if (percent !is Int || percent !in 1..99) return false
+            editor.putInt(key, percent)
+            return true
+        }
         if (key in BackupCategories.FLOATING_LYRICS_LAB_KEYS ||
             key == AppPreferences.Keys.LISTENING_SYNC_ENABLED ||
             key == AppPreferences.Keys.LASTFM_ENABLED ||

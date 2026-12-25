@@ -205,6 +205,7 @@ object BackupCategories {
             "lyric_text_display_mode", "disable_lyric_scrolling",
             AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES,
             AppPreferences.Keys.LASTFM_ENABLED,
+            AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT,
             AppPreferences.Keys.LISTENING_SYNC_ENABLED,
             AppPreferences.Keys.LISTENBRAINZ_ENABLED,
             AppPreferences.Keys.APPLE_MUSIC_STOREFRONT,
@@ -223,6 +224,7 @@ object BackupCategories {
             )),
             SubGroup("general_lastfm", listOf(
                 AppPreferences.Keys.LASTFM_ENABLED,
+                AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT,
                 AppPreferences.Keys.LISTENING_SYNC_ENABLED,
                 AppPreferences.Keys.LISTENBRAINZ_ENABLED
             )),

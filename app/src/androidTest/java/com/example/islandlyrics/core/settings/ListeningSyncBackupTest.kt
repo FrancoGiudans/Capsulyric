@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
+import com.example.islandlyrics.feature.lastfm.LocalProgressEditor
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
 import com.example.islandlyrics.integration.scrobble.LISTENING_MANIFEST_ENTRY
@@ -209,6 +210,70 @@ class ListeningSyncBackupTest {
     @Test fun materialStyleFallsBackWhenStoredTypeIsWrong() {
         prefs.edit { putBoolean(AppPreferences.Keys.MIUIX_MATERIAL_STYLE, true) }
         assertEquals(MiuixMaterialStyle.FROSTED_GLASS, AppPreferences.miuixMaterialStyle(prefs))
+    }
+
+    @Test fun localProgressRoundTripsOnlyInTheSyncGroupWithoutRestoringRecordingPermission() = runBlocking {
+        val key = AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT
+        val device = AppPreferences.localListening(context)
+        val state = ListeningSyncSettingsState(context)
+        assertEquals(50, state.localProgressPercent)
+        state.setLocalRecording(true)
+        val editor = LocalProgressEditor(state)
+        editor.preview(19f)
+        editor.preview(20f)
+        assertFalse(prefs.contains(key))
+        editor.finish()
+        assertEquals(20, state.localProgressPercent)
+        state.setLocalRecording(false)
+        state.updateLocalProgressPercent(80)
+        assertEquals(20, prefs.getInt(key, -1))
+        assertFalse(device.contains(key))
+        val zip = File(files, "progress.zip")
+        val uri = Uri.fromFile(zip)
+        val selection = setOf("general_lastfm")
+        assertTrue(SettingsBackupManager.exportToZip(context, uri, selection, false).success)
+        ZipFile(zip).use { archive ->
+            val json = archive.getInputStream(archive.getEntry("settings.json")).bufferedReader().use { it.readText() }
+            val values = JSONObject(json).getJSONObject("categories").getJSONObject("general").getJSONObject("preferences")
+            assertEquals(20, values.getJSONObject(key).getInt("value"))
+            assertFalse(values.has(AppPreferences.Keys.LOCAL_LISTENING_ENABLED))
+            assertNull(archive.getEntry(LISTENING_MANIFEST_ENTRY))
+            assertEquals(1, archive.size())
+        }
+        assertEquals(4, SettingsBackupManager.previewImportFile(context, uri).categoryCounts["general"])
+        prefs.edit { putInt(key, 99) }
+        assertTrue(SettingsBackupManager.importFromZip(context, uri, setOf("general_language")).success)
+        assertEquals(99, AppPreferences.localListeningProgressPercent(prefs))
+        assertTrue(SettingsBackupManager.importFromZip(context, uri, selection).success)
+        state.refreshPreferences()
+        assertEquals(20, state.localProgressPercent)
+        assertFalse(state.localSelected)
+        assertFalse(device.contains(key))
+    }
+
+    @Test fun malformedOrMissingProgressDoesNotReplaceTheCurrentValue() = runBlocking {
+        val key = AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT
+        prefs.edit { putString(key, "99") }
+        assertEquals(50, AppPreferences.localListeningProgressPercent(prefs))
+        prefs.edit { putInt(key, 100) }
+        assertEquals(50, AppPreferences.localListeningProgressPercent(prefs))
+        prefs.edit { putInt(key, 77) }
+        val file = File(files, "legacy-progress.json")
+        suspend fun restore(json: String) {
+            file.writeText(json)
+            val result = SettingsBackupManager.importSelected(context, Uri.fromFile(file), setOf("general_lastfm"))
+            assertTrue(result.error, result.success)
+        }
+        restore("""{"lastfm_enabled":false}""")
+        assertEquals(77, prefs.getInt(key, -1))
+        for (raw in listOf("0", "100", "20.5", "true", JSONObject.quote("42"), """{"type":"int","value":"50"}""",
+            """{"type":"string","value":20}""")) {
+            restore("""{"$key":$raw}""")
+            assertEquals(77, prefs.getInt(key, -1))
+        }
+        restore("""{"$key":1,"local_listening_enabled":true}""")
+        assertEquals(1, prefs.getInt(key, -1))
+        assertFalse(prefs.contains(AppPreferences.Keys.LOCAL_LISTENING_ENABLED))
     }
 
     @Test fun legacyLastFmOnlyBackupCanStillRestoreCredentialsAndSwitch() = runBlocking {

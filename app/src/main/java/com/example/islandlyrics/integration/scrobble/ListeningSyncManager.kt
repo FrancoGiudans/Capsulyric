@@ -1,6 +1,11 @@
 package com.example.islandlyrics.integration.scrobble
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.database.sqlite.SQLiteCantOpenDatabaseException
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteDiskIOException
+import android.database.sqlite.SQLiteFullException
 import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
@@ -12,6 +17,7 @@ import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmScrobbleManager
+import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzUploads
@@ -21,7 +27,7 @@ import com.example.islandlyrics.lyrics.cache.TrackIdentityCacheStore
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
-import java.security.MessageDigest
+import java.io.IOException
 import java.text.Normalizer
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -30,6 +36,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 internal class ListeningSyncManager private constructor(private val context: Context) {
@@ -42,76 +50,143 @@ internal class ListeningSyncManager private constructor(private val context: Con
     private val covers = ListeningCoverStore.of(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Paused players can temporarily disappear from getActiveSessions.
-    private val sessions = LinkedHashMap<MediaSession.Token, ActivePlay>(4, 0.75f, true)
+    // A token has an identity even while its first poll is waiting for credentials.
+    private class Session(var active: ActivePlay? = null)
+    private val sessions = LinkedHashMap<MediaSession.Token, Session>(4, 0.75f, true)
+    private val activePlays get() = sessions.values.mapNotNull { it.active }
     private val submissions = mutableMapOf<Job, ListeningDestination>()
     private var selected: ActivePlay? = null
 
-    // Called by the real MediaSession poll, on the progress thread.
-    fun observe(
-        info: LyricRepository.MediaInfo?,
-        controller: MediaController?,
-    ) {
-        val rule = info?.let { ParserRuleHelper.getRuleForPackage(context, it.packageName) }
-        synchronized(this) {
-            val token = controller?.sessionToken
-            val state = controller?.playbackState
-            if (token != null && state?.state == PlaybackState.STATE_STOPPED) sessions.remove(token)
-            var coverMetadata: MediaMetadata? = null
-            val sample = if (info != null && controller != null && state != null) {
-                readListeningSample(info, controller, state) { coverMetadata = it }
-            } else null
-            if (token == null || sample == null) {
-                interrupt()
-                return
-            }
+    private val polls = Dispatchers.IO.limitedParallelism(1)
+    private var epoch = 0L
 
-            val previous = sessions[token]
-            val active = if (previous == null || !previous.play.matches(sample) ||
-                previous.play.isNaturalRepeat(sample)
-            ) {
-                ActivePlay(ListeningPlay(sample)).also {
-                    sessions[token] = it
-                    if (sessions.size > 8) sessions.remove(sessions.keys.first())
+    // Backup restore can replace Last.fm credentials without going through the settings screen.
+    private val credentialsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        scope.launch(polls) {
+            val current = lastFm.connectedAccount()
+            synchronized(this@ListeningSyncManager) {
+                if (activePlays.any { it.lastFm != null && it.lastFm != current }) {
+                    invalidateAccount(ListeningDestination.LAST_FM)
                 }
-            } else previous
-            if (selected !== active) selected?.play?.interrupt()
-            selected = active
-            val cloud = shouldSampleCloud()
-            val localAllowed = local.canRecord(rule)
-            val localPolicy = local.policyVersion
-            if (active.localPolicy != localPolicy) {
-                active.localPolicy = localPolicy
-                active.play.resetLocalListening()
-                active.localStartedAt = null
             }
-            val wallTimeMs = System.currentTimeMillis()
-            if (localAllowed && active.localStartedAt == null) {
-                active.localStartedAt = wallTimeMs to sample.sampledAtMs
-            } else if (!localAllowed) {
-                active.localStartedAt = null
+        }
+    }
+    private val policyListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        when (key) {
+            null, AppPreferences.Keys.LISTENING_SYNC_ENABLED, AppPreferences.Keys.LASTFM_ENABLED,
+            AppPreferences.Keys.LISTENBRAINZ_ENABLED, AppPreferences.Keys.FULLY_OFFLINE_MODE,
+            AppPreferences.Keys.PARSER_RULES_JSON, "service_enabled" -> synchronized(this) {
+                epoch++
+                activePlays.forEach { active ->
+                    val rule = ParserRuleHelper.getRuleForPackage(context, active.play.packageName)
+                    for (destination in ListeningDestination.entries) {
+                        if (!networkAllowed() || !isSelected(rule, destination)) {
+                            active.play.revoke(destination)
+                        }
+                    }
+                }
             }
-            if (cloud && active.cloudStartedAt == null) bindCloud(active, rule, wallTimeMs / 1_000)
-            active.play.advance(sample, cloud, localAllowed)
-            local.publishPlaying(
-                if (localAllowed) sample.toTrack().copy(
-                    durationMs = sample.durationMs.takeIf { it > 0L },
-                    playerPackage = sample.packageName,
-                ) else null
-            )
+        }
+    }
 
-            val artwork by lazy(LazyThreadSafetyMode.NONE) { captureCover(sample, coverMetadata) }
-            if (localAllowed && active.play.reserveLocalListen()) {
-                submitLocal(active, sample, artwork, localPolicy)
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(policyListener)
+        LastFmSecureStore(context).registerChangeListener(credentialsListener)
+    }
+
+    // Snapshot the checked controller on the real poll, before any asynchronous account lookup.
+    fun observe(info: LyricRepository.MediaInfo?, controller: MediaController?) {
+        val token = controller?.sessionToken ?: return interrupt()
+        val version: Long
+        val session: Session
+        synchronized(this) {
+            version = epoch
+            session = sessions.getOrPut(token) { Session() }
+            if (sessions.size > 8) {
+                val oldest = sessions.entries.first { selected == null || it.value.active !== selected }
+                sessions.remove(oldest.key)
             }
-            if (!cloud) return
-            if (!isSelected(rule, ListeningDestination.LAST_FM)) active.lastFm = null
-            if (!isSelected(rule, ListeningDestination.LISTENBRAINZ)) active.listenBrainz = null
-            active.lastFm?.let { credentials ->
-                submitLastFm(active, credentials)
+        }
+        fun currentPoll() = version == epoch && sessions[token] === session
+        val state = controller.playbackState
+        var metadata: MediaMetadata? = null
+        val sample = if (info != null && state != null) {
+            readListeningSample(info, controller, state) { metadata = it }
+        } else null
+        if (sample == null) {
+            synchronized(this) {
+                if (!currentPoll()) return
+                if (state?.state == PlaybackState.STATE_STOPPED) stop(token) else interrupt()
             }
-            active.listenBrainz?.let { account ->
-                submitListenBrainz(active, account) { artwork }
+            return
+        }
+        val wallTimeMs = System.currentTimeMillis()
+        val generation = local.captureGeneration
+        val policy = local.policyVersion
+        val rule = ParserRuleHelper.getRuleForPackage(context, sample.packageName)
+        val localAllowed = local.canRecord(rule)
+        val cloud = networkAllowed()
+        val allowed = ListeningDestination.entries.filterTo(mutableSetOf()) { cloud && isSelected(rule, it) }
+        scope.launch(polls) {
+            val previous = synchronized(this@ListeningSyncManager) {
+                if (!currentPoll()) return@launch
+                session.active
             }
+            val fm = if (ListeningDestination.LAST_FM in allowed) {
+                previous?.lastFm ?: lastFm.connectedAccount()
+            } else null
+            val brainz = if (ListeningDestination.LISTENBRAINZ in allowed) {
+                previous?.listenBrainz ?: listenBrainzStore.getAccount()?.takeIf { it.userName != null }
+            } else null
+            synchronized(this@ListeningSyncManager) {
+                if (!currentPoll() || policy != local.policyVersion || generation != local.captureGeneration) return@launch
+                if (previous != null && sample.sampledAtMs <= previous.play.sample.sampledAtMs) return@launch
+                if (fm == null) allowed.remove(ListeningDestination.LAST_FM)
+                if (brainz == null) allowed.remove(ListeningDestination.LISTENBRAINZ)
+                val active = previous?.takeIf { it.play.matches(sample) }
+                    ?: ActivePlay(ListeningPlay(sample, wallTimeMs, generation), policy)
+                if (selected !== active) selected?.play?.interrupt()
+                active.bindCloud(fm, brainz)
+                if (active.localPolicy != policy) {
+                    active.play.resetLocalListening()
+                    active.localPolicy = policy
+                }
+
+                val artwork by lazy(LazyThreadSafetyMode.NONE) { captureCover(sample, metadata) }
+                val record = localAllowed && generation == active.play.generation
+                val current = if (active.play.isNaturalRepeat(sample)) {
+                    val next = active.play.repeatAt(sample, wallTimeMs, allowed, record, generation)
+                    submitQualified(active, record) { artwork?.takeIf { it.track == active.play.sample.toTrack() } }
+                    ActivePlay(next, policy).also { it.bindCloud(fm, brainz) }
+                } else {
+                    active.play.advance(sample, allowed, record)
+                    active
+                }
+                selected = current
+                session.active = current
+                local.publishPlaying(
+                    if (localAllowed) sample.toTrack().copy(
+                        durationMs = sample.durationMs.takeIf { it > 0L },
+                        playerPackage = sample.packageName,
+                    ) else null
+                )
+                submitQualified(current, localAllowed && current.play.generation == generation) { artwork }
+            }
+        }
+    }
+
+    private fun submitQualified(active: ActivePlay, localAllowed: Boolean, artwork: () -> CoverCandidate?) {
+        val play = active.play
+        if (localAllowed && play.localMeter.authorized) {
+            if (play.reserveLocalListen(AppPreferences.localListeningProgressPercent(prefs))) {
+                submitLocal(active, artwork())
+            } else {
+                submitLocalEvidence(play, active.localPolicy)
+            }
+        }
+        if (play.meter(ListeningDestination.LAST_FM).authorized) active.lastFm?.let { submitLastFm(active, it) }
+        if (play.meter(ListeningDestination.LISTENBRAINZ).authorized) {
+            active.listenBrainz?.let { submitListenBrainz(active, it, artwork) }
         }
     }
 
@@ -122,22 +197,39 @@ internal class ListeningSyncManager private constructor(private val context: Con
 
     @Synchronized
     fun interrupt() {
+        epoch++
+        clearSelection()
+    }
+
+    private fun clearSelection() {
         selected?.play?.interrupt()
         selected = null
         local.publishPlaying(null)
     }
 
     @Synchronized
+    private fun stop(token: MediaSession.Token) {
+        val stopped = sessions.remove(token)?.active ?: return
+        if (selected === stopped) clearSelection()
+    }
+
+    @Synchronized
     fun changeAccount(destination: ListeningDestination, change: () -> Unit) {
-        submissions.filterValues { it == destination }.keys.forEach { it.cancel() }
-        sessions.values.forEach { active ->
+        invalidateAccount(destination)
+        change()
+        if (destination == ListeningDestination.LISTENBRAINZ) listenBrainzUploads.schedule(replace = true)
+    }
+
+    private fun invalidateAccount(destination: ListeningDestination) {
+        epoch++
+        submissions.filterValues { it == destination }.keys.toList().forEach { it.cancel() }
+        activePlays.forEach { active ->
+            active.play.changeAccount(destination)
             when (destination) {
                 ListeningDestination.LAST_FM -> active.lastFm = null
                 ListeningDestination.LISTENBRAINZ -> active.listenBrainz = null
             }
         }
-        change()
-        if (destination == ListeningDestination.LISTENBRAINZ) listenBrainzUploads.schedule(replace = true)
     }
 
     private fun launchSubmission(destination: ListeningDestination, submit: suspend () -> Unit) {
@@ -147,27 +239,49 @@ internal class ListeningSyncManager private constructor(private val context: Con
         job.start()
     }
 
-    private fun bindCloud(active: ActivePlay, rule: ParserRule?, startedAt: Long) {
-        active.cloudStartedAt = startedAt
-        if (isSelected(rule, ListeningDestination.LAST_FM)) active.lastFm = lastFm.connectedAccount()
-        if (isSelected(rule, ListeningDestination.LISTENBRAINZ)) {
-            active.listenBrainz = listenBrainzStore.getAccount()?.takeIf { it.userName != null }
+    private fun submitLocal(active: ActivePlay, artwork: CoverCandidate?) {
+        val play = active.play
+        val sample = play.sample
+        val generation = play.generation
+        val policy = active.localPolicy
+        val listenedMs = play.localListenedMs
+        val delivery = play.localMeter.delivery
+        val attempt = checkNotNull(delivery.pending)
+        fun allowed() = generation == local.captureGeneration && policy == local.policyVersion && local.enabled
+        scope.launch {
+            val identity = try {
+                peekPassiveIdentity(sample)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                null to null
+            }
+            val event = sample.localEvent(play.startedAtMs, play.startedElapsedMs, listenedMs,
+                identity.first, identity.second, play.playId)
+            val saved = delivery.persist(attempt) {
+                if (event == null || !allowed()) return@persist null
+                val capture = local.capture(event, generation, policy) ?: return@persist null
+                ListenReceipt.Local(capture.key, sample.durationMs, listenedMs).takeIf { generation == local.captureGeneration }
+            }
+            if (!saved && allowed()) AppLogger.getInstance().e("LocalListening", "Could not save a local listen")
+            if (saved && allowed()) {
+                // The last qualifying interval may have arrived while the insert was in flight.
+                synchronized(this@ListeningSyncManager) { submitLocalEvidence(play, policy) }
+                if (artwork != null) saveCover(artwork, ::allowed)
+            }
         }
     }
 
-    private fun submitLocal(active: ActivePlay, sample: ListeningSample, artwork: CoverCandidate?, policy: Long) {
-        val (wallTimeMs, elapsedTimeMs) = requireNotNull(active.localStartedAt)
-        val generation = local.captureGeneration
-        val listenedMs = active.play.localListenedMs
+    private fun submitLocalEvidence(play: ListeningPlay, policy: Long) {
+        if (policy != local.policyVersion || play.generation != local.captureGeneration) return
+        val evidence = play.reserveLocalEvidence() ?: return
+        val delivery = play.evidenceDelivery
+        val attempt = checkNotNull(delivery.pending)
         scope.launch {
-            val (isrc, providerRef) = runCatching { peekPassiveIdentity(sample) }.getOrDefault(null to null)
-            val event = sample.localEvent(wallTimeMs, elapsedTimeMs, listenedMs, isrc, providerRef) ?: return@launch
-            val added = runCatching { local.append(event, generation, policy) }.getOrElse {
-                AppLogger.getInstance().e("LocalListening", "Could not save a local listen")
-                return@launch
-            }
-            if (added && artwork != null) saveCover(artwork) {
-                generation == local.captureGeneration && policy == local.policyVersion && local.enabled
+            delivery.persist(attempt) {
+                evidence.takeIf {
+                    local.updateEvidence(it.key, play.packageName, it.listenedMs, play.generation, policy)
+                }
             }
         }
     }
@@ -225,9 +339,18 @@ internal class ListeningSyncManager private constructor(private val context: Con
         val destination = ListeningDestination.LAST_FM
         val update = active.play.reserveUpdate(destination) ?: return
         val sample = active.play.sample
+        val delivery = active.play.meter(destination).delivery
+        val attempt = delivery.pending
         launchSubmission(destination) {
-            if (!canSend(active, destination, update) || !lastFm.isSameAccount(credentials)) return@launchSubmission
-            lastFm.submit(credentials, sample, update, requireNotNull(active.cloudStartedAt))
+            var sent = false
+            try {
+                sent = canSend(active, destination, update, delivery) && lastFm.isSameAccount(credentials) &&
+                    lastFm.submit(credentials, sample, update, active.play.startedAtMs / 1_000)
+            } finally {
+                if (update == ListeningUpdate.LISTEN) {
+                    delivery.finish(checkNotNull(attempt), ListenReceipt.NetworkCompleted.takeIf { sent })
+                }
+            }
         }
     }
 
@@ -237,13 +360,15 @@ internal class ListeningSyncManager private constructor(private val context: Con
         artwork: () -> CoverCandidate?,
     ) {
         val destination = ListeningDestination.LISTENBRAINZ
-        val update = active.play.reserveUpdate(destination) ?: return
-        val sample = active.play.sample
+        val play = active.play
+        val update = play.reserveUpdate(destination) ?: return
+        val sample = play.sample
+        val delivery = play.meter(destination).delivery
         if (update == ListeningUpdate.NOW_PLAYING) {
-            if (!listenBrainzUploads.hasValidatedNetwork()) return
             launchSubmission(destination) {
+                if (!listenBrainzUploads.hasValidatedNetwork()) return@launchSubmission
                 listenBrainz.submit(account.token, sample.title, sample.artist, sample.album, sample.durationMs, null) {
-                    canSend(active, destination, update) && listenBrainzStore.getAccount() == account
+                    canSend(active, destination, update, delivery) && listenBrainzStore.getAccount() == account
                 }.onFailure {
                     AppLogger.getInstance().e("ListenBrainz", "Could not report now playing")
                 }
@@ -251,14 +376,22 @@ internal class ListeningSyncManager private constructor(private val context: Con
             return
         }
 
-        val entry = PendingListenBrainzListen(requireNotNull(active.cloudStartedAt), sample.toTrack(),
-            sample.durationMs, sample.packageName)
+        val attempt = checkNotNull(delivery.pending)
+        val entry = PendingListenBrainzListen(play.startedAtMs / 1_000, sample.toTrack(), sample.durationMs, sample.packageName)
         val repository = ListeningSyncReadRepository.of(context)
         val coverGeneration = repository.cloudCoverGeneration
         val cover = artwork()
-        scope.launch {
+        launchSubmission(destination) {
+            val saved = delivery.persist(attempt) {
+                if (!canSend(active, destination, update, delivery)) return@persist null
+                ListenReceipt.Queued(entry.id).takeIf { listenBrainzUploads.enqueue(account, entry) }
+            }
+            if (!saved) {
+                AppLogger.getInstance().e("ListenBrainz", "Could not queue listen")
+                return@launchSubmission
+            }
             try {
-                listenBrainzUploads.enqueue(account, entry) {
+                listenBrainzUploads.deliverQueued(account, entry) {
                     if (cover != null) saveCover(cover) {
                         repository.cloudCoverGeneration == coverGeneration && listenBrainzStore.getAccount() == account
                     }
@@ -271,15 +404,17 @@ internal class ListeningSyncManager private constructor(private val context: Con
         }
     }
 
-    private fun canSend(active: ActivePlay, destination: ListeningDestination, update: ListeningUpdate): Boolean {
+    private fun canSend(
+        active: ActivePlay,
+        destination: ListeningDestination,
+        update: ListeningUpdate,
+        delivery: ListenDelivery,
+    ): Boolean {
         val rule = ParserRuleHelper.getRuleForPackage(context, active.play.packageName)
         if (!networkAllowed() || !isSelected(rule, destination)) return false
         return synchronized(this) {
-            if (update == ListeningUpdate.NOW_PLAYING && selected !== active) return false
-            when (destination) {
-                ListeningDestination.LAST_FM -> active.lastFm != null
-                ListeningDestination.LISTENBRAINZ -> active.listenBrainz != null
-            }
+            (update != ListeningUpdate.NOW_PLAYING || selected === active) &&
+                active.play.meter(destination).delivery === delivery
         }
     }
 
@@ -296,18 +431,37 @@ internal class ListeningSyncManager private constructor(private val context: Con
         }
     }
 
-    private class ActivePlay(val play: ListeningPlay) {
+    private class ActivePlay(
+        val play: ListeningPlay,
+        var localPolicy: Long,
+    ) {
         var lastFm: LastFmCredentials? = null
         var listenBrainz: ListenBrainzSecureStore.Account? = null
-        var cloudStartedAt: Long? = null
-        var localStartedAt: Pair<Long, Long>? = null
-        var localPolicy: Long = -1
+
+        fun bindCloud(fm: LastFmCredentials?, brainz: ListenBrainzSecureStore.Account?) {
+            if (lastFm != fm) {
+                val destination = ListeningDestination.LAST_FM
+                if (fm == null) play.revoke(destination)
+                else play.bindAccount(destination, historyDigest(fm.username ?: fm.sessionKey.orEmpty()))
+                lastFm = fm
+            }
+            if (listenBrainz != brainz) {
+                val destination = ListeningDestination.LISTENBRAINZ
+                if (brainz == null) play.revoke(destination)
+                else play.bindAccount(destination, listeningAccountKey(requireNotNull(brainz.userName)))
+                listenBrainz = brainz
+            }
+        }
     }
 
     private data class CoverCandidate(val track: ListeningTrack, val bitmap: Bitmap, val generation: Long)
 
     companion object {
         @Volatile private var instance: ListeningSyncManager? = null
+
+        fun onStopped(token: MediaSession.Token) {
+            instance?.stop(token)
+        }
 
         fun of(context: Context): ListeningSyncManager {
             val app = context.applicationContext
@@ -326,7 +480,7 @@ internal fun readListeningSample(
 ): ListeningSample? {
     if (info.mediaSessionToken != controller.sessionToken || info.packageName != controller.packageName ||
         state.state != PlaybackState.STATE_PLAYING || state.position < 0 ||
-        !state.playbackSpeed.isFinite() || state.playbackSpeed <= 0f
+        state.playbackSpeed !in VALID_SPEED
     ) return null
     if (!isTrackText(info.title) || !isTrackText(info.artist)) return null
 
@@ -392,7 +546,7 @@ internal fun extrapolatePlaybackPositionMs(
     durationMs: Long,
 ): Long? {
     if (positionMs < 0L || lastPositionUpdateTimeMs !in 1..nowMs ||
-        !playbackSpeed.isFinite() || playbackSpeed <= 0f
+        playbackSpeed !in VALID_SPEED
     ) return null
     val elapsed = nowMs - lastPositionUpdateTimeMs
     val extrapolated = positionMs + (elapsed * playbackSpeed).toLong()
@@ -443,113 +597,287 @@ internal data class ListeningSample(
 ) {
     fun toTrack() = ListeningTrack(title, artist, album)
 
+    fun playId(wallTimeMs: Long, elapsedTimeMs: Long) = historySourceDigest(
+        wallTimeMs.toString(), elapsedTimeMs.toString(), packageName,
+        title.normalized(), artist.normalized(), album.orEmpty().normalized(),
+    )
+
     fun localEvent(
         wallTimeMs: Long,
         elapsedTimeMs: Long,
         listenedMs: Long,
         isrc: String? = null,
         providerTrackRef: String? = null,
+        playId: String = playId(wallTimeMs, elapsedTimeMs),
     ): LocalListeningEvent? {
         val at = wallTimeMs / 1_000
         if (at !in 0..MAX_LISTENING_EPOCH_SECONDS || durationMs < LOCAL_MIN_DURATION_MS ||
             packageName.toByteArray().size > 255 ||
             listOf(title, artist, album.orEmpty()).any { it.toByteArray().size > MAX_LISTENING_TEXT_BYTES }
         ) return null
-        val identity = listOf(wallTimeMs.toString(), elapsedTimeMs.toString(), packageName,
-            title.normalized(), artist.normalized(), album.orEmpty().normalized())
-            .joinToString("") { "${it.length}:$it" }
-        val event = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8)).copyOf(16)
-        return LocalListeningEvent(at, event, toTrack(), packageName, durationMs, listenedMs, isrc, providerTrackRef)
+        return LocalListeningEvent(at, playId.historyHexBytes(), toTrack(), packageName, durationMs, listenedMs,
+            isrc, providerTrackRef)
     }
 }
 
 internal enum class ListeningDestination(val minimumDurationMs: Long) {
-    LAST_FM(30_000), LISTENBRAINZ(1)
+    LAST_FM(30_001), LISTENBRAINZ(1)
 }
 
 internal enum class ListeningUpdate { NOW_PLAYING, LISTEN }
 
-internal class ListeningPlay(initialSample: ListeningSample) {
-    val packageName = initialSample.packageName
-    var sample = initialSample
+internal sealed interface ListenReceipt {
+    data class Local(val key: HistoryPlayKey, val durationMs: Long, val listenedMs: Long) : ListenReceipt
+    data class Queued(val id: String) : ListenReceipt
+    data object NetworkCompleted : ListenReceipt
+}
+
+/** Reservations belong to a single play and authorization. Only storage failures may be retried. */
+internal class ListenDelivery {
+    private var attempts = 0
+    private var closed = false
+    var pending: Int? = null
         private set
+    @Volatile var receipt: ListenReceipt? = null
+        private set
+
+    @Synchronized
+    fun reserve(): Boolean {
+        if (closed || pending != null || attempts >= 3) return false
+        pending = ++attempts
+        return true
+    }
+
+    // Retry on subsequent eligible polls. A rejection is terminal, as is any network outcome.
+    suspend fun persist(attempt: Int, write: () -> ListenReceipt?): Boolean {
+        if (synchronized(this) { pending != attempt }) return false
+        var result: ListenReceipt? = null
+        var retryable = false
+        try {
+            currentCoroutineContext().ensureActive()
+            result = write()
+            return result != null
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            retryable = failure is IOException || failure is SQLiteDiskIOException ||
+                failure is SQLiteFullException || failure is SQLiteDatabaseLockedException ||
+                failure is SQLiteCantOpenDatabaseException
+            return false
+        } finally {
+            finish(attempt, result, retryable)
+        }
+    }
+
+    @Synchronized
+    fun finish(attempt: Int, result: ListenReceipt?, retryable: Boolean = false) {
+        if (pending != attempt) return
+        pending = null
+        receipt = result
+        closed = result != null || !retryable
+    }
+}
+
+internal class ListeningMeter(val delivery: ListenDelivery = ListenDelivery()) {
+    val authorized get() = since != null
     var listenedMs = 0L
         private set
-    var localListenedMs = 0L
+    private var since: Long? = null
+    private var announced = false
+
+    fun authorize(allowed: Boolean, now: Long) {
+        since = if (allowed) since ?: now else null
+    }
+
+    fun credit(from: Long, until: Long) {
+        val start = since ?: return
+        listenedMs += (until - maxOf(start, from)).coerceAtLeast(0)
+    }
+
+    @Synchronized
+    fun reserveUpdate(qualified: Boolean): ListeningUpdate? {
+        if (qualified) return ListeningUpdate.LISTEN.takeIf { delivery.reserve() }
+        if (announced) return null
+        announced = true
+        return ListeningUpdate.NOW_PLAYING
+    }
+}
+
+private val VALID_SPEED = 0.25f..4f
+private const val MAX_SAMPLE_GAP_MS = 2_500L
+private const val POSITION_JITTER_MS = 250L
+
+internal class ListeningPlay(
+    initialSample: ListeningSample,
+    val startedAtMs: Long = System.currentTimeMillis(),
+    val generation: Long = 0,
+) {
+    val packageName = initialSample.packageName
+    val startedElapsedMs = initialSample.sampledAtMs
+    val playId = initialSample.playId(startedAtMs, startedElapsedMs)
+    var sample = initialSample
         private set
-    private var previous: ListeningSample? = null
-    private var previousCloud = false
-    private var previousLocal = false
-    private var recordedLocal = false
-    private val nowPlaying = mutableSetOf<ListeningDestination>()
-    private val listens = mutableSetOf<ListeningDestination>()
+    private var queueItem = initialSample.queueItemId
+    private var anchor: ListeningSample? = null
+    private var creditedThrough = 0L
+    private var lastProgressAt = 0L
+    var localMeter = ListeningMeter()
+        private set
+    val evidenceDelivery = ListenDelivery()
+    val localListenedMs get() = localMeter.listenedMs
+    val localKey get() = (localMeter.delivery.receipt as? ListenReceipt.Local)?.key
+    private val meters = ListeningDestination.entries.associateWith { ListeningMeter() }.toMutableMap()
+    private val boundAccounts = mutableMapOf<ListeningDestination, String>()
+    private val completed = mutableMapOf<Pair<ListeningDestination, String>, ListenDelivery>()
+    fun meter(destination: ListeningDestination) = meters.getValue(destination)
 
     fun matches(next: ListeningSample): Boolean =
         packageName == next.packageName && sample.title == next.title && sample.artist == next.artist &&
             sample.mediaId == next.mediaId && sample.mediaUri == next.mediaUri &&
-            (sample.queueItemId == -1L || next.queueItemId == -1L || sample.queueItemId == next.queueItemId)
+            (queueItem == -1L || next.queueItemId == -1L || queueItem == next.queueItemId)
 
     fun interrupt() {
-        previous = null
+        anchor = null
     }
 
     fun resetLocalListening() {
-        localListenedMs = 0
-        previousLocal = false
-    }
-
-    fun advance(next: ListeningSample, cloud: Boolean = true, local: Boolean = false) {
-        val before = previous
-        if (before != null) {
-            val interval = next.sampledAtMs - before.sampledAtMs
-            val played = next.positionMs - before.positionMs
-            if (isContinuous(before, next, played)) {
-                val elapsed = minOf(interval, (played / before.speed).toLong())
-                if (cloud && previousCloud) listenedMs += elapsed
-                if (local && previousLocal) localListenedMs += elapsed
+        // An in-flight transaction can still commit after permission changes.
+        localMeter.authorize(false, sample.sampledAtMs)
+        val delivery = localMeter.delivery
+        synchronized(delivery) {
+            if (localKey == null) {
+                localMeter = if (delivery.pending == null) ListeningMeter() else ListeningMeter(delivery)
             }
         }
-        previous = next
-        previousCloud = cloud
-        previousLocal = local
-        if (!local) localListenedMs = 0
+    }
+
+    fun bindAccount(destination: ListeningDestination, account: String) {
+        if (boundAccounts[destination] == account) return
+        if (destination in boundAccounts) changeAccount(destination)
+        boundAccounts[destination] = account
+        completed[destination to account]?.let { meters[destination] = ListeningMeter(it) }
+    }
+
+    fun changeAccount(destination: ListeningDestination) {
+        val delivery = meter(destination).delivery
+        val account = boundAccounts.remove(destination)
+        if (account != null && delivery.receipt != null) completed[destination to account] = delivery
+        meters[destination] = ListeningMeter()
+    }
+
+    fun revoke(destination: ListeningDestination) {
+        val delivery = meter(destination).delivery
+        if (delivery.receipt == null) changeAccount(destination)
+        else meter(destination).authorize(false, sample.sampledAtMs)
+    }
+
+    private fun startSegment(next: ListeningSample) {
+        anchor = next
+        creditedThrough = next.sampledAtMs
+        lastProgressAt = next.sampledAtMs
+    }
+
+    // A MediaSession position already includes extrapolation. Confirm a prefix of this speed
+    // segment against BOTH clocks, so a late update can catch up without paying twice.
+    private fun confirm(next: ListeningSample) {
+        val start = anchor ?: return startSegment(next)
+        val now = next.sampledAtMs
+        val gap = now - sample.sampledAtMs
+        val delta = next.positionMs - sample.positionMs
+        val elapsed = now - start.sampledAtMs
+        val mediaElapsed = ((next.positionMs - start.positionMs) / start.speed.toDouble()).toLong()
+        val drift = mediaElapsed - elapsed
+        if (gap > MAX_SAMPLE_GAP_MS || now - lastProgressAt > MAX_SAMPLE_GAP_MS ||
+            delta < -POSITION_JITTER_MS || drift > POSITION_JITTER_MS ||
+            (delta > 0 && drift < -1_000L)
+        ) {
+            startSegment(next)
+            return
+        }
+        if (delta > 0) {
+            lastProgressAt = now
+            val confirmed = start.sampledAtMs + minOf(elapsed, mediaElapsed)
+            if (confirmed > creditedThrough) {
+                localMeter.credit(creditedThrough, confirmed)
+                meters.values.forEach { it.credit(creditedThrough, confirmed) }
+                creditedThrough = confirmed
+            }
+        }
+        if (start.speed != next.speed) startSegment(next)
+    }
+
+    fun advance(
+        next: ListeningSample,
+        destinations: Set<ListeningDestination> = ListeningDestination.entries.toSet(),
+        local: Boolean = false,
+    ) {
+        if (next.sampledAtMs < sample.sampledAtMs || (next.sampledAtMs == sample.sampledAtMs && anchor != null)) return
+        if (next.positionMs < 0 || next.speed !in VALID_SPEED) return interrupt()
+        localMeter.authorize(local, next.sampledAtMs)
+        for ((destination, meter) in meters) meter.authorize(destination in destinations, next.sampledAtMs)
+        confirm(next)
+        if (next.queueItemId != -1L) queueItem = next.queueItemId
         sample = next
     }
 
     fun isNaturalRepeat(next: ListeningSample): Boolean {
-        val before = previous ?: return false
-        val duration = before.durationMs
-        if (duration <= 0 || before.positionMs > duration || before.positionMs <= next.positionMs ||
-            duration != next.durationMs
+        if (anchor == null || !matches(next) || sample.speed != next.speed) return false
+        val duration = sample.durationMs
+        val gap = next.sampledAtMs - sample.sampledAtMs
+        if (gap !in 1..MAX_SAMPLE_GAP_MS || duration <= 0 || duration != next.durationMs ||
+            sample.positionMs > duration || next.positionMs !in 0 until sample.positionMs
         ) return false
-        val wrappedAdvance = duration - before.positionMs + next.positionMs
-        return isContinuous(before, next, wrappedAdvance)
+        val wrapped = duration - sample.positionMs + next.positionMs
+        return wrapped > 0 && abs(wrapped / sample.speed.toDouble() - gap) <= POSITION_JITTER_MS
+    }
+
+    /** Split a verified wrap at the end of the old track. No wall time is inferred across a gap. */
+    fun repeatAt(
+        next: ListeningSample,
+        wallTimeMs: Long,
+        destinations: Set<ListeningDestination>,
+        local: Boolean,
+        generation: Long,
+    ): ListeningPlay {
+        val continuous = destinations.filterTo(mutableSetOf()) { meter(it).authorized }
+        val localContinuous = local && localMeter.authorized
+        val gap = next.sampledAtMs - sample.sampledAtMs
+        val tail = ((sample.durationMs - sample.positionMs) / sample.speed.toDouble()).toLong().coerceAtMost(gap)
+        val head = (next.positionMs / next.speed.toDouble()).toLong().coerceAtMost(gap - tail)
+        if (tail > 0) advance(sample.copy(positionMs = sample.durationMs, sampledAtMs = sample.sampledAtMs + tail),
+            continuous, localContinuous)
+        val boundary = next.copy(positionMs = 0, sampledAtMs = next.sampledAtMs - head)
+        return ListeningPlay(boundary, wallTimeMs - head, generation).also {
+            if (head > 0) it.advance(boundary, continuous, localContinuous)
+            it.advance(next, destinations, local)
+        }
     }
 
     fun reserveUpdate(destination: ListeningDestination): ListeningUpdate? {
-        if (nowPlaying.add(destination)) return ListeningUpdate.NOW_PLAYING
-        if (!qualifies(destination.minimumDurationMs, listenedMs)) return null
-        return ListeningUpdate.LISTEN.takeIf { listens.add(destination) }
+        val meter = meter(destination)
+        return meter.reserveUpdate(qualifiesListening(sample.durationMs, meter.listenedMs, destination.minimumDurationMs))
     }
 
-    fun reserveLocalListen(): Boolean {
-        if (recordedLocal || !qualifies(LOCAL_MIN_DURATION_MS, localListenedMs)) return false
-        recordedLocal = true
-        return true
+    fun reserveLocalListen(percent: Int = AppPreferences.Defaults.LOCAL_LISTENING_PROGRESS_PERCENT): Boolean {
+        val duration = sample.durationMs
+        if (anchor == null || !localMeter.authorized || duration < LOCAL_MIN_DURATION_MS ||
+            sample.positionMs !in 0..duration || percent !in 1..99
+        ) return false
+        // Divide before multiplying to keep ceil(duration * percent / 100) exact even for Long.MAX_VALUE.
+        val threshold = duration / 100 * percent + (duration % 100 * percent + 99) / 100
+        return sample.positionMs >= threshold && localMeter.delivery.reserve()
     }
 
-    private fun qualifies(minimumDurationMs: Long, elapsed: Long): Boolean =
-        qualifiesListening(sample.durationMs, elapsed, minimumDurationMs)
-
-    private fun isContinuous(before: ListeningSample, next: ListeningSample, played: Long): Boolean {
-        val interval = next.sampledAtMs - before.sampledAtMs
-        if (interval !in 1..2_500 || played <= 0 || before.speed != next.speed) return false
-        val expected = interval * before.speed
-        return abs(played - expected) <= 250f
+    fun reserveLocalEvidence(): ListenReceipt.Local? {
+        val saved = localMeter.delivery.receipt as? ListenReceipt.Local ?: return null
+        if (qualifiesListening(saved.durationMs, saved.listenedMs) ||
+            !qualifiesListening(saved.durationMs, localListenedMs) || !evidenceDelivery.reserve()
+        ) return null
+        return saved.copy(listenedMs = localListenedMs)
     }
 }
 
 internal const val LOCAL_MIN_DURATION_MS = 30_000L
 
 internal fun qualifiesListening(durationMs: Long, listenedMs: Long, minimumDurationMs: Long = LOCAL_MIN_DURATION_MS): Boolean =
-    durationMs >= minimumDurationMs && listenedMs >= minOf(durationMs / 2, 240_000L)
+    durationMs >= minimumDurationMs && listenedMs >= minOf(durationMs / 2 + durationMs % 2, 240_000L)

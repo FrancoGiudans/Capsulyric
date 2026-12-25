@@ -583,7 +583,7 @@
     <string name="listening_sync_rate_limited">ListenBrainz がリクエストを制限しています。後でもう一度お試しください。</string>
     <string name="listening_sync_lastfm_reading">このページから Last.fm に再生中の曲や Scrobble を送信できます。Last.fm の統計 API を使うには、API キーの所有者に Pro が必要です。ListenBrainz を接続すると、そちらの再生統計を表示できます。</string>
     <string name="listening_sync_lastfm_home">Last.fm を開く</string>
-    <string name="listening_sync_playback_conditions">曲の長さの半分または4分のうち、先に達した時点で再生履歴を送信します。</string>
+    <string name="listening_sync_playback_conditions">各サービスを有効にし、現在のアカウントを連携している間の再生時間を集計します。曲の半分または 4 分のうち、先に達した時点で送信対象になります。Last.fm は 30 秒を超える曲が対象です。ListenBrainz は長さがわかる短い曲にも対応しています。</string>
     <string name="listening_sync_privacy">認証情報は端末で暗号化されます。ListenBrainz に送信した再生履歴は公開されます。統計キャッシュは端末内でアカウントごとに保存され、接続解除時に消去されます。</string>
     <string name="lastfm_settings_summary">履歴・チャート・同期設定</string>
     <string name="listening_profile_offline_unconfigured">オフライン · 端末の履歴のみ</string>
@@ -823,7 +823,7 @@
     <string name="backup_sub_general_language">言語設定</string>
     <string name="backup_sub_general_behavior">ランチャーと最近のタスクの動作</string>
     <string name="backup_sub_general_lyric_display">歌詞表示とスクロール</string>
-    <string name="backup_sub_general_lastfm">再生履歴の同期設定</string>
+    <string name="backup_sub_general_lastfm">再生履歴の同期と端末に記録する再生位置</string>
     <string name="backup_sub_general_apple_music">Apple Music 設定</string>
     <string name="backup_sub_parser_all">すべてのアプリパーサールール</string>
     <string name="backup_sub_parser_template">既定の解析ルールテンプレート</string>
@@ -1780,7 +1780,11 @@
     <string name="local_listening_permission_paused">一時停止中。記録には通知へのアクセスが必要です</string>
     <string name="local_listening_players_paused">一時停止中。解析ルールでプレーヤーへの記録を許可してください</string>
     <string name="local_listening_settings">端末の再生履歴設定</string>
-    <string name="local_listening_data_help">長さが判明している 30 秒以上の曲が対象です。履歴は端末に保存され、バックアップと復元から手動で書き出せます。</string>
+    <string name="local_listening_progress">この端末に記録する再生位置 · %1$d%%</string>
+    <string name="local_listening_progress_decrease">記録する再生位置を 1 ポイント下げる</string>
+    <string name="local_listening_progress_increase">記録する再生位置を 1 ポイント上げる</string>
+    <string name="local_listening_progress_reset">初期値の %1$d%% に戻す</string>
+    <string name="local_listening_data_help">30 秒以上の曲は、再生またはシークで設定した位置に達すると、この端末に 1 回記録されます。この設定は端末内の記録にのみ適用されます。クラウド同期と履歴の追加送信には、引き続き一時停止や広告、スキップした部分を除いた実際の再生時間を使います。履歴は「バックアップと復元」から書き出せます。</string>
     <string name="local_listening_clear">端末の再生履歴を消去</string>
     <string name="local_listening_clear_keep_covers">端末の再生履歴と統計をすべて消去します。ListenBrainz 用のアルバム画像は保持します。</string>
     <string name="local_listening_clear_with_covers">端末の再生履歴と統計、共有アルバム画像をすべて消去します。</string>

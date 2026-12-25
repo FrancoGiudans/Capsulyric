@@ -39,6 +39,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Checkbox
@@ -53,6 +55,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -86,6 +91,7 @@ import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningCount
 import com.example.islandlyrics.feature.lastfm.rememberHistoryTransferPicker
 import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
+import com.example.islandlyrics.feature.lastfm.rememberLocalProgressEditor
 import com.example.islandlyrics.integration.scrobble.HistoryTransferDirection
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
@@ -155,6 +161,44 @@ internal fun MaterialLocalRankMenu(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun MaterialLocalPlaybackProgressRow(state: ListeningSyncSettingsState) {
+    val editor = rememberLocalProgressEditor(state)
+    val label = stringResource(R.string.local_listening_progress, editor.value)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alpha(if (editor.enabled) 1f else 0.38f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = { state.updateLocalProgressPercent(editor.value - 1) },
+                enabled = editor.enabled && editor.value > 1,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(Icons.Filled.Remove, stringResource(R.string.local_listening_progress_decrease))
+            }
+            val slider = remember(editor) { SliderState(editor.value.toFloat(), 97, 1f..99f) }
+            slider.value = editor.value.toFloat()
+            Slider(
+                state = slider,
+                onValueChange = editor::preview,
+                onValueChangeFinished = editor::finish,
+                enabled = editor.enabled,
+                modifier = editor.sliderModifier(label).weight(1f),
+            )
+            IconButton(
+                onClick = { state.updateLocalProgressPercent(editor.value + 1) },
+                enabled = editor.enabled && editor.value < 99,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(Icons.Filled.Add, stringResource(R.string.local_listening_progress_increase))
+            }
+        }
+        TextButton(
+            onClick = { state.updateLocalProgressPercent(editor.default) },
+            enabled = editor.enabled && editor.value != editor.default,
+        ) { Text(stringResource(R.string.local_listening_progress_reset, editor.default)) }
     }
 }
 
@@ -381,6 +425,7 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
                     trailingContent = { Switch(state.localSelected, state::setLocalRecording) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
+                MaterialLocalPlaybackProgressRow(state)
                 ListItem(
                     content = { Text(stringResource(R.string.local_listening_auto_normalize)) },
                     supportingContent = { Text(stringResource(R.string.local_listening_auto_normalize_summary)) },

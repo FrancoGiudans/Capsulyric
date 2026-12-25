@@ -118,11 +118,18 @@ internal class LocalListeningHistoryRepository private constructor(private val c
     }
 
     fun append(event: LocalListeningEvent, generation: Long, policyVersion: Long): Boolean =
-        store.appendDevice(event, generation, footprintCalendar(), canonicalConfig) {
-            policyVersion == this.policyVersion && event.playerPackage?.let {
-                canRecord(ParserRuleHelper.getRuleForPackage(context, it))
-            } == true
+        capture(event, generation, policyVersion)?.changed == true
+
+    fun capture(event: LocalListeningEvent, generation: Long, policyVersion: Long): LocalCapture? =
+        store.captureDevice(event, generation, footprintCalendar(), canonicalConfig) {
+            canCapture(event.playerPackage, policyVersion)
         }
+
+    fun updateEvidence(key: HistoryPlayKey, player: String, listenedMs: Long, generation: Long, policyVersion: Long) =
+        store.updateDeviceEvidence(key, player, listenedMs, generation) { canCapture(player, policyVersion) }
+
+    private fun canCapture(player: String?, version: Long): Boolean =
+        version == policyVersion && player != null && canRecord(ParserRuleHelper.getRuleForPackage(context, player))
 
     fun stageTransferSource(stage: HistoryTransferStage, check: () -> Unit) =
         store.readDevice { db, _ ->

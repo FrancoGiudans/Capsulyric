@@ -1,5 +1,11 @@
 package com.example.islandlyrics.integration.scrobble
 
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -44,12 +50,13 @@ class ListeningSyncManagerTest {
         assertTrue(play.matches(resumed))
         play.advance(resumed, local = true)
         assertEquals(58_000L, play.localListenedMs)
-        assertEquals(58_000L, play.listenedMs)
-        assertFalse(play.reserveLocalListen())
+        assertEquals(58_000L, play.meter(ListeningDestination.LAST_FM).listenedMs)
+        assertFalse(play.reserveLocalListen(51))
+        assertTrue(play.reserveLocalListen(50))
         for (destination in ListeningDestination.entries) assertNull(play.reserveUpdate(destination))
 
         play.advance(sample(62, 62), local = true)
-        assertTrue(play.reserveLocalListen())
+        assertEquals(60_000L, play.localListenedMs)
         assertFalse(play.reserveLocalListen())
         for (destination in ListeningDestination.entries) {
             assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(destination))
@@ -76,7 +83,7 @@ class ListeningSyncManagerTest {
         }
         play.interrupt()
         play.advance(sample(68, 60))
-        assertEquals(60_000, play.listenedMs)
+        assertEquals(60_000, play.meter(ListeningDestination.LAST_FM).listenedMs)
         assertNull(play.reserveUpdate(ListeningDestination.LAST_FM))
     }
 
@@ -91,7 +98,7 @@ class ListeningSyncManagerTest {
         play.advance(sample(15, 23))
         play.interrupt()
         play.advance(sample(20, 23))
-        assertEquals(3_000, play.listenedMs)
+        assertEquals(3_000, play.meter(ListeningDestination.LAST_FM).listenedMs)
     }
 
     @Test fun distinctQueueItemsAndContinuousWrapCanStartAnotherPlay() {
@@ -103,6 +110,57 @@ class ListeningSyncManagerTest {
         assertTrue(play.isNaturalRepeat(sample(121, 1)))
         play.interrupt()
         assertFalse(play.isNaturalRepeat(sample(121, 1)))
+    }
+
+    @Test fun fiveSecondLoopsEachQualifyOnceOnlyForListenBrainz() {
+        val destinations = ListeningDestination.entries.toSet()
+        fun at(s: Long) = sample(s, s % 5).copy(durationMs = 5_000L)
+        var play = ListeningPlay(at(0), startedAtMs = 10_000L)
+        for (start in listOf(0L, 5L)) {
+            for (destination in destinations) {
+                assertEquals(ListeningUpdate.NOW_PLAYING, play.reserveUpdate(destination))
+            }
+            for (s in start until start + 5) play.advance(at(s), local = true)
+            val wrap = at(start + 5)
+            assertTrue(play.isNaturalRepeat(wrap))
+            val next = play.repeatAt(wrap, 10_000 + wrap.sampledAtMs, destinations, true, 0)
+            assertFalse(play.playId == next.playId)
+            assertEquals(5_000L, play.meter(ListeningDestination.LISTENBRAINZ).listenedMs)
+            assertEquals(0L, next.localListenedMs)
+            assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
+            assertNull(play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
+            assertNull(play.reserveUpdate(ListeningDestination.LAST_FM))
+            assertFalse(play.reserveLocalListen())
+            play = next
+        }
+    }
+
+    @Test fun doubleSpeedWrapRequiresTheRemainingDistanceToFitTheGap() {
+        val start = sample(14, 28).copy(durationMs = 32_000L, speed = 2f)
+        val play = ListeningPlay(start)
+        play.advance(start, local = true)
+        val wrap = start.copy(positionMs = 0, sampledAtMs = 16_000)
+        assertFalse(play.isNaturalRepeat(wrap.copy(sampledAtMs = 15_000)))
+        assertFalse(play.isNaturalRepeat(wrap.copy(sampledAtMs = 17_000, positionMs = 2_000)))
+        assertTrue(play.isNaturalRepeat(wrap))
+        val next = play.repeatAt(wrap, 16_000, ListeningDestination.entries.toSet(), true, 0)
+        assertEquals(2_000L, play.localListenedMs)
+        assertEquals(0L, next.localListenedMs)
+    }
+
+    @Test fun switchingPlayersBreaksBothIntervalsWithoutSharingProgress() {
+        val a = ListeningPlay(sample())
+        val other = sample(2, 2).copy(packageName = "other")
+        val b = ListeningPlay(other)
+        a.advance(sample(), local = true)
+        a.advance(sample(1, 1), local = true)
+        a.interrupt()
+        b.advance(other, local = true)
+        b.interrupt()
+        a.advance(sample(3, 3), local = true)
+        a.advance(sample(4, 4), local = true)
+        assertEquals(2_000L, a.localListenedMs)
+        assertEquals(0L, b.localListenedMs)
     }
 
     @Test fun shortTracksUseThePlatformsOwnDurationRules() {
@@ -132,13 +190,13 @@ class ListeningSyncManagerTest {
     @Test fun enabledDeviceSamplingQualifiesOfflineWithoutCreditingTheCloudClock() {
         val play = ListeningPlay(sample())
         for (second in 0L..60L) {
-            play.advance(sample(second, second), cloud = false, local = true)
+            play.advance(sample(second, second), destinations = emptySet(), local = true)
         }
         assertEquals(60_000L, play.localListenedMs)
-        assertEquals(0L, play.listenedMs)
+        assertEquals(0L, play.meter(ListeningDestination.LAST_FM).listenedMs)
         assertTrue(play.reserveLocalListen())
         assertFalse(play.reserveLocalListen())
-        play.advance(sample(61, 61), cloud = true, local = true)
+        play.advance(sample(61, 61), local = true)
         assertEquals(ListeningUpdate.NOW_PLAYING, play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
         assertNull(play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
     }
@@ -148,9 +206,12 @@ class ListeningSyncManagerTest {
             val source = sample().copy(durationMs = duration)
             val play = ListeningPlay(source)
             for (second in 0L..15L) play.advance(sample(second, second).copy(durationMs = duration), local = false)
-            for (second in 16L..30L) play.advance(sample(second, second).copy(durationMs = duration), local = true)
+            assertFalse(play.reserveLocalListen(1))
+            for (second in 16L..30L) play.advance(sample(second, second - 16).copy(durationMs = duration), local = true)
+            assertEquals(14_000L, play.localListenedMs)
             assertFalse(play.reserveLocalListen())
-            play.advance(sample(31, 31).copy(durationMs = duration), local = true)
+            play.advance(sample(31, 15).copy(durationMs = duration), local = true)
+            assertEquals(15_000L, play.localListenedMs)
             assertEquals(duration == 30_000L, play.reserveLocalListen())
         }
     }
@@ -182,9 +243,9 @@ class ListeningSyncManagerTest {
                     durationMs = durationMs,
                 )
             )
-            play.advance(sample(second, 0).copy(positionMs = pos, sampledAtMs = nowMs), cloud = true, local = true)
+            play.advance(sample(second, 0).copy(positionMs = pos, sampledAtMs = nowMs), local = true)
         }
-        assertEquals(60_000L, play.listenedMs)
+        assertEquals(60_000L, play.meter(ListeningDestination.LAST_FM).listenedMs)
         assertEquals(60_000L, play.localListenedMs)
         assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
         assertTrue(play.reserveLocalListen())
@@ -193,12 +254,379 @@ class ListeningSyncManagerTest {
         val seekPos = requireNotNull(
             extrapolatePlaybackPositionMs(95_000L, 62_000L, 1f, 62_000L, durationMs)
         )
-        play.advance(sample(62, 0).copy(positionMs = seekPos, sampledAtMs = 62_000L), cloud = true, local = true)
-        assertEquals(60_000L, play.listenedMs)
+        play.advance(sample(62, 0).copy(positionMs = seekPos, sampledAtMs = 62_000L), local = true)
+        assertEquals(60_000L, play.meter(ListeningDestination.LAST_FM).listenedMs)
 
         // Stuck STATE_PLAYING past duration + grace margin is rejected.
         assertEquals(durationMs, extrapolatePlaybackPositionMs(0L, 1_000L, 1f, 123_000L, durationMs))
         assertNull(extrapolatePlaybackPositionMs(0L, 1_000L, 1f, 127_000L, durationMs))
+    }
+
+    @Test fun wholeSecondPositionsAtQuarterSecondAndRealPollCadencesReachHalfOnce() {
+        for (step in listOf(250L, 1_000L)) {
+            val start = sample().copy(durationMs = 180_000)
+            val play = ListeningPlay(start)
+            val destination = ListeningDestination.LISTENBRAINZ
+            assertEquals(ListeningUpdate.NOW_PLAYING, play.reserveUpdate(destination))
+            // Previously each 1,000 ms jump over 250 ms exceeded the 250 ms error limit.
+            for (ms in 0L until 90_000L step step) {
+                play.advance(start.copy(sampledAtMs = ms, positionMs = ms / 1_000 * 1_000), local = true)
+                assertFalse(play.reserveLocalListen())
+                assertNull(play.reserveUpdate(destination))
+            }
+            play.advance(start.copy(sampledAtMs = 90_000, positionMs = 90_000), local = true)
+            assertEquals(90_000L, play.meter(destination).listenedMs)
+            assertEquals(90_000L, play.localListenedMs)
+            assertTrue(play.reserveLocalListen())
+            assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(destination))
+            assertNull(play.reserveUpdate(destination))
+        }
+    }
+
+    @Test fun jitterCatchesUpWithoutCountingUnverifiedStallsOrLateSamples() {
+        val play = ListeningPlay(sample())
+        val meter = play.meter(ListeningDestination.LISTENBRAINZ)
+        play.advance(sample())
+        play.advance(sample(1).copy(positionMs = 800))
+        assertEquals(800L, meter.listenedMs)
+        play.advance(sample(2, 2))
+        assertEquals(2_000L, meter.listenedMs) // Per-poll min would only credit 1,800.
+        play.advance(sample(3, 2))
+        assertEquals(2_000L, meter.listenedMs)
+        play.advance(sample(4, 4))
+        play.advance(sample(3, 90))
+        play.advance(sample(4, 95))
+        play.advance(sample(5, 5))
+        assertEquals(5_000L, meter.listenedMs)
+        for (s in 6L..13L) play.advance(sample(s, 5))
+        assertEquals(5_000L, meter.listenedMs)
+        play.advance(sample(14, 14))
+        assertEquals(5_000L, meter.listenedMs)
+    }
+
+    @Test fun speedSegmentsUseElapsedTimeAndInvalidSpeedBreaksContinuity() {
+        val play = ListeningPlay(sample(), startedAtMs = 20_000)
+        val meter = play.meter(ListeningDestination.LAST_FM)
+        play.advance(sample())
+        play.advance(sample(1, 1).copy(speed = 2f))
+        play.advance(sample(2, 3).copy(speed = 2f))
+        play.advance(sample(3, 5).copy(speed = 0.5f))
+        play.advance(sample(5, 6).copy(speed = 0.5f))
+        assertEquals(5_000L, meter.listenedMs)
+        for (speed in listOf(0f, -1f, 100f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            assertNull(extrapolatePlaybackPositionMs(0, 1, speed, 1001, 60_000))
+            play.advance(sample(6, 7).copy(speed = speed))
+        }
+        play.advance(sample(7, 7))
+        assertEquals(5_000L, meter.listenedMs)
+        play.advance(sample(8, 8))
+        assertEquals(6_000L, meter.listenedMs)
+    }
+
+    @Test fun pauseOrAdExcludesThirtySecondsAndASeekDoesNotCreditSkippedAudio() {
+        val play = ListeningPlay(sample())
+        for (s in 0L..20L) play.advance(sample(s, s), local = true)
+        play.interrupt()
+        for (s in 50L..60L) play.advance(sample(s, s - 30), local = true)
+        assertEquals(30_000L, play.localListenedMs)
+        play.advance(sample(61, 108), local = true)
+        assertEquals(30_000L, play.localListenedMs)
+        assertEquals(30_000L, play.meter(ListeningDestination.LISTENBRAINZ).listenedMs)
+    }
+
+    @Test fun aWrapSplitsBothSidesAndKeepsOriginalTimeEvenIfWallClockMovesBack() {
+        val first = ListeningPlay(sample(), startedAtMs = 500_000)
+        for (s in 0L..119L) first.advance(sample(s, s), local = true)
+        assertTrue(first.reserveLocalListen())
+        val wrapped = sample(121, 1)
+        assertTrue(first.isNaturalRepeat(wrapped))
+        val second = first.repeatAt(wrapped, 400_000, ListeningDestination.entries.toSet(), true, 0)
+        assertEquals(500_000L, first.startedAtMs)
+        assertEquals(399_000L, second.startedAtMs)
+        assertEquals(120_000L, first.localListenedMs)
+        assertEquals(1_000L, second.localListenedMs)
+        assertFalse(first.playId == second.playId)
+        assertFalse(first.reserveLocalListen())
+        for (s in 122L..180L) second.advance(sample(s, s - 120), local = true)
+        assertTrue(second.reserveLocalListen())
+        assertFalse(second.isNaturalRepeat(sample(181, 0)))
+        second.advance(sample(181, 0), local = true)
+        for (s in 182L..241L) second.advance(sample(s, s - 181), local = true)
+        assertFalse(second.reserveLocalListen())
+    }
+
+    @Test fun onlyAuthorizedIntervalsReachEachBoundAccountIncludingPendingProgress() {
+        val fm = ListeningDestination.LAST_FM
+        val brainz = ListeningDestination.LISTENBRAINZ
+        val play = ListeningPlay(sample())
+        for (s in 0L..40L) play.advance(sample(s, s), setOf(fm), local = true)
+        play.advance(sample(41, 40), setOf(fm, brainz), local = true)
+        play.advance(sample(42, 42), setOf(fm, brainz), local = true)
+        assertEquals(1_000L, play.meter(brainz).listenedMs)
+        val old = play.meter(fm)
+        play.changeAccount(fm)
+        for (s in 43L..103L) play.advance(sample(s, s), setOf(fm, brainz), local = true)
+        assertEquals(42_000L, old.listenedMs)
+        assertEquals(60_000L, play.meter(fm).listenedMs)
+        assertEquals(62_000L, play.meter(brainz).listenedMs)
+        assertEquals(103_000L, play.localListenedMs)
+        assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(fm))
+        val pending = play.meter(fm).delivery
+        play.changeAccount(fm)
+        pending.finish(checkNotNull(pending.pending), ListenReceipt.NetworkCompleted)
+        assertNull(play.meter(fm).delivery.receipt)
+        assertEquals(ListeningUpdate.NOW_PLAYING, play.reserveUpdate(fm))
+        assertNull(play.reserveUpdate(fm))
+        assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(brainz))
+    }
+
+    @Test fun returningToDeliveredAccountKeepsItsReceiptWithoutSharingTime() {
+        val play = ListeningPlay(sample())
+        val destination = ListeningDestination.LISTENBRAINZ
+        play.bindAccount(destination, "first")
+        for (s in 0L..60L) play.advance(sample(s, s), setOf(destination))
+        assertEquals(0L, play.localListenedMs)
+        assertEquals(0L, play.meter(ListeningDestination.LAST_FM).listenedMs)
+        assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(destination))
+        val delivery = play.meter(destination).delivery
+        val receipt = ListenReceipt.Queued("first-entry")
+        delivery.finish(checkNotNull(delivery.pending), receipt)
+        play.changeAccount(destination)
+        play.bindAccount(destination, "second")
+        assertNull(play.meter(destination).delivery.receipt)
+        assertEquals(0L, play.meter(destination).listenedMs)
+        play.bindAccount(destination, "first")
+        assertEquals(receipt, play.meter(destination).delivery.receipt)
+        assertFalse(play.meter(destination).delivery.reserve())
+    }
+
+    @Test fun knownShortTracksAndOddMillisecondsKeepSeparateEligibilityBoundaries() {
+        for (duration in listOf(30_000L, 30_001L)) {
+            val source = sample().copy(durationMs = duration)
+            val play = ListeningPlay(source)
+            for (dest in ListeningDestination.entries) play.reserveUpdate(dest)
+            for (ms in 0L..15_000L step 1_000L) {
+                play.advance(source.copy(positionMs = ms, sampledAtMs = ms), local = true)
+            }
+            assertNull(play.reserveUpdate(ListeningDestination.LAST_FM))
+            if (duration == 30_001L) {
+                assertFalse(play.reserveLocalListen())
+                assertNull(play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
+                play.advance(source.copy(positionMs = 15_001, sampledAtMs = 15_001), local = true)
+                assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(ListeningDestination.LAST_FM))
+            }
+            assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
+            assertTrue(play.reserveLocalListen())
+        }
+        assertFalse(qualifiesListening(900_000, 239_999))
+        assertTrue(qualifiesListening(900_000, 240_000))
+    }
+
+    @Test fun concurrentReservationsRetryOnlyTransientFailuresAndIgnoreLateResults() = runBlocking {
+        val play = ListeningPlay(sample())
+        for (s in 0L..60L) play.advance(sample(s, s), emptySet(), local = true)
+        val wins = List(16) { async(Dispatchers.Default) { play.reserveLocalListen() } }.awaitAll()
+        assertEquals(1, wins.count { it })
+        val delivery = play.localMeter.delivery
+        val attempt = checkNotNull(delivery.pending)
+        assertFalse(delivery.persist(attempt) { throw IOException("storage unavailable") })
+        assertNull(play.localKey)
+        assertTrue(play.reserveLocalListen())
+        val next = checkNotNull(delivery.pending)
+        delivery.finish(attempt, ListenReceipt.Local(HistoryPlayKey(1, "stale"), 120_000, 60_000))
+        assertEquals(next, delivery.pending)
+        val importedKey = HistoryPlayKey(123, "ab".repeat(16))
+        assertTrue(delivery.persist(next) {
+            // The transaction committed but a policy update arrived before its receipt.
+            play.resetLocalListening()
+            assertEquals(0L, play.localListenedMs)
+            assertFalse(play.localMeter.delivery.reserve())
+            ListenReceipt.Local(importedKey, 120_000, 60_000)
+        })
+        assertEquals(importedKey, play.localKey)
+        for (s in 61L..121L) play.advance(sample(s, s - 61), emptySet(), local = true)
+        assertEquals(60_000L, play.localListenedMs)
+        assertFalse(play.reserveLocalListen())
+
+        val queue = ListenDelivery()
+        repeat(3) {
+            assertTrue(queue.reserve())
+            assertFalse(queue.persist(checkNotNull(queue.pending)) { throw IOException() })
+        }
+        assertFalse(queue.reserve())
+        assertNull(queue.receipt)
+        val rejected = ListenDelivery()
+        assertTrue(rejected.reserve())
+        assertFalse(rejected.persist(checkNotNull(rejected.pending)) { null })
+        assertFalse(rejected.reserve())
+        assertNull(rejected.receipt)
+    }
+
+    @Test fun revokedOrCancelledWritesCannotConfirmAReplacement() = runBlocking {
+        val play = ListeningPlay(sample())
+        for (s in 0L..60L) play.advance(sample(s, s), local = true)
+        assertTrue(play.reserveLocalListen())
+        val old = play.localMeter.delivery
+        val attempt = checkNotNull(old.pending)
+        play.resetLocalListening()
+        assertFalse(old.persist(attempt) { null })
+        old.finish(attempt, ListenReceipt.Local(HistoryPlayKey(1, "old"), 120_000, 60_000))
+        assertNull(play.localKey)
+        assertFalse(play.reserveLocalListen())
+        val destination = ListeningDestination.LISTENBRAINZ
+        assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(destination))
+        val delivery = play.meter(destination).delivery
+        try {
+            delivery.persist(checkNotNull(delivery.pending)) { throw CancellationException() }
+            error("Cancellation was swallowed")
+        } catch (_: CancellationException) {
+            assertNull(delivery.receipt)
+            assertNull(delivery.pending)
+        }
+        play.revoke(destination)
+        assertEquals(0L, play.meter(destination).listenedMs)
+    }
+
+    @Test fun localPositionUsesExactIntegerCeilingWithoutTheCloudCap() {
+        fun qualifies(duration: Long, position: Long, percent: Int): Boolean {
+            val first = sample().copy(durationMs = duration, positionMs = position)
+            return ListeningPlay(first).run {
+                advance(first, local = true)
+                reserveLocalListen(percent)
+            }
+        }
+        assertFalse(qualifies(180_000, 89_999, 50))
+        assertTrue(qualifies(180_000, 90_000, 50))
+        assertFalse(qualifies(600_000, 240_000, 80))
+        assertFalse(qualifies(600_000, 479_999, 80))
+        assertTrue(qualifies(600_000, 480_000, 80))
+        assertFalse(qualifies(0, 0, 1))
+        assertFalse(qualifies(29_999, 29_999, 1))
+        assertFalse(qualifies(30_000, 299, 1))
+        assertTrue(qualifies(30_000, 300, 1))
+        assertFalse(qualifies(30_001, 29_700, 99))
+        assertTrue(qualifies(30_001, 29_701, 99))
+        assertFalse(qualifies(Long.MAX_VALUE, Long.MAX_VALUE / 2, 50))
+        assertTrue(qualifies(Long.MAX_VALUE, Long.MAX_VALUE / 2 + 1, 50))
+        assertFalse(qualifies(30_000, 30_001, 99))
+        assertFalse(qualifies(30_000, 0, 0))
+        assertFalse(qualifies(30_000, 30_000, 100))
+    }
+
+    @Test fun lateStartSeekAndPreferenceChangesKeepOneOriginalEventAndNoSkippedTime() {
+        val first = sample(20, 108)
+        val play = ListeningPlay(first, startedAtMs = 1_735_689_600_456)
+        play.advance(first, local = true)
+        assertTrue(play.reserveLocalListen(90))
+        val event = checkNotNull(first.localEvent(play.startedAtMs, play.startedElapsedMs, play.localListenedMs))
+        assertEquals(1_735_689_600L, event.at)
+        assertEquals(0L, event.listenedMs)
+        val key = HistoryTransferPlay(event).key
+        assertEquals(play.playId, key.event)
+        play.localMeter.delivery.finish(1, ListenReceipt.Local(key, first.durationMs, 0))
+        play.advance(sample(21, 1), local = true)
+        play.advance(sample(22, 108), local = true)
+        assertFalse(play.reserveLocalListen(20))
+        play.resetLocalListening()
+        play.advance(sample(23, 109), local = true)
+        assertFalse(play.reserveLocalListen(90))
+        assertEquals(key, play.localKey)
+        assertNull(play.reserveLocalEvidence())
+        assertFalse(HistoryTransferPlay(event).eligibleForBrainz())
+
+        val seek = ListeningPlay(sample())
+        seek.advance(sample(), local = true)
+        seek.advance(sample(1, 108), local = true)
+        assertFalse(seek.reserveLocalListen(99))
+        seek.interrupt()
+        assertFalse(seek.reserveLocalListen(20))
+        seek.advance(sample(2, 108), local = false)
+        assertFalse(seek.reserveLocalListen(20))
+        seek.advance(sample(3, 108), local = true)
+        assertTrue(seek.reserveLocalListen(20))
+        assertEquals(0L, seek.localListenedMs)
+        assertEquals(ListeningUpdate.NOW_PLAYING, seek.reserveUpdate(ListeningDestination.LISTENBRAINZ))
+    }
+
+    @Test fun earlyCaptureUpgradesOnlyAtRealHalfEvenIfReceiptArrivesAfterPlayback() = runBlocking {
+        for (late in listOf(false, true)) {
+            val start = sample().copy(durationMs = 180_000)
+            val play = ListeningPlay(start)
+            fun advance(s: Long) = play.advance(sample(s, s).copy(durationMs = start.durationMs), emptySet(), true)
+            for (s in 0L..36L) advance(s)
+            assertTrue(play.reserveLocalListen(20))
+            val saved = ListenReceipt.Local(HistoryPlayKey(42, "ab".repeat(16)), start.durationMs, play.localListenedMs)
+            assertEquals(36_000L, saved.listenedMs)
+            if (!late) play.localMeter.delivery.finish(1, saved)
+            for (s in 37L..89L) advance(s)
+            assertNull(play.reserveLocalEvidence())
+            advance(90)
+            if (late) {
+                play.interrupt()
+                assertNull(play.reserveLocalEvidence())
+                play.localMeter.delivery.finish(1, saved)
+            }
+            val evidence = checkNotNull(play.reserveLocalEvidence())
+            assertEquals(saved.copy(listenedMs = 90_000), evidence)
+            assertNull(play.reserveLocalEvidence())
+            assertFalse(play.evidenceDelivery.persist(1) { throw IOException("busy") })
+            assertEquals(evidence, play.reserveLocalEvidence())
+            assertTrue(play.evidenceDelivery.persist(2) { evidence })
+            assertNull(play.reserveLocalEvidence())
+            assertFalse(play.reserveLocalListen(1))
+            assertEquals(0L, play.meter(ListeningDestination.LISTENBRAINZ).listenedMs)
+        }
+    }
+
+    @Test fun cloudCanQualifyBeforeTheLocalThresholdWithoutASecondEvidenceWrite() {
+        val play = ListeningPlay(sample())
+        for (s in 0L..60L) play.advance(sample(s, s), local = true)
+        assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
+        assertFalse(play.reserveLocalListen(80))
+        for (s in 61L..96L) play.advance(sample(s, s), local = true)
+        assertTrue(play.reserveLocalListen(80))
+        play.localMeter.delivery.finish(1, ListenReceipt.Local(HistoryPlayKey(1, "key"), 120_000, play.localListenedMs))
+        assertNull(play.reserveLocalEvidence())
+        assertNull(play.reserveUpdate(ListeningDestination.LISTENBRAINZ))
+    }
+
+    @Test fun doubleSpeedWrapCanSupplyTheLastRealSecondOfEvidence() {
+        val start = sample().copy(durationMs = 30_000, speed = 2f)
+        val play = ListeningPlay(start)
+        for (s in 0L..3L) play.advance(start.copy(positionMs = s * 2_000, sampledAtMs = s * 1_000), local = true)
+        assertTrue(play.reserveLocalListen(20))
+        val key = HistoryPlayKey(42, "ab".repeat(16))
+        play.localMeter.delivery.finish(1, ListenReceipt.Local(key, start.durationMs, play.localListenedMs))
+        for (s in 4L..14L) play.advance(start.copy(positionMs = s * 2_000, sampledAtMs = s * 1_000), local = true)
+        assertNull(play.reserveLocalEvidence())
+        val wrap = start.copy(sampledAtMs = 15_000)
+        assertTrue(play.isNaturalRepeat(wrap))
+        val next = play.repeatAt(wrap, 15_000, emptySet(), true, 0)
+        assertEquals(ListenReceipt.Local(key, 30_000, 15_000), play.reserveLocalEvidence())
+        assertNull(next.reserveLocalEvidence())
+    }
+
+    @Test fun onlyVerifiedWrapCompletesTheOldPlaysLastPercent() {
+        val start = sample().copy(durationMs = 30_000)
+        val play = ListeningPlay(start, startedAtMs = 123_000)
+        for (s in 0L..29L) play.advance(sample(s, s).copy(durationMs = start.durationMs), local = true)
+        assertFalse(play.reserveLocalListen(99))
+        val wrap = start.copy(sampledAtMs = 30_000)
+        assertFalse(play.isNaturalRepeat(wrap.copy(title = "Skipped to another track", mediaId = "next")))
+        assertFalse(play.isNaturalRepeat(wrap.copy(sampledAtMs = 34_000)))
+        assertFalse(play.isNaturalRepeat(wrap.copy(sampledAtMs = 29_100)))
+        assertTrue(play.isNaturalRepeat(wrap))
+        val next = play.repeatAt(wrap, 153_000, emptySet(), true, 0)
+        assertTrue(play.reserveLocalListen(99))
+        assertFalse(play.reserveLocalListen(99))
+        assertEquals(123_000L, play.startedAtMs)
+        assertEquals(30_000L, play.localListenedMs)
+        assertFalse(next.reserveLocalListen(99))
+        assertFalse(next.playId == play.playId)
+        next.advance(wrap.copy(positionMs = 29_000, sampledAtMs = 59_000), local = true)
+        next.interrupt()
+        assertFalse(next.isNaturalRepeat(wrap.copy(sampledAtMs = 60_000)))
+        assertFalse(next.reserveLocalListen(99))
     }
 
     private fun sample(second: Long = 0, positionSeconds: Long = 0) = ListeningSample(

@@ -29,18 +29,34 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -53,6 +69,7 @@ import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.LocalAvatarCropPreview
+import com.example.islandlyrics.feature.lastfm.LocalListeningConfirmation
 import com.example.islandlyrics.feature.lastfm.firstAvatarGlyph
 import com.example.islandlyrics.feature.lastfm.historyTransferCloudPlanLines
 import com.example.islandlyrics.feature.lastfm.historyTransferResultLines
@@ -60,6 +77,7 @@ import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningCount
 import com.example.islandlyrics.feature.lastfm.rememberHistoryTransferPicker
 import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
+import com.example.islandlyrics.feature.lastfm.rememberLocalProgressEditor
 import com.example.islandlyrics.integration.scrobble.HistoryTransferDirection
 import com.example.islandlyrics.ui.miuix.blur.BlurOverlayIconDropdownMenu
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurBottomSheet
@@ -70,7 +88,9 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -132,29 +152,74 @@ internal fun MiuixLocalRankMenu(
 }
 
 @Composable
+internal fun MiuixLocalPlaybackProgressRow(state: ListeningSyncSettingsState) {
+    val editor = rememberLocalProgressEditor(state)
+    val label = stringResource(R.string.local_listening_progress, editor.value)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(label, style = MiuixTheme.textStyles.body1, modifier = Modifier.alpha(if (editor.enabled) 1f else 0.38f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = { state.updateLocalProgressPercent(editor.value - 1) },
+                enabled = editor.enabled && editor.value > 1,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(rememberVectorPainter(Icons.Filled.Remove), stringResource(R.string.local_listening_progress_decrease))
+            }
+            Slider(
+                value = editor.value.toFloat(),
+                onValueChange = editor::preview,
+                onValueChangeFinished = editor::finish,
+                enabled = editor.enabled,
+                valueRange = 1f..99f,
+                steps = 97,
+                showKeyPoints = false,
+                modifier = editor.sliderModifier(label).weight(1f),
+            )
+            IconButton(
+                onClick = { state.updateLocalProgressPercent(editor.value + 1) },
+                enabled = editor.enabled && editor.value < 99,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(rememberVectorPainter(Icons.Filled.Add), stringResource(R.string.local_listening_progress_increase))
+            }
+        }
+        TextButton(
+            text = stringResource(R.string.local_listening_progress_reset, editor.default),
+            onClick = { state.updateLocalProgressPercent(editor.default) },
+            enabled = editor.enabled && editor.value != editor.default,
+        )
+    }
+}
+
+@Composable
 internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
     if (state.mergeState.hasActiveDialog) {
         MiuixLocalMergeModals(state.mergeState)
-        return
     }
-    val overlay = state.overlay ?: return
-    if (overlay == ListeningSyncOverlay.HISTORY_TRANSFER || overlay == ListeningSyncOverlay.LOCAL_PROFILE) return
-    if (overlay == ListeningSyncOverlay.LOCAL_SETTINGS) {
-        val context = LocalContext.current
-        val related = LocalRelatedSettingsNavigator.current
-        val summary = state.mergeState.summary
-        val mergeSubtitle = if (summary.manualGroupCount > 0 || summary.suggestionCount > 0) {
-            stringResource(R.string.local_merge_summary, summary.manualGroupCount, summary.suggestionCount)
-        } else stringResource(R.string.local_merge_summary_empty)
-        MiuixBlurBottomSheet(
-            show = true,
-            title = stringResource(R.string.local_listening_settings),
-            insideMargin = DpSize(12.dp, 16.dp),
-            onDismissRequest = state::closeOverlay,
+
+    val context = LocalContext.current
+    val related = LocalRelatedSettingsNavigator.current
+    val overlay = state.overlay
+    val summary = state.mergeState.summary
+    val mergeSubtitle = if (summary.manualGroupCount > 0 || summary.suggestionCount > 0) {
+        stringResource(R.string.local_merge_summary, summary.manualGroupCount, summary.suggestionCount)
+    } else stringResource(R.string.local_merge_summary_empty)
+
+    MiuixBlurBottomSheet(
+        show = overlay == ListeningSyncOverlay.LOCAL_SETTINGS,
+        title = stringResource(R.string.local_listening_settings),
+        insideMargin = DpSize(16.dp, 16.dp),
+        onDismissRequest = state::closeOverlay,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).exclude(WindowInsets.ime)),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                val localAvatar = rememberLocalProfileAvatar(state.localAvatarRevision)
-                val avatarInitial = firstAvatarGlyph(state.localProfileName)
+            val localAvatar = rememberLocalProfileAvatar(state.localAvatarRevision)
+            val avatarInitial = firstAvatarGlyph(state.localProfileName)
+            MiuixSheetGroup {
                 ArrowPreference(
                     title = stringResource(R.string.local_listening_profile_title),
                     summary = state.localProfileName ?: stringResource(R.string.local_listening_profile_summary_default),
@@ -198,12 +263,28 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
                     },
                     onClick = { state.openLocalProfile(returnToSettings = true) },
                 )
+            }
+
+            MiuixSheetGroup {
                 SwitchPreference(
                     title = stringResource(R.string.local_listening_enable),
                     summary = state.deviceHint?.let { stringResource(it) },
                     checked = state.localSelected,
                     onCheckedChange = state::setLocalRecording,
                 )
+                MiuixLocalPlaybackProgressRow(state)
+                ArrowPreference(
+                    title = stringResource(R.string.listening_sync_player_permissions),
+                    summary = stringResource(R.string.local_listening_players_hint),
+                    onClick = {
+                        state.closeOverlay()
+                        if (related != null) related(SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES))
+                        else state.openPlayerPermissions(context)
+                    },
+                )
+            }
+
+            MiuixSheetGroup {
                 SwitchPreference(
                     title = stringResource(R.string.local_listening_auto_normalize),
                     summary = stringResource(R.string.local_listening_auto_normalize_summary),
@@ -223,55 +304,77 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
                     summary = mergeSubtitle,
                     onClick = { state.openLocalMergeManager() },
                 )
-                ArrowPreference(
-                    title = stringResource(R.string.listening_sync_player_permissions),
-                    summary = stringResource(R.string.local_listening_players_hint),
-                    onClick = {
-                        state.closeOverlay()
-                        if (related != null) related(SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES))
-                        else state.openPlayerPermissions(context)
-                    },
-                )
+            }
+
+            MiuixSheetGroup {
                 ArrowPreference(
                     title = stringResource(R.string.history_transfer_title),
                     enabled = !state.busy,
                     onClick = state::openTransfer,
                 )
-                Text(stringResource(R.string.local_listening_data_help), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                TextButton(text = stringResource(R.string.local_listening_clear), onClick = state::requestLocalClear,
-                    enabled = state.canClearLocal, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error))
             }
+
+            Text(
+                text = stringResource(R.string.local_listening_data_help),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+
+            TextButton(
+                text = stringResource(R.string.local_listening_clear),
+                onClick = state::requestLocalClear,
+                enabled = state.canClearLocal,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error),
+            )
         }
-        return
     }
 
-    val confirm = state.localConfirmation ?: return
-    val showKeepRules = overlay == ListeningSyncOverlay.LOCAL_CLEAR_CONFIRM
-    MiuixBlurDialog(
-        show = true,
-        title = stringResource(confirm.title),
-        summary = confirm.description(),
-        onDismissRequest = state::closeOverlay,
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (showKeepRules) {
-                CheckboxPreference(
-                    title = stringResource(R.string.local_listening_keep_merge_rules),
-                    checked = state.keepMergeRulesOnClear,
-                    onCheckedChange = { state.keepMergeRulesOnClear = it },
+    val confirm = state.localConfirmation
+    var retainedConfirm by remember { mutableStateOf<LocalListeningConfirmation?>(null) }
+    var retainedKeepRules by remember { mutableStateOf(false) }
+    if (confirm != null) {
+        retainedConfirm = confirm
+        retainedKeepRules = overlay == ListeningSyncOverlay.LOCAL_CLEAR_CONFIRM
+    }
+    val activeConfirm = confirm ?: retainedConfirm
+    if (activeConfirm != null) {
+        MiuixBlurDialog(
+            show = confirm != null,
+            title = stringResource(activeConfirm.title),
+            summary = activeConfirm.description(),
+            onDismissRequest = state::closeOverlay,
+            onDismissFinished = {
+                if (state.localConfirmation == null) {
+                    retainedConfirm = null
+                }
+            },
+        ) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (retainedKeepRules) {
+                    CheckboxPreference(
+                        title = stringResource(R.string.local_listening_keep_merge_rules),
+                        checked = state.keepMergeRulesOnClear,
+                        onCheckedChange = { state.keepMergeRulesOnClear = it },
+                    )
+                }
+                TextButton(
+                    text = stringResource(activeConfirm.action),
+                    onClick = activeConfirm.onConfirm,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = if (activeConfirm.destructive) {
+                        ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
+                    } else {
+                        ButtonDefaults.textButtonColorsPrimary()
+                    },
+                )
+                TextButton(
+                    text = stringResource(android.R.string.cancel),
+                    onClick = state::closeOverlay,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            TextButton(
-                text = stringResource(confirm.action),
-                onClick = confirm.onConfirm,
-                modifier = Modifier.fillMaxWidth(),
-                colors = if (confirm.destructive) ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
-                    else ButtonDefaults.textButtonColorsPrimary(),
-            )
-            TextButton(text = stringResource(android.R.string.cancel), onClick = state::closeOverlay,
-                modifier = Modifier.fillMaxWidth())
         }
     }
 }

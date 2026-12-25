@@ -55,6 +55,8 @@ internal class ListeningFootprintStore private constructor(private val context: 
     private val mutableLocalRevision = MutableStateFlow(0L)
     val localRevision = mutableLocalRevision.asStateFlow()
     private val captureGeneration = AtomicLong()
+    // An imported row keeps its own key. Retain just the last merge for a repeated capture call.
+    private var lastMergedCapture: Pair<HistoryPlayKey, HistoryPlayKey>? = null
     val localCaptureGeneration: Long get() = captureGeneration.get()
 
     private inline fun <T> locked(scope: ListeningHistoryScope, block: () -> T): T =
@@ -298,9 +300,41 @@ internal class ListeningFootprintStore private constructor(private val context: 
         calendar: FootprintCalendar,
         config: LocalCanonicalConfig = currentLocalConfig(),
         allowed: () -> Boolean,
+    ): Boolean = captureDevice(event, generation, calendar, config, allowed)?.changed == true
+
+    fun captureDevice(
+        event: LocalListeningEvent,
+        generation: Long,
+        calendar: FootprintCalendar,
+        config: LocalCanonicalConfig = currentLocalConfig(),
+        allowed: () -> Boolean,
+    ): LocalCapture? = writeDeviceLocked {
+        if (generation != localCaptureGeneration || !allowed()) return@writeDeviceLocked null
+        val key = HistoryTransferPlay(event).key
+        val merged = lastMergedCapture?.takeIf { it.first == key }?.second
+        var capture: LocalCapture? = null
+        mutateDevice(event.at, calendar, config) {
+            capture = captureLocalListen(event, config, key, merged)
+            capture?.changed == true
+        }
+        // Only expose a key after the transaction has committed.
+        capture?.also { if (it.key != key && it.changed) lastMergedCapture = key to it.key }
+    }
+
+    fun updateDeviceEvidence(
+        key: HistoryPlayKey,
+        player: String,
+        listenedMs: Long,
+        generation: Long,
+        allowed: () -> Boolean,
     ): Boolean = writeDeviceLocked {
-        if (generation != localCaptureGeneration || !allowed()) return@writeDeviceLocked false
-        mutateDevice(event.at, calendar, config) { absorbImportedCapture(event) || appendLocalListen(event, config) }
+        if (generation != localCaptureGeneration || !deviceFile.isFile || !allowed()) return@writeDeviceLocked false
+        // Evidence alone does not change listening counts, groups or chart aggregates.
+        val changed = openLocalHistory(deviceFile, currentLocalConfig()).use { db ->
+            db.updateLocalEvidence(key, player, listenedMs)
+        }
+        if (changed) mutableLocalRevision.value++
+        changed
     }
 
     fun importDevice(
@@ -414,6 +448,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
         } else {
             deleteListeningDatabase(deviceFile)
         }
+        lastMergedCapture = null
         captureGeneration.incrementAndGet()
         (++mutableLocalRevision.value)
     }
@@ -485,6 +520,7 @@ internal class ListeningFootprintStore private constructor(private val context: 
             ) {
                 openLocalHistory(deviceFile, config).use { check(it.listeningTotalCount() == count) }
             }
+            lastMergedCapture = null
             captureGeneration.incrementAndGet()
             mutableLocalRevision.value++
             count

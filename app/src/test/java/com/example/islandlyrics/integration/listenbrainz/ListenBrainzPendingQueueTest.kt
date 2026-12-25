@@ -46,9 +46,9 @@ class ListenBrainzPendingQueueTest {
         val song = entry.copy(track = entry.track.copy(title = "Gemini"), durationMs = 30_000L)
         val ad = song.copy(track = song.track.copy(artist = "广告 • 第 2 个，共 3 个"))
         val queue = open()
-        queue.enqueue(user, ad)
+        assertTrue(!queue.enqueue(user, ad))
         assertTrue(directory.root.listFiles()!!.isEmpty())
-        queue.enqueue(user, song)
+        assertTrue(queue.enqueue(user, song))
 
         // Recreate an older installation's pending file alongside a real song with the same title.
         val accountDir = directory.root.listFiles()!!.single()
@@ -104,6 +104,15 @@ class ListenBrainzPendingQueueTest {
         reopened.process(user, entry.id, { false }, { error("Player authorization was revoked") },
             { error("Player authorization was revoked") }, { error("Player authorization was revoked") })
         assertEquals(listOf(entry, next), reopened.records(user))
+    }
+
+    @Test fun enqueueAcknowledgesExistingDurableEntryWithoutResettingItsPhase() {
+        val pending = entry.copy(phase = PendingListenPhase.UNCONFIRMED, attempts = 2, retryAt = now + 30)
+        assertTrue(open().enqueue(user, pending))
+        val reopened = open()
+        assertTrue(reopened.enqueue(user, entry))
+        assertEquals(pending, reopened.records(user).single())
+        assertEquals(0L, reopened.revision.value)
     }
 
     @Test fun acceptanceKeepsTheEntryUntilTheExactListenIsReadAndSaved() = runBlocking {

@@ -23,6 +23,24 @@ class ListeningHistoryTransferTest {
         assertTrue(ListeningRecord(song, at).asHistoryTransferPlay(scope).event.hasTransferMetadata())
     }
 
+    @Test fun localProgressNeverSubstitutesForListeningEvidenceOrTheLegacyPairOfNulls() {
+        val event = play("Track", at, 1).event
+        fun restored(duration: Long?, listened: Long?, player: String? = "player") =
+            HistoryTransferPlay(event.copy(durationMs = duration, listenedMs = listened, playerPackage = player))
+                .toTransferJson().toTransferPlay()
+        assertTrue(restored(null, null).eligibleForBrainz())
+        assertFalse(restored(null, null, null).eligibleForBrainz())
+        assertFalse(restored(null, 90_000).eligibleForBrainz())
+        assertFalse(restored(180_000, null).eligibleForBrainz())
+        assertFalse(restored(180_000, 0).eligibleForBrainz())
+        assertFalse(restored(180_000, 36_000).eligibleForBrainz())
+        assertFalse(restored(180_000, 89_999).eligibleForBrainz())
+        val qualified = restored(180_000, 90_000)
+        assertTrue(qualified.eligibleForBrainz())
+        assertFalse(qualified.copy(fromBrainz = true).eligibleForBrainz())
+        assertTrue(restored(600_000, 240_000).eligibleForBrainz())
+    }
+
     @Test fun appleImportSkipsAdCountersButKeepsShortSongsWithTheSameTitle() {
         val activity = """
             Event Start Timestamp,Song Name,Artist Name,Play Duration Milliseconds,Media Duration In Milliseconds

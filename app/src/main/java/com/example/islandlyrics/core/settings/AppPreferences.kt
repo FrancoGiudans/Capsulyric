@@ -183,6 +183,7 @@ object AppPreferences {
         const val LASTFM_ENABLED = "lastfm_enabled"
         const val LISTENING_SYNC_ENABLED = "listening_sync_enabled"
         const val LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
+        const val LOCAL_LISTENING_PROGRESS_PERCENT = "local_listening_progress_percent"
         const val LOCAL_LISTENING_ENABLED = "local_listening_enabled"
         const val LOCAL_LISTENING_AUTO_NORMALIZE = "local_listening_auto_normalize"
         const val LOCAL_LISTENING_SPLIT_ARTISTS = "local_listening_split_artists"
@@ -196,6 +197,7 @@ object AppPreferences {
     }
 
     object Defaults {
+        const val LOCAL_LISTENING_PROGRESS_PERCENT = 50
         const val NOTIFICATION_ACTIONS_STYLE = "disabled"
         const val NOTIFICATION_CLICK_STYLE = "default"
         const val LIVE_UPDATE_SHOW_PROGRESS_BAR = true
@@ -357,6 +359,13 @@ object AppPreferences {
 
     fun isListenBrainzEnabled(prefs: SharedPreferences): Boolean =
         prefs.getBoolean(Keys.LISTENBRAINZ_ENABLED, false)
+
+    internal fun localListeningProgressPercent(prefs: SharedPreferences): Int = try {
+        prefs.getInt(Keys.LOCAL_LISTENING_PROGRESS_PERCENT, Defaults.LOCAL_LISTENING_PROGRESS_PERCENT)
+            .takeIf { it in 1..99 } ?: Defaults.LOCAL_LISTENING_PROGRESS_PERCENT
+    } catch (_: ClassCastException) {
+        Defaults.LOCAL_LISTENING_PROGRESS_PERCENT
+    }
 
     fun localListening(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(LOCAL_LISTENING_NAME, Context.MODE_PRIVATE)

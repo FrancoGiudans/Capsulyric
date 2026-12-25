@@ -84,9 +84,13 @@ internal class ListenBrainzPendingQueue(
             .sortedBy(PendingListenBrainzListen::listenedAt)
 
     @Synchronized
-    fun enqueue(user: String, listen: PendingListenBrainzListen) {
-        if (isListeningAdvertisement(listen.track.artist)) return
-        if (!file(user, listen.id).isFile) write(user, listen)
+    fun enqueue(user: String, listen: PendingListenBrainzListen): Boolean {
+        if (isListeningAdvertisement(listen.track.artist)) return false
+        val target = file(user, listen.id)
+        // Reading validates both the legacy format and the event id. Never reset an existing phase.
+        if (target.isFile) return read(target) != null
+        write(user, listen)
+        return true
     }
 
     suspend fun <T> withHistoryDelivery(block: suspend () -> T): T = delivery.withLock { block() }
@@ -213,7 +217,7 @@ internal class ListenBrainzPendingQueue(
 
     private fun writeAtomically(file: File, json: JSONObject) {
         val directory = requireNotNull(file.parentFile)
-        check(directory.isDirectory || directory.mkdirs())
+        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) throw java.io.IOException("Queue unavailable")
         val staging = File(directory, "${file.name}.new")
         try {
             staging.outputStream().use { stream ->

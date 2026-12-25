@@ -499,17 +499,46 @@ internal fun SQLiteDatabase.applyHistoryTransfer(
     return counts
 }
 
-internal fun SQLiteDatabase.absorbImportedCapture(event: LocalListeningEvent): Boolean {
-    val candidates = nearTransferPlays(event.at, radius = 0)
-        .filter { compatibleHistoryTrack(event, it.event) }
-    val target = candidates.singleOrNull()?.takeIf { it.event.playerPackage == null } ?: return false
-    if (historySourceLinks(target.key).none { it.second }) return false
+/** The live capture may have been attached to an imported row with a different primary key. */
+internal data class LocalCapture(val key: HistoryPlayKey, val changed: Boolean)
+
+internal fun SQLiteDatabase.captureLocalListen(
+    event: LocalListeningEvent,
+    config: LocalCanonicalConfig,
+    key: HistoryPlayKey = HistoryTransferPlay(event).key,
+    merged: HistoryPlayKey? = null,
+): LocalCapture? {
+    val nearby = nearTransferPlays(event.at, radius = 0)
+    val existing = nearby.firstOrNull { it.key == (merged ?: key) }
+    if (existing != null) {
+        if (existing.event.playerPackage != event.playerPackage || !compatibleHistoryTrack(existing.event, event)) return null
+        return LocalCapture(existing.key, changed = false)
+    }
+    if (merged != null) return null // The merged row was deleted. Never recreate it from a retry.
+
+    val target = nearby.filter { compatibleHistoryTrack(event, it.event) }
+        .singleOrNull()?.takeIf { it.event.playerPackage == null }
+    if (target == null || historySourceLinks(target.key).none { it.second }) {
+        return if (appendLocalListen(event, config)) LocalCapture(key, changed = true) else null
+    }
     execSQL("""UPDATE history_plays SET player_package = ?, duration_ms = COALESCE(duration_ms, ?),
         listened_ms = MAX(COALESCE(listened_ms, 0), COALESCE(?, 0))
         WHERE at = ? AND event = ?""",
         arrayOf(event.playerPackage, event.durationMs, event.listenedMs, target.at, target.event.event))
-    return true
+    return LocalCapture(target.key, changed = true)
 }
+
+internal fun SQLiteDatabase.updateLocalEvidence(key: HistoryPlayKey, player: String, listenedMs: Long): Boolean =
+    compileStatement("""UPDATE history_plays SET listened_ms = ?
+        WHERE at = ? AND event = ? AND player_package = ? AND duration_ms IS NOT NULL
+        AND (listened_ms IS NULL OR listened_ms < ?)""").use {
+        it.bindLong(1, listenedMs)
+        it.bindLong(2, key.at)
+        it.bindBlob(3, key.event.historyHexBytes())
+        it.bindString(4, player)
+        it.bindLong(5, listenedMs)
+        it.executeUpdateDelete() == 1
+    }
 
 private data class PlayPosition(val at: Long, val event: String) {
     val sql get() = "($at, X'$event')"

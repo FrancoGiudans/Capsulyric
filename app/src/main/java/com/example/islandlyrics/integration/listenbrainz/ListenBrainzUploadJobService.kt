@@ -81,12 +81,16 @@ internal class ListenBrainzUploads private constructor(private val context: Cont
     private fun eligible(entry: PendingListenBrainzListen): Boolean = entry.phase != PendingListenPhase.REJECTED &&
         ParserRuleHelper.getRuleForPackage(context, entry.playerPackage)?.useListenBrainzScrobble == true
 
-    suspend fun enqueue(
+    fun enqueue(account: ListenBrainzSecureStore.Account, entry: PendingListenBrainzListen): Boolean {
+        if (currentAccount() != account || !eligible(entry)) return false
+        return pending.enqueue(requireNotNull(account.userName), entry)
+    }
+
+    suspend fun deliverQueued(
         account: ListenBrainzSecureStore.Account,
         entry: PendingListenBrainzListen,
         onAccepted: () -> Unit,
     ) {
-        pending.enqueue(requireNotNull(account.userName), entry)
         schedule(replace = true)
         if (hasValidatedNetwork()) deliver(account, entry.id, api, onAccepted)
     }

@@ -41,12 +41,13 @@ internal class LastFmScrobbleManager(context: Context) {
         sample: ListeningSample,
         update: ListeningUpdate,
         startedAt: Long,
-    ) {
+    ): Boolean {
         val track = LastFmTrack(sample.title, sample.artist, durationSeconds = sample.durationMs / 1_000)
         val result = when (update) {
             ListeningUpdate.NOW_PLAYING -> api.updateNowPlaying(credentials, track)
             ListeningUpdate.LISTEN -> api.scrobble(credentials, track, startedAt)
         }
         result.onFailure { AppLogger.getInstance().e("LastFm", "Last.fm submission failed") }
+        return result.isSuccess
     }
 }

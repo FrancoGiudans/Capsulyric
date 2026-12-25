@@ -28,11 +28,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.core.content.edit
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
@@ -93,6 +100,7 @@ import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -166,6 +174,54 @@ internal enum class ListeningSyncOverlay {
     ACCOUNT, CREDENTIALS, DISCONNECT, HISTORY_CONSENT,
     LOCAL_SETTINGS, LOCAL_PROFILE, LOCAL_DELETE, LOCAL_CLEAR, LOCAL_CLEAR_CONFIRM, LOCAL_MERGE_MANAGER,
     HISTORY_TRANSFER,
+}
+
+@Composable
+internal fun rememberLocalProgressEditor(state: ListeningSyncSettingsState) =
+    remember(state, state.localSelected, state.localProgressPercent) { LocalProgressEditor(state) }
+
+internal class LocalProgressEditor(private val state: ListeningSyncSettingsState) {
+    val enabled = state.localSelected
+    val default = AppPreferences.Defaults.LOCAL_LISTENING_PROGRESS_PERCENT
+    private val saved = state.localProgressPercent
+    var value by mutableIntStateOf(saved)
+        private set
+    private var awaitingRelease = false
+
+    fun preview(raw: Float) {
+        value = raw.roundToInt().coerceIn(1, 99)
+    }
+
+    fun finish() {
+        if (enabled && !awaitingRelease && state.localProgressPercent == saved) state.updateLocalProgressPercent(value)
+        value = state.localProgressPercent
+        awaitingRelease = false
+    }
+
+    fun sliderModifier(label: String) = Modifier
+        // Both sliders can call onValueChangeFinished on cancellation. Observe release only;
+        // the library owns all gesture handling, snapping and haptics.
+        .pointerInput(this) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    when (event.type) {
+                        PointerEventType.Press -> awaitingRelease = true
+                        PointerEventType.Release -> awaitingRelease = event.changes.any { it.isConsumed }
+                    }
+                }
+            }
+        }
+        .semantics {
+            stateDescription = label
+            if (enabled) setProgress { raw ->
+                val next = raw.roundToInt().coerceIn(1, 99)
+                if (next == value) false else {
+                    state.updateLocalProgressPercent(next)
+                    true
+                }
+            }
+        }
 }
 
 @Composable
@@ -303,6 +359,7 @@ internal fun rememberListeningSyncSettingsState(targetItemKey: String? = null): 
             if (key == null || key == AppPreferences.Keys.LISTENING_SYNC_ENABLED ||
                 key == AppPreferences.Keys.LASTFM_ENABLED || key == AppPreferences.Keys.LISTENBRAINZ_ENABLED ||
                 key == OfflineModeManager.KEY_FULLY_OFFLINE_MODE || key == AppPreferences.Keys.LOCAL_LISTENING_ENABLED ||
+                key == AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT ||
                 key == AppPreferences.Keys.LOCAL_LISTENING_AUTO_NORMALIZE || key == AppPreferences.Keys.LOCAL_LISTENING_SPLIT_ARTISTS ||
                 key == AppPreferences.Keys.LOCAL_LISTENING_USERNAME || key == AppPreferences.Keys.LOCAL_LISTENING_AVATAR_REV ||
                 key == AppPreferences.Keys.PARSER_RULES_JSON || key == "service_enabled"
@@ -425,6 +482,8 @@ internal class ListeningSyncSettingsState(
     var localPreferenceRevision by mutableIntStateOf(0)
         private set
     var localSelected by mutableStateOf(device.enabled)
+        private set
+    var localProgressPercent by mutableIntStateOf(AppPreferences.localListeningProgressPercent(prefs))
         private set
     var localAutoNormalize by mutableStateOf(device.autoNormalizeEnabled)
         private set
@@ -636,11 +695,18 @@ internal class ListeningSyncSettingsState(
         lastFmSelected = AppPreferences.isLastFmEnabled(prefs)
         listenBrainzSelected = AppPreferences.isListenBrainzEnabled(prefs)
         localSelected = device.enabled
+        localProgressPercent = AppPreferences.localListeningProgressPercent(prefs)
         localAutoNormalize = device.autoNormalizeEnabled
         localSplitArtists = device.splitArtistsEnabled
         localProfileName = device.profileUserName
         localAvatarRevision = device.avatarRevision
         localPreferenceRevision++
+    }
+
+    fun updateLocalProgressPercent(value: Int) {
+        if (!device.enabled || value !in 1..99 || value == localProgressPercent) return
+        prefs.edit { putInt(AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT, value) }
+        localProgressPercent = value
     }
 
     fun setSyncEnabled(value: Boolean) {
