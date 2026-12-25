@@ -43,6 +43,7 @@ import com.example.islandlyrics.integration.scrobble.prepareListeningDatabase
 import com.example.islandlyrics.integration.scrobble.readListeningManifest
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.rules.ParserRuleHelper
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsDisplayConfig
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -83,6 +84,10 @@ object SettingsBackupManager {
     private val FILE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HH_mm_ss", Locale.US)
     private val supportedSensitiveItemIds = setOf(
         SENSITIVE_LASTFM_ID, SENSITIVE_APPLE_MUSIC_ID, SENSITIVE_LISTENBRAINZ_ID
+    )
+    private val floatingLineKeys = setOf(
+        FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE, FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE,
+        FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES, FloatingLyricsDisplayConfig.KEY_SHOW_NEIGHBOR_LINE
     )
 
     private suspend fun <T> runCatchingSuspend(block: suspend () -> T): Result<T> {
@@ -789,6 +794,7 @@ object SettingsBackupManager {
         var ordinaryPreferenceWritten = false
         var restoredLastFmEnabled: Boolean? = null
         var hasListeningSyncEnabled = false
+        val restoredLineKeys = mutableSetOf<String>()
         var availableParserJson: String? = null
         var importedParserJson: String? = null
         var parserRulesStoredAsPreference = false
@@ -810,6 +816,7 @@ object SettingsBackupManager {
                 }
             } else if (applyValue(editor, key, value)) {
                 count += 1
+                if (key in floatingLineKeys) restoredLineKeys += key
                 if (key != PREF_PARSER_RULE_TEMPLATE) ordinaryPreferenceWritten = true
                 if (key == AppPreferences.Keys.LISTENING_SYNC_ENABLED) {
                     hasListeningSyncEnabled = true
@@ -880,6 +887,11 @@ object SettingsBackupManager {
 
         if (restoredLastFmEnabled == true && !hasListeningSyncEnabled) {
             editor.putBoolean(AppPreferences.Keys.LISTENING_SYNC_ENABLED, true)
+        }
+        // Let the normal preference reader migrate the backup in isolation. A newer local primary
+        // or priority list would otherwise override the imported choices before duplicate removal.
+        if (restoredLineKeys.isNotEmpty() && FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE !in restoredLineKeys) {
+            (floatingLineKeys - restoredLineKeys).forEach { editor.remove(it) }
         }
         editor.apply()
 

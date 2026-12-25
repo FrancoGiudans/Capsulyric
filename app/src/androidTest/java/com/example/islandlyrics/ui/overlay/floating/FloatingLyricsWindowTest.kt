@@ -384,13 +384,16 @@ class FloatingLyricsWindowTest {
         render(LyricPresentation(currentLine = third, previousLine = second, currentLineIndex = 2))
         assertEquals("Third", upper.text.toString())
         assertEquals(Color.WHITE, upper.currentTextColor)
+        assertEquals(Gravity.START, upper.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+        assertEquals(View.INVISIBLE, view.getChildAt(1).visibility)
         render(LyricPresentation(currentLine = first, nextLine = second, currentLineIndex = 0))
+        assertEquals(View.VISIBLE, view.getChildAt(1).visibility)
         assertEquals("First", upper.text.toString())
         assertEquals("Second", lower.text.toString())
     }
 
     @Test
-    fun alternatingLayoutReturnsToCenteredOriginalWhenThereIsNoNextLineToDisplay() = onMain {
+    fun alternatingLayoutKeepsBothSlotsForRepeatsAndTheLastLine() = onMain {
         val view = FloatingLyricsContentView(context)
         val upper = (view.getChildAt(0) as ViewGroup).getChildAt(1) as TextView
         val lower = (view.getChildAt(1) as ViewGroup).getChildAt(1) as TextView
@@ -405,9 +408,15 @@ class FloatingLyricsWindowTest {
         )
         fun render(value: LyricPresentation, display: FloatingLyricsDisplayConfig = config) {
             view.render(UIState(lyricPresentation = value), style, display, Color.WHITE, "")
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(1_000, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
         }
 
         render(frame)
+        val twoLineHeight = view.measuredHeight
+        assertTrue(twoLineHeight > 0)
         assertEquals("Current", lower.text.toString())
         assertEquals("Next", upper.text.toString())
         render(frame.copy(currentLine = current.copy(translation = "Translation")), config.copy(secondary = FloatingLyricsTextMode.TRANSLATION))
@@ -421,8 +430,10 @@ class FloatingLyricsWindowTest {
         val duplicate = frame.copy(currentLine = current.copy(translation = "Next"))
         render(duplicate, translated)
         assertEquals("Next", upper.text.toString())
-        assertEquals(Gravity.CENTER_HORIZONTAL, upper.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
-        assertEquals(View.GONE, view.getChildAt(1).visibility)
+        assertEquals("Next", lower.text.toString())
+        assertEquals(View.VISIBLE, view.getChildAt(0).visibility)
+        assertEquals(View.VISIBLE, view.getChildAt(1).visibility)
+        assertEquals(twoLineHeight, view.measuredHeight)
         render(duplicate.copy(nextLine = LyricPresentation.DisplayLine("Next", translation = "Another")), translated)
         assertEquals(View.VISIBLE, view.getChildAt(1).visibility)
         assertEquals("Next", lower.text.toString())
@@ -431,9 +442,18 @@ class FloatingLyricsWindowTest {
 
         render(frame)
         render(frame.copy(nextLine = null))
+        assertEquals("Current", lower.text.toString())
+        assertEquals(Gravity.END, lower.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+        assertEquals(1, lower.maxLines)
+        assertEquals(View.INVISIBLE, view.getChildAt(0).visibility)
+        assertEquals("", upper.text.toString())
+        assertEquals(twoLineHeight, view.measuredHeight)
+
+        render(frame.copy(nextLine = null), config.copy(neighborAlignment = FloatingLyricsNeighborAlignment.CENTER))
         assertEquals("Current", upper.text.toString())
         assertEquals(Gravity.CENTER_HORIZONTAL, upper.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
         assertEquals(View.GONE, view.getChildAt(1).visibility)
+        assertTrue(view.measuredHeight < twoLineHeight)
     }
 
     @Test

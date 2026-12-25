@@ -1684,7 +1684,7 @@ If you want to use online lyrics, please turn off Full Offline Mode first.\n\nOn
     <string name="settings_floating_primary_lyrics">Main lyrics</string>
     <string name="settings_floating_primary_lyrics_desc">Show the original lyrics if the translation or romanization is unavailable.</string>
     <string name="settings_floating_second_line">Second line</string>
-    <string name="settings_floating_second_line_desc">Hide this line when its text is missing or matches the main lyrics.</string>
+    <string name="settings_floating_second_line_desc">Hide empty or duplicate text. The next line still appears when the lyrics repeat.</string>
     <string name="settings_floating_mode_none">Off</string>
     <string name="settings_floating_mode_single">Original</string>
     <string name="settings_floating_mode_translation">Translation</string>
@@ -1695,9 +1695,7 @@ If you want to use online lyrics, please turn off Full Offline Mode first.\n\nOn
     <string name="settings_floating_neighbor_alignment">Next line layout</string>
     <string name="settings_floating_neighbor_alignment_desc">Select Next line to center both lines or alternate between left and right.</string>
     <string name="settings_floating_alignment_center">Centered</string>
-    <string name="settings_floating_alignment_center_desc">Keep both lyric lines centered</string>
     <string name="settings_floating_alignment_split">Alternating</string>
-    <string name="settings_floating_alignment_split_desc">Alternate same-size lyrics between the left and right sides when showing the next line</string>
     <string name="settings_floating_word_highlight">Word Highlight</string>
     <string name="settings_floating_word_highlight_desc">Highlight sung words for lyric sources with word-level timing</string>
     <string name="settings_floating_word_animation_fps">Animation frame rate</string>

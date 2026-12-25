@@ -1677,7 +1677,7 @@
     <string name="settings_floating_primary_lyrics">主歌詞</string>
     <string name="settings_floating_primary_lyrics_desc">沒有翻譯或羅馬音時，自動顯示原文。</string>
     <string name="settings_floating_second_line">第二行</string>
-    <string name="settings_floating_second_line_desc">沒有內容或與主歌詞相同時，自動隱藏第二行。</string>
+    <string name="settings_floating_second_line_desc">第二行空白或與主歌詞重複時自動隱藏。下一句即使重複也會顯示。</string>
     <string name="settings_floating_mode_none">不顯示</string>
     <string name="settings_floating_mode_single">原文</string>
     <string name="settings_floating_mode_translation">翻譯</string>
@@ -1688,9 +1688,7 @@
     <string name="settings_floating_neighbor_alignment">下一句排版</string>
     <string name="settings_floating_neighbor_alignment_desc">第二行選擇「下一句」時，可選擇置中或左右交替。</string>
     <string name="settings_floating_alignment_center">置中</string>
-    <string name="settings_floating_alignment_center_desc">兩行歌詞均水平居中對齊</string>
     <string name="settings_floating_alignment_split">左右交替</string>
-    <string name="settings_floating_alignment_split_desc">顯示下一句時，兩句歌詞使用相同字級並左右交替高亮</string>
     <string name="settings_floating_word_highlight">逐字卡拉OK高亮</string>
     <string name="settings_floating_word_highlight_desc">依音節精確高亮當前唱到的字詞</string>
     <string name="settings_floating_word_animation_fps">動畫影格率</string>

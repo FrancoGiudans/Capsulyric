@@ -53,6 +53,8 @@ import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsDisplayConfig
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode
 import java.io.File
 import java.util.UUID
 import java.util.zip.ZipEntry
@@ -147,6 +149,42 @@ class ListeningSyncBackupTest {
         assertEquals(accountA, lastFm.getCredentials())
         assertEquals("fixture-token-a", listenBrainz.getAccount()?.token)
         assertNull(listenBrainz.getAccount()?.userName)
+    }
+
+    @Test fun oldFloatingLyricsBackupsRestoreTheirOwnLineChoicesOnlyWhenSelected() = runBlocking {
+        val file = File(files, "lyrics.json")
+        val uri = Uri.fromFile(file)
+        val selected = setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
+        val local = FloatingLyricsDisplayConfig(FloatingLyricsTextMode.TRANSLATION, FloatingLyricsTextMode.ORIGINAL)
+        local.saveLines(prefs)
+        file.writeText("""{"floating_display_mode":"lyric,translation"}""")
+        val skipped = SettingsBackupManager.importSelected(context, uri, setOf("appearance_blur"))
+        assertTrue(skipped.error, skipped.success)
+        assertEquals(local, FloatingLyricsDisplayConfig.from(prefs))
+
+        val flat = SettingsBackupManager.importSelected(context, uri, selected)
+        assertTrue(flat.error, flat.success)
+        assertEquals(1, flat.importedCount)
+        val originalAndTranslation = FloatingLyricsDisplayConfig(secondary = FloatingLyricsTextMode.TRANSLATION)
+        assertEquals(originalAndTranslation, FloatingLyricsDisplayConfig.from(prefs))
+
+        local.saveLines(prefs)
+        file.writeText("""
+            {"schema_version":2,"categories":{"notifications":{"preferences":{
+                "floating_secondary_text_modes":{"type":"string","value":"translation,next_lyric"},
+                "floating_show_neighbor_line":{"type":"boolean","value":true}
+            }}}}
+        """.trimIndent())
+        val grouped = SettingsBackupManager.importSelected(context, uri, selected)
+        assertTrue(grouped.error, grouped.success)
+        assertEquals(2, grouped.importedCount)
+        assertEquals(originalAndTranslation, FloatingLyricsDisplayConfig.from(prefs))
+
+        local.saveLines(prefs)
+        file.writeText("""{"floating_word_highlight":false}""")
+        val style = SettingsBackupManager.importSelected(context, uri, selected)
+        assertTrue(style.error, style.success)
+        assertEquals(local.copy(wordHighlight = false), FloatingLyricsDisplayConfig.from(prefs))
     }
 
     @Test fun materialStyleImportSkipsInvalidValuesAndRestoresValidStyles() = runBlocking {

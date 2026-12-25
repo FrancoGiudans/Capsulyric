@@ -110,21 +110,22 @@ internal data class FloatingLyricsDisplayConfig(
         presentation: LyricPresentation,
         main: FloatingLyricsLine? = resolvePrimary(presentation.currentLine)
     ): FloatingLyricsLine? {
-        val second = when (secondary) {
+        return when (secondary) {
             FloatingLyricsTextMode.NONE -> null
-            // Resolve the next line independently. It may have a translation even if the current line doesn't.
+            // Repeated lines at different times are intentional, even after a language fallback.
             FloatingLyricsTextMode.NEXT_LYRIC -> resolvePrimary(presentation.nextLine)?.let {
                 FloatingLyricsLine(secondary, it.text)
             }
-            else -> content(presentation.currentLine, secondary)
+            else -> content(presentation.currentLine, secondary)?.takeUnless {
+                main != null && sameText(it.text, main.text)
+            }
         }
-        // Compare what will actually be shown, without changing the text offsets used for highlighting.
-        return second?.takeUnless { main != null && sameText(it.text, main.text) }
     }
 
-    fun alternates(second: FloatingLyricsLine?): Boolean =
+    // Keep the last timed line in its slot. Live sources without a timeline stay centered.
+    fun alternates(presentation: LyricPresentation): Boolean =
         canAlignNextLine && neighborAlignment == FloatingLyricsNeighborAlignment.SPLIT_START_END &&
-            second?.mode == FloatingLyricsTextMode.NEXT_LYRIC
+            (presentation.nextLine != null || presentation.currentLineIndex >= 0 || presentation.previousLine != null)
 
     fun saveLines(prefs: SharedPreferences) {
         prefs.edit {
@@ -153,10 +154,7 @@ internal data class FloatingLyricsDisplayConfig(
         const val KEY_WORD_HIGHLIGHT = AppPreferences.Keys.FLOATING_WORD_HIGHLIGHT
 
         fun from(prefs: SharedPreferences): FloatingLyricsDisplayConfig {
-            val stored = prefs.getString(KEY_PRIMARY_TEXT_MODE, null)
-            val primary = FloatingLyricsTextMode.primaryOptions.firstOrNull { it.value == stored }
-                ?: FloatingLyricsTextMode.ORIGINAL
-            val secondary = readSecondary(prefs)
+            val (primary, secondary) = readLines(prefs)
             return FloatingLyricsDisplayConfig(
                 primary = primary,
                 secondary = if (secondary == primary) FloatingLyricsTextMode.NONE else secondary,
@@ -165,34 +163,44 @@ internal data class FloatingLyricsDisplayConfig(
             )
         }
 
-        private fun readSecondary(prefs: SharedPreferences): FloatingLyricsTextMode {
-            // The old switch takes precedence over the saved list, even when the list is nonempty.
-            val explicit = prefs.contains(KEY_SHOW_NEIGHBOR_LINE)
-            if (explicit && !prefs.getBoolean(KEY_SHOW_NEIGHBOR_LINE, false)) {
-                return FloatingLyricsTextMode.NONE
-            }
+        private fun readLines(prefs: SharedPreferences): Pair<FloatingLyricsTextMode, FloatingLyricsTextMode> {
+            val stored = prefs.getString(KEY_PRIMARY_TEXT_MODE, null)
             val saved = prefs.getString(KEY_SECONDARY_TEXT_MODES, null)
-            val legacy = if (!explicit || saved == null) prefs.all[KEY_DISPLAY_MODE] else null
-            val tokens = when (legacy) {
-                is Set<*> -> legacy.filterIsInstance<String>().map { it.trim() }
-                is String -> legacy.split(',', '+').map { it.trim() }
+            val enabled = if (prefs.contains(KEY_SHOW_NEIGHBOR_LINE)) prefs.getBoolean(KEY_SHOW_NEIGHBOR_LINE, false) else null
+            if (stored == null && saved == null && prefs.contains(KEY_DISPLAY_MODE)) {
+                return legacyLines(prefs.all[KEY_DISPLAY_MODE], enabled)
+            }
+            val primary = FloatingLyricsTextMode.primaryOptions.firstOrNull { it.value == stored }
+                ?: FloatingLyricsTextMode.ORIGINAL
+            // Both the priority list and the current format use this switch for the entire second line.
+            if (enabled == false) return primary to FloatingLyricsTextMode.NONE
+            val secondary = saved?.split(',')?.firstNotNullOfOrNull { token ->
+                FloatingLyricsTextMode.entries.firstOrNull { it.value == token.trim() }
+            } ?: if (enabled == true) FloatingLyricsTextMode.NEXT_LYRIC else FloatingLyricsTextMode.NONE
+            return primary to secondary
+        }
+
+        private fun legacyLines(value: Any?, showNext: Boolean?): Pair<FloatingLyricsTextMode, FloatingLyricsTextMode> {
+            // The first format used "translation" for original + translation. The later multi-select
+            // format wrote "translation," or a singleton set for translation alone (likewise for romanization).
+            val tokens = when (value) {
+                is Set<*> -> value.filterIsInstance<String>().map { it.trim() }
+                is String -> when (val mode = value.trim()) {
+                    LyricTextDisplayMode.TRANSLATION, LyricTextDisplayMode.ROMANIZATION ->
+                        listOf(LyricTextDisplayMode.LYRIC, mode)
+                    else -> mode.split(',', '+').map { it.trim() }
+                }
                 else -> emptyList()
             }
-            if (!explicit && "neighbor_line" !in tokens) {
-                return FloatingLyricsTextMode.NONE
+            val sources = FloatingLyricsTextMode.primaryOptions.filter {
+                it.value in tokens || (it == FloatingLyricsTextMode.ORIGINAL && "single_line" in tokens)
             }
-            // Keep the first valid choice from the previous priority list. Older display modes
-            // described the extra line only and must never change the user's primary text.
-            if (saved != null) {
-                return saved.split(',').firstNotNullOfOrNull { token ->
-                    FloatingLyricsTextMode.entries.firstOrNull { it.value == token.trim() }
-                } ?: FloatingLyricsTextMode.NEXT_LYRIC
-            }
-            return when {
-                FloatingLyricsTextMode.TRANSLATION.value in tokens -> FloatingLyricsTextMode.TRANSLATION
-                FloatingLyricsTextMode.ROMANIZATION.value in tokens -> FloatingLyricsTextMode.ROMANIZATION
-                else -> FloatingLyricsTextMode.NEXT_LYRIC
-            }
+            // In this format the switch controlled only the neighboring lyric, independently of languages.
+            val primary = sources.firstOrNull() ?: FloatingLyricsTextMode.ORIGINAL
+            val secondary = sources.getOrNull(1) ?: if (showNext ?: ("neighbor_line" in tokens)) {
+                FloatingLyricsTextMode.NEXT_LYRIC
+            } else FloatingLyricsTextMode.NONE
+            return primary to secondary
         }
     }
 }

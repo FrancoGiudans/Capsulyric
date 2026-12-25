@@ -74,7 +74,7 @@ internal class FloatingLyricsContentView(context: Context) : LinearLayout(contex
 
         val primary = displayConfig.resolvePrimary(currentLine)
         val secondary = displayConfig.resolveSecondary(presentation, primary)
-        alternating = displayConfig.alternates(secondary)
+        alternating = displayConfig.alternates(presentation)
         val upcomingFirstLine = currentLine == null && secondary?.mode == FloatingLyricsTextMode.NEXT_LYRIC
         val activeOnEnd = alternating && (upcomingFirstLine || presentation.currentLineIndex % 2 == 1)
         val maxLines = if (alternating) 1 else 2
@@ -99,7 +99,7 @@ internal class FloatingLyricsContentView(context: Context) : LinearLayout(contex
         secondaryColor = withAlpha(textColor, 0.74f)
         lastSecondaryProgress = secondaryHighlight?.progressAt(presentation.wordProgress, timings, positionMs)
 
-        if (secondary != null) {
+        if (secondary != null || alternating) {
             val inactiveSize = if (alternating) style.textSizeSp else max(10f, style.textSizeSp * 0.72f)
             val inactiveGravity = when {
                 activeOnEnd -> Gravity.START
@@ -111,10 +111,14 @@ internal class FloatingLyricsContentView(context: Context) : LinearLayout(contex
                 inactiveGravity, style.enableTextStroke, maxLines
             )
             inactiveLyric.minimumHeight = if (alternating) activeLyric.singleLineHeight else 0
-            val text = secondary.text
+            val text = secondary?.text.orEmpty()
             inactiveLyric.setLine(text, lastSecondaryProgress?.let { highlightedText(text, it, secondaryColor) } ?: text)
         }
-        inactiveLyric.visibility = if (secondary != null) VISIBLE else GONE
+        inactiveLyric.visibility = when {
+            secondary != null -> VISIBLE
+            alternating -> INVISIBLE
+            else -> GONE
+        }
     }
 
     fun renderWordProgress(progress: LyricPresentation.WordProgress?, positionMs: Long? = null) {

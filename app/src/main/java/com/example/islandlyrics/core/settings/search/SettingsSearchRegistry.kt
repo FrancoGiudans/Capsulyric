@@ -1208,7 +1208,7 @@ object SettingsSearchRegistry {
             breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_lyrics),
             keywords = listOf(
                 "双行歌词", "第二行内容", "显示第二行歌词", "下一行歌词", "下一句歌词", "副歌词", "桌面双行",
-                "原文", "翻译", "拼音", "不显示", "内容与顺序", "优先顺序", "下一句翻译", "下一句拼音",
+                "原文", "翻译", "拼音", "不显示", "下一句翻译", "下一句拼音",
                 "original", "translation", "romanization", "next line", "next translation", "next romanization",
                 "翻譯", "雙行", "下一句翻譯", "下一句羅馬音", "翻訳", "ローマ字", "次の行の翻訳", "次の行のローマ字"
             ),

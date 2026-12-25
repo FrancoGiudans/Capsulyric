@@ -1680,7 +1680,7 @@
     <string name="settings_floating_primary_lyrics">主歌词</string>
     <string name="settings_floating_primary_lyrics_desc">没有翻译或拼音时，自动显示原文。</string>
     <string name="settings_floating_second_line">第二行</string>
-    <string name="settings_floating_second_line_desc">内容缺失或与主歌词相同时，自动隐藏第二行。</string>
+    <string name="settings_floating_second_line_desc">第二行为空或与主歌词重复时自动隐藏。下一句即使重复也会显示。</string>
     <string name="settings_floating_mode_none">不显示</string>
     <string name="settings_floating_mode_single">原文</string>
     <string name="settings_floating_mode_translation">翻译</string>
@@ -1691,9 +1691,7 @@
     <string name="settings_floating_neighbor_alignment">下一句排版</string>
     <string name="settings_floating_neighbor_alignment_desc">第二行选「下一句」时，可选择居中或左右交替。</string>
     <string name="settings_floating_alignment_center">居中</string>
-    <string name="settings_floating_alignment_center_desc">上下两句都居中排列</string>
     <string name="settings_floating_alignment_split">左右交替</string>
-    <string name="settings_floating_alignment_split_desc">显示下一句时，两句歌词同字号，左右交替高亮</string>
     <string name="settings_floating_word_highlight">逐字高亮</string>
     <string name="settings_floating_word_highlight_desc">歌词源提供逐字时间轴时，按播放进度高亮已唱部分</string>
     <string name="settings_floating_word_animation_fps">动画帧率</string>
