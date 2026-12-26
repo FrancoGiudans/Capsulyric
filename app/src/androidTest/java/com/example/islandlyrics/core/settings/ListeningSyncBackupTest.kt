@@ -11,6 +11,10 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.core.content.edit
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.feature.main.AppPage
+import com.example.islandlyrics.feature.main.MainNavigationViewModel
 import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
@@ -59,6 +63,7 @@ import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.runtime.media.ProgressSyncController
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsDisplayConfig
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsWindowPositionStore
 import java.io.File
 import java.util.UUID
 import java.util.zip.ZipEntry
@@ -192,6 +197,74 @@ class ListeningSyncBackupTest {
         val style = SettingsBackupManager.importSelected(context, uri, selected)
         assertTrue(style.error, style.success)
         assertEquals(local.copy(wordHighlight = false), FloatingLyricsDisplayConfig.from(prefs))
+    }
+
+    @Test fun malformedFloatingValuesCannotEraseLineChoicesOrCountAsImported() = runBlocking {
+        val file = File(files, "floating.json")
+        val selected = setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
+        val local = FloatingLyricsDisplayConfig(FloatingLyricsTextMode.TRANSLATION, FloatingLyricsTextMode.ORIGINAL)
+        local.saveLines(prefs)
+        suspend fun restore(json: String, count: Int) {
+            file.writeText(json)
+            val result = SettingsBackupManager.importSelected(context, Uri.fromFile(file), selected)
+            assertTrue(result.error, result.success)
+            assertEquals(count, result.importedCount)
+        }
+
+        restore("""{"floating_show_neighbor_line":"false"}""", 0)
+        assertEquals(local, FloatingLyricsDisplayConfig.from(prefs))
+        restore("""{"floating_primary_text_mode":3,"floating_word_highlight":"false","floating_text_size_sp":"bad"}""", 0)
+        assertFalse(prefs.contains(AppPreferences.Keys.FLOATING_TEXT_SIZE_SP))
+        assertEquals(local, FloatingLyricsDisplayConfig.from(prefs))
+
+        restore("""{"floating_text_size_sp":18}""", 1)
+        restore("""{"floating_text_size_sp":999}""", 0)
+        assertEquals(18f, prefs.getFloat(AppPreferences.Keys.FLOATING_TEXT_SIZE_SP, 0f))
+        restore("""
+            {"schema_version":2,"categories":{"notifications":{"preferences":{
+                "floating_text_size_sp":{"type":"float","value":9},
+                "floating_primary_text_mode":{"type":"string","value":3},
+                "floating_secondary_text_modes":{"type":"string_set","value":["translation"]},
+                "floating_show_neighbor_line":{"type":"boolean","value":true},
+                "floating_neighbor_alignment":{"type":"boolean","value":false},
+                "floating_word_highlight":{"type":"boolean","value":false}
+            }}}}
+        """.trimIndent(), 2)
+        assertEquals(18f, prefs.getFloat(AppPreferences.Keys.FLOATING_TEXT_SIZE_SP, 0f))
+        assertEquals(local.copy(wordHighlight = false), FloatingLyricsDisplayConfig.from(prefs))
+        assertEquals("lyric", prefs.getString(FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES, null))
+
+        restore("""{"floating_display_mode":{"type":"string_set","value":["romanization"]}}""", 1)
+        assertEquals(FloatingLyricsDisplayConfig(FloatingLyricsTextMode.ROMANIZATION, wordHighlight = false),
+            FloatingLyricsDisplayConfig.from(prefs))
+    }
+
+    @Test fun invalidWindowPositionFallsBackUntilBothCoordinatesAreSaved() {
+        val store = FloatingLyricsWindowPositionStore(context)
+        val width = context.resources.displayMetrics.widthPixels / 2
+        val fallback = store.load(width)
+        assertFalse(fallback.fromPrefs)
+        for (key in listOf(AppPreferences.Keys.FLOATING_POS_X, AppPreferences.Keys.FLOATING_POS_Y)) {
+            store.save(1, 2)
+            prefs.edit { putString(key, "0") }
+            assertEquals(fallback, store.load(width))
+            store.save(1, 2)
+            assertEquals(store.clamp(1, 2, width).copy(fromPrefs = true), store.load(width))
+        }
+    }
+
+    @Test fun playerPermissionsInSettingsDetailReturnToListeningWithoutPushingAFullPage() {
+        val navigation = MainNavigationViewModel()
+        val listening = AppPage.LastFm()
+        navigation.selectedSettingsDetail = listening
+        val permissions = SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES)
+        navigation.navigateSettingsDetail(permissions)
+        navigation.navigateSettingsDetail(permissions)
+        assertEquals(listOf(AppPage.ParserRules), navigation.settingsDetailSubStack.toList())
+        assertEquals(listening, navigation.selectedSettingsDetail)
+        assertTrue(navigation.pageStack.isEmpty())
+        navigation.settingsDetailSubStack.removeAt(0)
+        assertEquals(listening, navigation.activeSettingsDetail)
     }
 
     @Test fun materialStyleImportSkipsInvalidValuesAndRestoresValidStyles() = runBlocking {
@@ -567,6 +640,58 @@ class ListeningSyncBackupTest {
         assertTrue(restoredCovers.error ?: restoredCovers.listeningErrors.toString(), restoredCovers.success)
         assertNotNull(covers.load(key))
         assertFalse(LocalListeningHistoryRepository.of(context).enabled)
+    }
+
+    @Test fun changingAnotherPlayerRejectsOnlyTheStaleRequestAndClearingNeverReleasesIt() {
+        val device = LocalListeningHistoryRepository.of(context)
+        val authorized = ParserRule(firstPlayer, useLocalListening = true)
+        device.setEnabled(true)
+        ParserRuleHelper.saveRules(context, listOf(authorized))
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        val generation = device.captureGeneration
+        val policy = device.policyVersion
+        val grant = checkNotNull(device.authorizedSince(authorized))
+        val event = LocalListeningEvent(System.currentTimeMillis() / 1_000, ByteArray(16),
+            ListeningTrack("Fixture", "Artist"), firstPlayer, 120_000L, 60_000L)
+        ParserRuleHelper.saveRules(context, listOf(authorized, ParserRule(secondPlayer)))
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals(grant, device.authorizedSince(authorized))
+
+        var rejected = 0
+        assertNull(device.capture(event, generation, policy) { rejected++ })
+        assertEquals(1, rejected)
+        val saved = checkNotNull(device.capture(event, generation, device.policyVersion) { rejected++ })
+        assertTrue(saved.changed)
+        assertFalse(device.updateEvidence(saved.key, firstPlayer, 61_000, generation, policy) { rejected++ })
+        assertEquals(2, rejected)
+        assertTrue(device.updateEvidence(saved.key, firstPlayer, 61_000, generation, device.policyVersion) { rejected++ })
+        val history = ListeningFootprintStore.of(context)
+        assertEquals(1L, history.readDevice { db, _ -> db?.listeningTotalCount() })
+        history.clearDevice()
+        assertNull(device.capture(event, generation, policy) { rejected++ })
+        assertEquals(2, rejected)
+    }
+
+    @Test fun revocationBetweenPollsEndsTheGrantEvenWhenTheRuleCacheIsWarm() {
+        val device = LocalListeningHistoryRepository.of(context)
+        val rule = ParserRule(firstPlayer, useLocalListening = true)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            device.setEnabled(true)
+            ParserRuleHelper.saveRules(context, listOf(rule))
+            fun grant() = checkNotNull(device.authorizedSince(ParserRuleHelper.getRuleForPackage(context, firstPlayer)))
+            val original = grant()
+            ParserRuleHelper.saveRules(context, listOf(rule.copy(useLocalListening = false)))
+            ParserRuleHelper.saveRules(context, listOf(rule))
+            val renewed = grant()
+            assertTrue(renewed > original)
+            device.setEnabled(false)
+            device.setEnabled(true)
+            val reenabled = grant()
+            assertTrue(reenabled > renewed)
+            prefs.edit { putBoolean("service_enabled", false) }
+            prefs.edit { putBoolean("service_enabled", true) }
+            assertTrue(grant() > reenabled)
+        }
     }
 
     @Test fun offlineDeviceAuthorizationAndHistoryWorkWithTheCloudSwitchOff() = runBlocking {

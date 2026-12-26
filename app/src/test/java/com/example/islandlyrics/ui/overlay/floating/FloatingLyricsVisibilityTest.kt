@@ -1,5 +1,7 @@
 package com.example.islandlyrics.ui.overlay.floating
 
+import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.core.settings.LabFeatureManager
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -8,6 +10,68 @@ import org.junit.Test
 
 class FloatingLyricsVisibilityTest {
     private val song = FloatingLyricsTrack("player", "one", "", "First song", "Artist")
+
+    @Test
+    fun malformedStoredSwitchesAreSafeDuringStartupAndPauseRecovery() {
+        val values = mutableMapOf<String, Any>(
+            "lab_super_island_advanced_style_migrated" to true,
+            "lab_experiment_updates_migrated" to true,
+            "lab_floating_lyrics_migrated" to "false",
+            "desktop_lyrics_visibility_migrated" to 1,
+            AppPreferences.Keys.FLOATING_LYRICS_ENABLED to "false",
+            LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED to 1,
+            LabFeatureManager.KEY_FLOATING_WORD_HIGH_FPS_ENABLED to "true",
+            FloatingLyricsVisibility.MANUALLY_HIDDEN to 1,
+            FloatingLyricsVisibility.KEEP_ON_PAUSE to "true",
+            FloatingLyricsVisibility.RECOVERY to setOf("on_resume"),
+            FloatingLyricsVisibility.RESUME_NEXT_TRACK to "true"
+        )
+        val prefs = floatingPreferences(values)
+        FloatingLyricsVisibility.restoreManualDismissal(prefs)
+        assertFalse(FloatingLyricsVisibility.session.value.isHidden)
+        assertFalse(LabFeatureManager.isFloatingLyricsEnabled(prefs))
+        assertFalse(LabFeatureManager.isFloatingWordHighFpsEnabled(prefs))
+        assertFalse(FloatingLyricsVisibility.readKeepOnPause(prefs))
+        assertEquals(FloatingLyricsRecovery.OFF, FloatingLyricsVisibility.readRecovery(prefs))
+
+        values[LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED] = "true"
+        assertFalse(LabFeatureManager.isFloatingLyricsEnabled(prefs))
+        values[FloatingLyricsVisibility.KEEP_ON_PAUSE] = true
+        values[FloatingLyricsVisibility.RESUME_NEXT_TRACK] = true
+        assertTrue(FloatingLyricsVisibility.readKeepOnPause(prefs))
+        assertEquals(FloatingLyricsRecovery.NEXT_TRACK, FloatingLyricsVisibility.readRecovery(prefs))
+        values[FloatingLyricsVisibility.RECOVERY] = "on_resume"
+        assertEquals(FloatingLyricsRecovery.ON_RESUME, FloatingLyricsVisibility.readRecovery(prefs))
+    }
+
+    @Test
+    fun legacyHiddenStateStillMigratesAndCanBeCleared() {
+        val prefs = floatingPreferences(mutableMapOf(
+            "lab_super_island_advanced_style_migrated" to true,
+            "lab_experiment_updates_migrated" to true,
+            LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED to true,
+            AppPreferences.Keys.FLOATING_LYRICS_ENABLED to false
+        ))
+        try {
+            FloatingLyricsVisibility.restoreManualDismissal(prefs)
+            assertTrue(FloatingLyricsVisibility.session.value.isHidden)
+        } finally {
+            FloatingLyricsVisibility.showNow(prefs)
+        }
+        FloatingLyricsVisibility.restoreManualDismissal(prefs)
+        assertFalse(FloatingLyricsVisibility.session.value.isHidden)
+    }
+
+    @Test
+    fun storedCoordinatesAreOnlyUsedAsAnIntPair() {
+        val x = FloatingLyricsWindowPositionStore.KEY_POS_X
+        val y = FloatingLyricsWindowPositionStore.KEY_POS_Y
+        assertNull(FloatingLyricsWindowPositionStore.savedPosition(mapOf(x to "0", y to 240)))
+        assertNull(FloatingLyricsWindowPositionStore.savedPosition(mapOf(x to 0, y to 240L)))
+        assertNull(FloatingLyricsWindowPositionStore.savedPosition(mapOf(y to 240)))
+        assertEquals(FloatingLyricsWindowPosition(-8, 240, true),
+            FloatingLyricsWindowPositionStore.savedPosition(mapOf(x to -8, y to 240)))
+    }
 
     @Test
     fun activeMediaClockInterpolatesBetweenProgressPublicationsEvenWithLyricsWindowHidden() {

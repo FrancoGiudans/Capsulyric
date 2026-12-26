@@ -24,12 +24,91 @@ package com.example.islandlyrics.ui.adaptive
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.feature.main.AppPage
+import com.example.islandlyrics.feature.main.MainNavigationViewModel
+import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackStart
+import com.example.islandlyrics.lyrics.state.LyricRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppWindowLayoutTest {
+
+    @Test
+    fun playerPermissionsRetainTheListeningParentAcrossLayoutChangesAndBack() {
+        val nav = MainNavigationViewModel()
+        val listening = AppPage.LastFm(targetItemKey = "account")
+        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
+        nav.selectedSettingsDetail = listening
+        val permissions = SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES)
+        nav.navigateSettingsDetail(permissions)
+        nav.navigateSettingsDetail(permissions)
+
+        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
+        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
+        assertEquals(listOf(listening, AppPage.ParserRules), nav.pageStack.toList())
+        assertNull(nav.selectedSettingsDetail)
+        assertTrue(nav.settingsDetailSubStack.isEmpty())
+        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
+        assertTrue(nav.pageStack.isEmpty())
+        assertEquals(listening, nav.selectedSettingsDetail)
+        assertEquals(listOf(AppPage.ParserRules), nav.settingsDetailSubStack.toList())
+
+        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
+        nav.pageStack.removeAt(nav.pageStack.lastIndex)
+        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
+        assertEquals(listening, nav.activeSettingsDetail)
+        assertTrue(nav.settingsDetailSubStack.isEmpty())
+        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
+        nav.pageStack.removeAt(nav.pageStack.lastIndex)
+        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
+        assertNull(nav.selectedSettingsDetail)
+        assertTrue(nav.settingsDetailSubStack.isEmpty())
+        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
+        assertTrue(nav.pageStack.isEmpty())
+    }
+
+    @Test
+    fun singlePaneRuleEditorKeepsItsArgumentsAndBackOrder() {
+        val nav = MainNavigationViewModel()
+        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
+        val editor = AppPage.ParserRuleEditor("player", "Player")
+        nav.pageStack.addAll(listOf(AppPage.LastFm(), AppPage.ParserRules, editor))
+        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
+        assertEquals(editor, nav.activeSettingsDetail)
+        nav.settingsDetailSubStack.removeAt(nav.settingsDetailSubStack.lastIndex)
+        assertEquals(AppPage.ParserRules, nav.activeSettingsDetail)
+        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
+        assertEquals(listOf(AppPage.LastFm(), AppPage.ParserRules), nav.pageStack.toList())
+    }
+
+    @Test
+    fun layoutChangesLeaveOtherTabsAndFullScreenPlaybackAlone() {
+        val nav = MainNavigationViewModel()
+        val editor = AppPage.ParserRuleEditor("player", null)
+        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
+        nav.pageStack.add(editor)
+        nav.adaptSettingsLayout(inSettings = false, twoPane = true)
+        assertEquals(listOf(editor), nav.pageStack.toList())
+        assertNull(nav.selectedSettingsDetail)
+        nav.pageStack.clear()
+
+        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
+        nav.pushSettingsDetail(AppPage.Faq)
+        val track = LyricRepository.MediaInfo("Song", "Artist", "player", 120_000)
+        val lyrics = AppPage.LyricsPlayback(null, LyricsPlaybackStart(track, emptyList()))
+        nav.pageStack.add(lyrics)
+        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
+        assertEquals(listOf(lyrics), nav.pageStack.toList())
+        assertEquals(AppPage.Faq, nav.activeSettingsDetail)
+        nav.pageStack.clear()
+        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
+        assertEquals(listOf(AppPage.CapsuleNotification(), AppPage.Faq), nav.pageStack.toList())
+    }
 
     @Test
     fun phonePortrait_isCompactPortrait() {

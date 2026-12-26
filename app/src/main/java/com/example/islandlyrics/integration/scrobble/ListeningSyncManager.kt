@@ -142,7 +142,8 @@ internal class ListeningSyncManager private constructor(private val context: Con
         val generation = local.captureGeneration
         val policy = local.policyVersion
         val rule = ParserRuleHelper.getRuleForPackage(context, sample.packageName)
-        val localAllowed = local.canRecord(rule)
+        val authorizedSince = local.authorizedSince(rule)
+        val localAllowed = authorizedSince != null
         val cloud = networkAllowed()
         val allowed = ListeningDestination.entries.filterTo(mutableSetOf()) { cloud && isSelected(rule, it) }
         scope.launch(polls) {
@@ -172,10 +173,8 @@ internal class ListeningSyncManager private constructor(private val context: Con
                 val active = previous?.takeIf { it.play === play } ?: ActivePlay(play, policy)
                 if (selected !== active) selected?.play?.interrupt()
                 active.bindCloud(fm, brainz)
-                if (active.localPolicy != policy) {
-                    active.play.resetLocalListening()
-                    active.localPolicy = policy
-                }
+                active.play.updateLocalAuthorization(active.localPolicy, authorizedSince)
+                active.localPolicy = policy
 
                 val artwork by lazy(LazyThreadSafetyMode.NONE) { captureCover(sample, metadata) }
                 val percent = if (localAllowed) AppPreferences.localListeningProgressPercent(prefs) else null
@@ -289,8 +288,10 @@ internal class ListeningSyncManager private constructor(private val context: Con
             val event = sample.localEvent(play.startedAtMs, play.startedElapsedMs, listenedMs,
                 identity.first, identity.second, play.playId)
             val saved = delivery.persist(attempt) {
-                if (event == null || !allowed()) return@persist null
-                val capture = local.capture(event, generation, policy) ?: return@persist null
+                if (event == null || generation != local.captureGeneration) return@persist null
+                val capture = local.capture(event, generation, policy) {
+                    delivery.releaseUnwritten(attempt)
+                } ?: return@persist null
                 ListenReceipt.Local(capture.key, sample.durationMs, listenedMs).takeIf { generation == local.captureGeneration }
             }
             if (!saved && allowed()) AppLogger.getInstance().e("LocalListening", "Could not save a local listen")
@@ -310,7 +311,9 @@ internal class ListeningSyncManager private constructor(private val context: Con
         scope.launch {
             delivery.persist(attempt) {
                 evidence.takeIf {
-                    local.updateEvidence(it.key, play.packageName, it.listenedMs, play.generation, policy)
+                    local.updateEvidence(it.key, play.packageName, it.listenedMs, play.generation, policy) {
+                        delivery.releaseUnwritten(attempt)
+                    }
                 }
             }
         }
@@ -629,6 +632,10 @@ internal data class ListeningSample(
 ) {
     fun toTrack() = ListeningTrack(title, artist, album)
 
+    fun sameTrack(other: ListeningSample) =
+        packageName == other.packageName && title == other.title && artist == other.artist &&
+            mediaId == other.mediaId && mediaUri == other.mediaUri
+
     fun playId(wallTimeMs: Long, elapsedTimeMs: Long) = historySourceDigest(
         wallTimeMs.toString(), elapsedTimeMs.toString(), packageName,
         title.normalized(), artist.normalized(), album.orEmpty().normalized(),
@@ -664,9 +671,10 @@ internal sealed interface ListenReceipt {
     data object NetworkCompleted : ListenReceipt
 }
 
-/** Reservations belong to a single play and authorization. Only storage failures may be retried. */
+/** Each attempt has a unique token, including reservations rejected before a local write. */
 internal class ListenDelivery {
     private var attempts = 0
+    private var storageFailures = 0
     private var closed = false
     var pending: Int? = null
         private set
@@ -674,7 +682,7 @@ internal class ListenDelivery {
         private set
 
     @Synchronized
-    fun canReserve(): Boolean = !closed && pending == null && attempts < 3
+    fun canReserve(): Boolean = !closed && pending == null && storageFailures < 3
 
     @Synchronized
     fun reserve(): Boolean {
@@ -683,7 +691,14 @@ internal class ListenDelivery {
         return true
     }
 
-    // Retry on subsequent eligible polls. A rejection is terminal, as is any network outcome.
+    // Only the policy guard under the device write lock can prove that no transaction started.
+    // A later authorized poll can reserve again. The old finally block cannot close its successor.
+    @Synchronized
+    fun releaseUnwritten(attempt: Int) {
+        if (pending == attempt) pending = null
+    }
+
+    // Ordinary rejections and network outcomes are terminal.
     suspend fun persist(attempt: Int, write: () -> ListenReceipt?): Boolean {
         if (synchronized(this) { pending != attempt }) return false
         var result: ListenReceipt? = null
@@ -709,6 +724,7 @@ internal class ListenDelivery {
         if (pending != attempt) return
         pending = null
         receipt = result
+        if (retryable) storageFailures++
         closed = result != null || !retryable
     }
 }
@@ -741,6 +757,35 @@ internal class ListeningMeter(val delivery: ListenDelivery = ListenDelivery()) {
 private val VALID_SPEED = 0.25f..4f
 private const val MAX_SAMPLE_GAP_MS = 2_500L
 private const val POSITION_JITTER_MS = 250L
+
+private fun ListeningSample.nearStart() =
+    positionMs <= MAX_SAMPLE_GAP_MS * speed + POSITION_JITTER_MS && (durationMs <= 0 || positionMs < durationMs)
+
+private fun ListeningSample.inFirstHalf() = durationMs <= 0 || positionMs < durationMs - positionMs
+
+private fun ListeningSample.projectsTo(next: ListeningSample): Boolean {
+    val gap = next.sampledAtMs - sampledAtMs
+    return gap > 0 && speed == next.speed &&
+        abs(next.positionMs - positionMs - (gap * speed).toLong()) <= POSITION_JITTER_MS
+}
+
+private fun ListeningSample.resetsAt(next: ListeningSample): Boolean {
+    if (!next.nearStart() || next.positionUpdatedAtMs <= sampledAtMs) return false
+    // A quick skip can leave a larger absolute position than the last sample, but still
+    // fall behind where that sample would have reached by the next poll.
+    val gap = next.sampledAtMs - sampledAtMs
+    val expectedAdvance = if (gap in 1..MAX_SAMPLE_GAP_MS && next.speed == speed) (gap * speed).toLong() else 0L
+    return next.positionMs - positionMs < expectedAdvance - POSITION_JITTER_MS
+}
+
+private fun ListeningSample.couldBeOldPosition(next: ListeningSample): Boolean {
+    if (positionMs <= POSITION_JITTER_MS || next.positionMs == 0L) return false
+    val delta = next.positionMs - positionMs
+    val expected = ((next.sampledAtMs - sampledAtMs) * speed).toLong()
+    // A player may keep refreshing a stale timestamp or clip the old position to a shorter duration.
+    return delta == 0L || projectsTo(next) ||
+        (next.positionMs == next.durationMs && delta <= expected + POSITION_JITTER_MS)
+}
 
 internal class LocalThresholdPoll(
     val atMs: Long,
@@ -787,7 +832,20 @@ internal class ListeningPlay(
     var sample = initialSample
         private set
     private var queueItem = initialSample.queueItemId
-    private var unconfirmedPosition: ListeningSample? = null
+
+    private class PositionReset(val previous: ListeningSample, val start: ListeningSample) {
+        // A much earlier seek or loop cannot establish ownership of a later high position.
+        fun continues(last: ListeningSample, next: ListeningSample): Boolean =
+            last.inFirstHalf() && next.inFirstHalf() && next.sampledAtMs - last.sampledAtMs in 1..MAX_SAMPLE_GAP_MS &&
+                next.positionUpdatedAtMs >= last.positionUpdatedAtMs && next.positionMs > last.positionMs &&
+                last.projectsTo(next) && start.projectsTo(next)
+    }
+
+    private var reset: PositionReset? = null
+    private class Candidate(val first: ListeningSample) {
+        var last = first
+    }
+    private var candidate: Candidate? = null
     private var anchor: ListeningSample? = null
     private var creditedThrough = 0L
     private var lastProgressAt = 0L
@@ -802,29 +860,35 @@ internal class ListeningPlay(
     fun meter(destination: ListeningDestination) = meters.getValue(destination)
 
     fun matches(next: ListeningSample): Boolean =
-        packageName == next.packageName && sample.title == next.title && sample.artist == next.artist &&
-            sample.mediaId == next.mediaId && sample.mediaUri == next.mediaUri &&
-            compatibleQueueItem(next)
-
-    private fun compatibleQueueItem(next: ListeningSample) =
-        queueItem == -1L || next.queueItemId == -1L || queueItem == next.queueItemId
+        sample.sameTrack(next) && (queueItem == -1L || next.queueItemId == -1L || queueItem == next.queueItemId)
 
     fun hasResidualPosition(next: ListeningSample): Boolean {
-        // Metadata can change before PlaybackState. Poll time alone cannot establish ownership.
-        val prior = unconfirmedPosition ?: sample
-        if (next.positionUpdatedAtMs <= maxOf(sample.sampledAtMs, prior.positionUpdatedAtMs)) return true
-        val gap = next.sampledAtMs - prior.sampledAtMs
-        if (!compatibleQueueItem(next) || next.speed != prior.speed || gap !in 1..MAX_SAMPLE_GAP_MS ||
-            next.positionMs == 0L || prior.positionMs <= POSITION_JITTER_MS
+        val pending = candidate?.takeIf {
+            it.first.sameTrack(next) && it.first.queueItemId == next.queueItemId
+        }
+        val last = pending?.last ?: sample
+        if (next.sampledAtMs < last.sampledAtMs || next.positionUpdatedAtMs < last.positionUpdatedAtMs) return true
+
+        if (pending != null) {
+            // The player may extrapolate the whole song from a reset observed under the old title.
+            // Keep the first candidate fixed, even if the title took several polls to catch up.
+            val first = pending.first
+            val followsReset = reset?.continues(sample, first) == true
+            val freshStart = first.nearStart() && next.positionUpdatedAtMs > sample.sampledAtMs
+            if ((freshStart || followsReset) && next.positionMs > first.positionMs &&
+                next.sampledAtMs - last.sampledAtMs in 1..MAX_SAMPLE_GAP_MS && first.projectsTo(next) &&
+                (next.durationMs <= 0 || next.positionMs < next.durationMs)
+            ) return false
+        }
+
+        // A queue change settles identity only. Keep a possible tail out of both submission
+        // and repeat detection until an independent position arrives, even across a long gap.
+        if (next.positionUpdatedAtMs > maxOf(sample.sampledAtMs, last.positionUpdatedAtMs) &&
+            !sample.couldBeOldPosition(next) && pending?.last?.couldBeOldPosition(next) != true &&
+            reset?.previous?.couldBeOldPosition(next) != true
         ) return false
 
-        // Some controllers refresh the timestamp while projecting the old position, possibly
-        // clamped to the new duration. Use the expected delta only to check ownership.
-        val delta = next.positionMs - prior.positionMs
-        val expected = (gap * prior.speed).toLong()
-        val clamped = next.positionMs == next.durationMs && delta <= expected + POSITION_JITTER_MS
-        if (delta != 0L && !clamped && abs(delta - expected) > POSITION_JITTER_MS) return false
-        unconfirmedPosition = next
+        if (pending == null) candidate = Candidate(next) else pending.last = next
         return true
     }
 
@@ -832,15 +896,15 @@ internal class ListeningPlay(
         anchor = null
     }
 
+    fun updateLocalAuthorization(previousPolicy: Long, authorizedSince: Long?) {
+        if (localMeter.authorized && (authorizedSince == null || authorizedSince > previousPolicy)) {
+            resetLocalListening()
+        }
+    }
+
     fun resetLocalListening() {
         // An in-flight transaction can still commit after permission changes.
-        localMeter.authorize(false, sample.sampledAtMs)
-        val delivery = localMeter.delivery
-        synchronized(delivery) {
-            if (localKey == null) {
-                localMeter = if (delivery.pending == null) ListeningMeter() else ListeningMeter(delivery)
-            }
-        }
+        localMeter = ListeningMeter(localMeter.delivery)
     }
 
     fun bindAccount(destination: ListeningDestination, account: String) {
@@ -905,7 +969,13 @@ internal class ListeningPlay(
     ) {
         if (next.sampledAtMs < sample.sampledAtMs || (next.sampledAtMs == sample.sampledAtMs && anchor != null)) return
         if (next.positionMs < 0 || next.speed !in VALID_SPEED) return interrupt()
-        unconfirmedPosition = null
+        candidate = null
+        // Only the reset itself must be near zero. Metadata may lag for several more polls.
+        reset = if (sample.resetsAt(next)) {
+            PositionReset(sample, next)
+        } else {
+            reset?.takeIf { anchor != null && it.continues(sample, next) }
+        }
         localMeter.authorize(local, next.sampledAtMs)
         for ((destination, meter) in meters) meter.authorize(destination in destinations, next.sampledAtMs)
         confirm(next)
@@ -937,12 +1007,14 @@ internal class ListeningPlay(
         val gap = next.sampledAtMs - sample.sampledAtMs
         val tail = ((sample.durationMs - sample.positionMs) / sample.speed.toDouble()).toLong().coerceAtMost(gap)
         val head = (next.positionMs / next.speed.toDouble()).toLong().coerceAtMost(gap - tail)
+        val previous = sample
         if (tail > 0) advance(sample.copy(positionMs = sample.durationMs, sampledAtMs = sample.sampledAtMs + tail),
             continuous, localContinuous)
         val boundary = next.copy(positionMs = 0, sampledAtMs = next.sampledAtMs - head)
         return ListeningPlay(boundary, wallTimeMs - head, generation).also {
             if (head > 0) it.advance(boundary, continuous, localContinuous)
             it.advance(next, destinations, local)
+            if (next.positionUpdatedAtMs > previous.sampledAtMs) it.reset = PositionReset(previous, next)
         }
     }
 

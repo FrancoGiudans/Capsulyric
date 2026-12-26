@@ -57,7 +57,7 @@ internal class FloatingLyricsSettingsState(
         private set
     var enabled by mutableStateOf(LabFeatureManager.isFloatingLyricsEnabled(prefs))
         private set
-    var keepOnPause by mutableStateOf(prefs.getBoolean(FloatingLyricsVisibility.KEEP_ON_PAUSE, false))
+    var keepOnPause by mutableStateOf(FloatingLyricsVisibility.readKeepOnPause(prefs))
         private set
     var recovery by mutableStateOf(FloatingLyricsVisibility.readRecovery(prefs))
         private set
@@ -83,7 +83,7 @@ internal class FloatingLyricsSettingsState(
             "service_enabled" -> serviceEnabled = source.getBoolean(key, true)
             FloatingLyricsVisibility.RECOVERY, FloatingLyricsVisibility.RESUME_NEXT_TRACK ->
                 recovery = FloatingLyricsVisibility.readRecovery(source)
-            FloatingLyricsVisibility.KEEP_ON_PAUSE -> keepOnPause = source.getBoolean(key, false)
+            FloatingLyricsVisibility.KEEP_ON_PAUSE -> keepOnPause = FloatingLyricsVisibility.readKeepOnPause(source)
             FloatingLyricsRenderer.PREF_PRIMARY_TEXT_MODE,
             FloatingLyricsRenderer.PREF_SHOW_NEIGHBOR_LINE, FloatingLyricsRenderer.PREF_SECONDARY_TEXT_MODES,
             FloatingLyricsRenderer.PREF_NEIGHBOR_ALIGNMENT, FloatingLyricsRenderer.PREF_DISPLAY_MODE,

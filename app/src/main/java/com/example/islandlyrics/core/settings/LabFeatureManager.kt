@@ -28,6 +28,14 @@ import com.example.islandlyrics.core.update.UpdateChecker
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
 
+// Old backups could store non-Boolean values. Avoid copying all preferences on each playback update.
+internal fun SharedPreferences.floatingBoolean(key: String, default: Boolean = false): Boolean =
+    try {
+        getBoolean(key, default)
+    } catch (_: ClassCastException) {
+        default
+    }
+
 object LabFeatureManager {
     private const val KEY_SUPER_ISLAND_ADVANCED_STYLE_ENABLED = "lab_super_island_advanced_style_enabled"
     private const val KEY_SUPER_ISLAND_ADVANCED_STYLE_MIGRATED = "lab_super_island_advanced_style_migrated"
@@ -71,10 +79,10 @@ object LabFeatureManager {
             changed = true
         }
 
-        if (!prefs.getBoolean(KEY_FLOATING_LYRICS_MIGRATED, false)) {
-            val floatingLyricsEnabled = prefs.getBoolean(
+        if (!prefs.floatingBoolean(KEY_FLOATING_LYRICS_MIGRATED)) {
+            val floatingLyricsEnabled = prefs.floatingBoolean(
                 KEY_FLOATING_LYRICS_ENABLED,
-                prefs.getBoolean(AppPreferences.Keys.FLOATING_LYRICS_ENABLED, false)
+                prefs.floatingBoolean(AppPreferences.Keys.FLOATING_LYRICS_ENABLED)
             )
             editor.putBoolean(KEY_FLOATING_LYRICS_ENABLED, floatingLyricsEnabled)
             editor.putBoolean(KEY_FLOATING_LYRICS_MIGRATED, true)
@@ -246,15 +254,11 @@ object LabFeatureManager {
             .apply()
     }
 
-    fun isFloatingLyricsEnabled(context: Context): Boolean {
-        val prefs = context.prefs()
-        ensureInitialized(prefs)
-        return prefs.getBoolean(KEY_FLOATING_LYRICS_ENABLED, false)
-    }
+    fun isFloatingLyricsEnabled(context: Context): Boolean = isFloatingLyricsEnabled(context.prefs())
 
     fun isFloatingLyricsEnabled(prefs: SharedPreferences): Boolean {
         ensureInitialized(prefs)
-        return prefs.getBoolean(KEY_FLOATING_LYRICS_ENABLED, false)
+        return prefs.floatingBoolean(KEY_FLOATING_LYRICS_ENABLED)
     }
 
     fun setFloatingLyricsEnabled(context: Context, enabled: Boolean) {
@@ -267,10 +271,10 @@ object LabFeatureManager {
     }
 
     fun isFloatingWordHighFpsEnabled(context: Context): Boolean =
-        context.prefs().getBoolean(KEY_FLOATING_WORD_HIGH_FPS_ENABLED, false)
+        isFloatingWordHighFpsEnabled(context.prefs())
 
     fun isFloatingWordHighFpsEnabled(prefs: SharedPreferences): Boolean =
-        prefs.getBoolean(KEY_FLOATING_WORD_HIGH_FPS_ENABLED, false)
+        prefs.floatingBoolean(KEY_FLOATING_WORD_HIGH_FPS_ENABLED)
 
     fun setFloatingWordHighFpsEnabled(context: Context, enabled: Boolean) {
         context.prefs().edit()

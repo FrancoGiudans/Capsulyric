@@ -44,6 +44,8 @@ import com.example.islandlyrics.integration.scrobble.readListeningManifest
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsDisplayConfig
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsStyleStore
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -796,6 +798,7 @@ object SettingsBackupManager {
         var restoredLastFmEnabled: Boolean? = null
         var hasListeningSyncEnabled = false
         val restoredLineKeys = mutableSetOf<String>()
+        var invalidLineValue = false
         var availableParserJson: String? = null
         var importedParserJson: String? = null
         var parserRulesStoredAsPreference = false
@@ -829,6 +832,8 @@ object SettingsBackupManager {
                         else -> null
                     }
                 }
+            } else if (key in floatingLineKeys) {
+                invalidLineValue = true
             }
         }
 
@@ -891,7 +896,10 @@ object SettingsBackupManager {
         }
         // Let the normal preference reader migrate the backup in isolation. A newer local primary
         // or priority list would otherwise override the imported choices before duplicate removal.
-        if (restoredLineKeys.isNotEmpty() && FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE !in restoredLineKeys) {
+        // A malformed modern backup must not be mistaken for a legacy line selection.
+        if (!invalidLineValue && restoredLineKeys.isNotEmpty() &&
+            FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE !in restoredLineKeys
+        ) {
             (floatingLineKeys - restoredLineKeys).forEach { editor.remove(it) }
         }
         editor.apply()
@@ -1186,11 +1194,47 @@ object SettingsBackupManager {
         prefsJson.put(AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE, wrapValue(style.preferenceValue))
     }
 
+    // Validate both the wrapper and its payload before the generic importer can coerce either.
+    internal fun validatedFloatingValue(key: String, raw: Any?): Any? {
+        val wrapper = raw as? JSONObject
+        val value = if (wrapper == null) raw else wrapper.opt("value")
+        val type = when (key) {
+            FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE -> if (value is JSONArray) "string_set" else "string"
+            FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE, FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES,
+            FloatingLyricsDisplayConfig.KEY_NEIGHBOR_ALIGNMENT, FloatingLyricsVisibility.RECOVERY -> "string"
+            FloatingLyricsDisplayConfig.KEY_SHOW_NEIGHBOR_LINE, FloatingLyricsDisplayConfig.KEY_WORD_HIGHLIGHT,
+            AppPreferences.Keys.FLOATING_LYRICS_ENABLED, AppPreferences.Keys.FLOATING_FOLLOW_ALBUM_COLOR,
+            AppPreferences.Keys.FLOATING_SHOW_ALBUM_ART, AppPreferences.Keys.FLOATING_TEXT_STROKE,
+            AppPreferences.Keys.FLOATING_TEXT_BACKGROUND, FloatingLyricsVisibility.KEEP_ON_PAUSE,
+            FloatingLyricsVisibility.RESUME_NEXT_TRACK -> "boolean"
+            AppPreferences.Keys.FLOATING_TEXT_WEIGHT, AppPreferences.Keys.FLOATING_TEXT_COLOR,
+            AppPreferences.Keys.FLOATING_POS_X, AppPreferences.Keys.FLOATING_POS_Y -> "int"
+            AppPreferences.Keys.FLOATING_TEXT_SIZE_SP -> "float"
+            else -> return raw
+        }
+        if (wrapper != null && wrapper.opt("type") != type) return null
+        return when (type) {
+            "boolean" -> value as? Boolean
+            "int" -> value as? Int
+            "float" -> (value as? Number)?.toFloat()?.takeIf { it in FloatingLyricsStyleStore.TEXT_SIZE_RANGE }
+            "string" -> value as? String
+            "string_set" -> {
+                val array = value as? JSONArray ?: return null
+                if ((0 until array.length()).any { array.opt(it) !is String }) return null
+                wrapper ?: JSONObject().put("type", type).put("value", array)
+            }
+            else -> null
+        }
+    }
+
     private fun applyValue(
         editor: android.content.SharedPreferences.Editor,
         key: String,
-        rawValue: Any?
+        input: Any?
     ): Boolean {
+        val rawValue = if (key.startsWith("floating_")) {
+            validatedFloatingValue(key, input) ?: return false
+        } else input
         if (key == AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT) {
             val percent = if (rawValue is JSONObject && rawValue.optString("type") == "int") {
                 rawValue.opt("value")

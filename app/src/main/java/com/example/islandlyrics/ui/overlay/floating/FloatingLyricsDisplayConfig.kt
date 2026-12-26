@@ -154,21 +154,23 @@ internal data class FloatingLyricsDisplayConfig(
         const val KEY_WORD_HIGHLIGHT = AppPreferences.Keys.FLOATING_WORD_HIGHLIGHT
 
         fun from(prefs: SharedPreferences): FloatingLyricsDisplayConfig {
-            val (primary, secondary) = readLines(prefs)
+            // Old imports may have persisted values of the wrong type. Read a consistent snapshot.
+            val values = prefs.all
+            val (primary, secondary) = readLines(values)
             return FloatingLyricsDisplayConfig(
                 primary = primary,
                 secondary = if (secondary == primary) FloatingLyricsTextMode.NONE else secondary,
-                neighborAlignment = FloatingLyricsNeighborAlignment.from(prefs.getString(KEY_NEIGHBOR_ALIGNMENT, null)),
-                wordHighlight = prefs.getBoolean(KEY_WORD_HIGHLIGHT, true)
+                neighborAlignment = FloatingLyricsNeighborAlignment.from(values[KEY_NEIGHBOR_ALIGNMENT] as? String),
+                wordHighlight = values[KEY_WORD_HIGHLIGHT] as? Boolean ?: true
             )
         }
 
-        private fun readLines(prefs: SharedPreferences): Pair<FloatingLyricsTextMode, FloatingLyricsTextMode> {
-            val stored = prefs.getString(KEY_PRIMARY_TEXT_MODE, null)
-            val saved = prefs.getString(KEY_SECONDARY_TEXT_MODES, null)
-            val enabled = if (prefs.contains(KEY_SHOW_NEIGHBOR_LINE)) prefs.getBoolean(KEY_SHOW_NEIGHBOR_LINE, false) else null
-            if (stored == null && saved == null && prefs.contains(KEY_DISPLAY_MODE)) {
-                return legacyLines(prefs.all[KEY_DISPLAY_MODE], enabled)
+        private fun readLines(values: Map<String, *>): Pair<FloatingLyricsTextMode, FloatingLyricsTextMode> {
+            val stored = values[KEY_PRIMARY_TEXT_MODE] as? String
+            val saved = values[KEY_SECONDARY_TEXT_MODES] as? String
+            val enabled = values[KEY_SHOW_NEIGHBOR_LINE] as? Boolean
+            if (stored == null && saved == null && KEY_DISPLAY_MODE in values) {
+                return legacyLines(values[KEY_DISPLAY_MODE], enabled)
             }
             val primary = FloatingLyricsTextMode.primaryOptions.firstOrNull { it.value == stored }
                 ?: FloatingLyricsTextMode.ORIGINAL

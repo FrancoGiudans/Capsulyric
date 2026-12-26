@@ -8,6 +8,7 @@ import androidx.annotation.StringRes
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
+import com.example.islandlyrics.core.settings.floatingBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -148,23 +149,26 @@ internal object FloatingLyricsVisibility {
     }
 
     fun restoreManualDismissal(prefs: SharedPreferences) {
-        if (!prefs.getBoolean(VISIBILITY_MIGRATED, false)) {
+        if (!prefs.floatingBoolean(VISIBILITY_MIGRATED)) {
             val wasHidden = LabFeatureManager.isFloatingLyricsEnabled(prefs) &&
-                !prefs.getBoolean(AppPreferences.Keys.FLOATING_LYRICS_ENABLED, false)
+                !prefs.floatingBoolean(AppPreferences.Keys.FLOATING_LYRICS_ENABLED)
             prefs.edit {
                 if (wasHidden) putBoolean(MANUALLY_HIDDEN, true)
                 putBoolean(VISIBILITY_MIGRATED, true)
             }
         }
-        if (prefs.getBoolean(MANUALLY_HIDDEN, false)) {
+        if (prefs.floatingBoolean(MANUALLY_HIDDEN)) {
             currentSession.value = currentSession.value.hide(FloatingLyricsRecovery.OFF)
         }
     }
 
+    fun readKeepOnPause(prefs: SharedPreferences): Boolean = prefs.floatingBoolean(KEEP_ON_PAUSE)
+
     fun readRecovery(prefs: SharedPreferences): FloatingLyricsRecovery {
-        val saved = prefs.getString(RECOVERY, null)
+        val values = prefs.all
+        val saved = values[RECOVERY] as? String
         return FloatingLyricsRecovery.entries.firstOrNull { it.value == saved }
-            ?: if (prefs.getBoolean(RESUME_NEXT_TRACK, false)) FloatingLyricsRecovery.NEXT_TRACK else FloatingLyricsRecovery.OFF
+            ?: if (values[RESUME_NEXT_TRACK] == true) FloatingLyricsRecovery.NEXT_TRACK else FloatingLyricsRecovery.OFF
     }
 
     fun hide(prefs: SharedPreferences) {
@@ -191,7 +195,7 @@ internal object FloatingLyricsVisibility {
         currentSession.value.shouldShow(
             enabled = prefs.getBoolean("service_enabled", true) &&
                 LabFeatureManager.isFloatingLyricsEnabled(prefs),
-            keepOnPause = prefs.getBoolean(KEEP_ON_PAUSE, false),
+            keepOnPause = readKeepOnPause(prefs),
             hasPermission = Settings.canDrawOverlays(context),
             calibrating = calibrating
         )

@@ -7,6 +7,8 @@ package com.example.islandlyrics.ui.overlay.floating
 
 import android.content.SharedPreferences
 import com.example.islandlyrics.R
+import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.core.settings.SettingsBackupManager
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SharedTranslation
 import com.example.islandlyrics.lyrics.state.LyricRepository
@@ -19,6 +21,8 @@ import com.example.islandlyrics.ui.overlay.model.LyricPresentation.DisplayLine
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode.*
 import com.example.islandlyrics.ui.overlay.model.UIState
 import java.lang.reflect.Proxy
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -75,7 +79,7 @@ class FloatingLyricsDisplayConfigTest {
 
     @Test
     fun nextLineChoiceFollowsTheMainLanguageWithoutChangingTheStoredMode() {
-        val prefs = preferences(mutableMapOf())
+        val prefs = floatingPreferences(mutableMapOf())
         val next = FloatingLyricsDisplayConfig(secondary = NEXT_LYRIC)
         for ((source, label) in listOf(
             ORIGINAL to R.string.settings_floating_mode_next,
@@ -233,7 +237,7 @@ class FloatingLyricsDisplayConfigTest {
     @Test
     fun legacySelectionsKeepTheOriginalLanguageCombinationWithoutANeighborSwitch() {
         fun read(value: Any): FloatingLyricsDisplayConfig =
-            FloatingLyricsDisplayConfig.from(preferences(mutableMapOf(FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE to value)))
+            FloatingLyricsDisplayConfig.from(floatingPreferences(mutableMapOf(FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE to value)))
 
         assertEquals(FloatingLyricsDisplayConfig(), read("single_line"))
         assertEquals(FloatingLyricsDisplayConfig(ORIGINAL, NEXT_LYRIC), read("neighbor_line"))
@@ -256,7 +260,7 @@ class FloatingLyricsDisplayConfigTest {
             FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE to "lyric,translation",
             FloatingLyricsDisplayConfig.KEY_SHOW_NEIGHBOR_LINE to false
         )
-        val prefs = preferences(values)
+        val prefs = floatingPreferences(values)
         assertEquals(FloatingLyricsDisplayConfig(ORIGINAL, TRANSLATION), FloatingLyricsDisplayConfig.from(prefs))
         values[FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE] = "translation,"
         assertEquals(FloatingLyricsDisplayConfig(TRANSLATION, NONE), FloatingLyricsDisplayConfig.from(prefs))
@@ -274,7 +278,7 @@ class FloatingLyricsDisplayConfigTest {
     @Test
     fun migratesFirstEnabledChoiceAndRetainsDisabledState() {
         val values = mutableMapOf<String, Any>()
-        val prefs = preferences(values)
+        val prefs = floatingPreferences(values)
         assertEquals(FloatingLyricsDisplayConfig(), FloatingLyricsDisplayConfig.from(prefs))
         values[FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE] = "neighbor_line"
         assertEquals(NEXT_LYRIC, FloatingLyricsDisplayConfig.from(prefs).secondary)
@@ -288,8 +292,86 @@ class FloatingLyricsDisplayConfigTest {
     }
 
     @Test
+    fun wrongTypesFallBackIndividuallyAndDoNotHideValidLegacyLines() {
+        val values = mutableMapOf<String, Any>(
+            FloatingLyricsDisplayConfig.KEY_SHOW_NEIGHBOR_LINE to "false",
+            FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE to 3,
+            FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES to setOf("translation"),
+            FloatingLyricsDisplayConfig.KEY_NEIGHBOR_ALIGNMENT to false,
+            FloatingLyricsDisplayConfig.KEY_WORD_HIGHLIGHT to "false"
+        )
+        val prefs = floatingPreferences(values)
+        assertEquals(FloatingLyricsDisplayConfig(), FloatingLyricsDisplayConfig.from(prefs))
+        values[FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE] = setOf("translation")
+        assertEquals(FloatingLyricsDisplayConfig(TRANSLATION), FloatingLyricsDisplayConfig.from(prefs))
+        values[FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE] = ROMANIZATION.value
+        values[FloatingLyricsDisplayConfig.KEY_WORD_HIGHLIGHT] = false
+        assertEquals(FloatingLyricsDisplayConfig(ROMANIZATION, wordHighlight = false), FloatingLyricsDisplayConfig.from(prefs))
+    }
+
+    @Test
+    fun malformedStylesDoNotBlockRendererInitializationOrLaterAdjustments() {
+        val values = mutableMapOf<String, Any>(
+            FloatingLyricsStyleStore.KEY_TEXT_SIZE to "12",
+            AppPreferences.Keys.FLOATING_TEXT_WEIGHT to 500f,
+            FloatingLyricsStyleStore.KEY_TEXT_COLOR to "blue",
+            FloatingLyricsStyleStore.KEY_TEXT_STROKE to setOf("false"),
+            FloatingLyricsStyleStore.KEY_SHOW_ALBUM_ART to false,
+            FloatingLyricsStyleStore.KEY_TEXT_BACKGROUND to 1,
+            FloatingLyricsStyleStore.KEY_FOLLOW_ALBUM_COLOR to 0
+        )
+        val store = FloatingLyricsStyleStore(floatingPreferences(values))
+        val expected = FloatingLyricsStyle(15f, FloatingLyricsTextWeight.REGULAR, -1, true, false, true, false)
+        assertEquals(expected, store.style)
+        store.adjustTextSize(1f)
+        store.adjustTextWeight(1)
+        assertEquals(expected.copy(textSizeSp = 16f, textWeight = FloatingLyricsTextWeight.MEDIUM), store.reload())
+    }
+
+    @Test
+    fun floatingBackupRequiresTheCorrectPayloadAsWellAsTheDeclaredType() {
+        fun wrapped(type: String, value: Any) = JSONObject().put("type", type).put("value", value)
+        val enabled = FloatingLyricsDisplayConfig.KEY_SHOW_NEIGHBOR_LINE
+        val primary = FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE
+        val secondary = FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES
+        val legacy = FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE
+        val set = wrapped("string_set", JSONArray().put("translation"))
+        assertNull(SettingsBackupManager.validatedFloatingValue(enabled, "false"))
+        assertNull(SettingsBackupManager.validatedFloatingValue(enabled, wrapped("boolean", "false")))
+        assertNull(SettingsBackupManager.validatedFloatingValue(enabled, wrapped("string", false)))
+        assertNull(SettingsBackupManager.validatedFloatingValue(primary, wrapped("string", 3)))
+        assertNull(SettingsBackupManager.validatedFloatingValue(primary, JSONObject.NULL))
+        assertNull(SettingsBackupManager.validatedFloatingValue(secondary, set))
+        assertNull(SettingsBackupManager.validatedFloatingValue(legacy, wrapped("string_set", JSONArray().put(1))))
+        assertNull(SettingsBackupManager.validatedFloatingValue(FloatingLyricsStyleStore.KEY_TEXT_COLOR, "123"))
+        assertEquals(false, SettingsBackupManager.validatedFloatingValue(enabled, wrapped("boolean", false)))
+        assertEquals("translation", SettingsBackupManager.validatedFloatingValue(legacy, "translation"))
+        assertEquals(set, SettingsBackupManager.validatedFloatingValue(legacy, set))
+        assertEquals(15f, SettingsBackupManager.validatedFloatingValue(FloatingLyricsStyleStore.KEY_TEXT_SIZE, wrapped("float", 15)))
+    }
+
+    @Test
+    fun textSizeUsesTheSameBoundsForBackupsStoredStylesAndAdjustments() {
+        val key = FloatingLyricsStyleStore.KEY_TEXT_SIZE
+        val values = mutableMapOf<String, Any>()
+        val store = FloatingLyricsStyleStore(floatingPreferences(values))
+        for (size in listOf(9.99f, 32.01f, 999f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            values[key] = size
+            assertEquals(15f, store.reload().textSizeSp)
+            assertNull(SettingsBackupManager.validatedFloatingValue(key, size))
+        }
+        for (size in listOf(10f, 15.5f, 32f)) {
+            values[key] = size
+            assertEquals(size, store.reload().textSizeSp)
+            assertEquals(size, SettingsBackupManager.validatedFloatingValue(key, size))
+        }
+        assertEquals(32f, store.adjustTextSize(1f).textSizeSp)
+        assertEquals(10f, store.adjustTextSize(-30f).textSizeSp)
+    }
+
+    @Test
     fun savingLineChoicesPreservesHighlightAndRestoresOriginalAsASecondLine() {
-        val prefs = preferences(mutableMapOf(FloatingLyricsDisplayConfig.KEY_WORD_HIGHLIGHT to false))
+        val prefs = floatingPreferences(mutableMapOf(FloatingLyricsDisplayConfig.KEY_WORD_HIGHLIGHT to false))
         val display = FloatingLyricsDisplayConfig(TRANSLATION, ORIGINAL, FloatingLyricsNeighborAlignment.SPLIT_START_END)
         display.saveLines(prefs)
         assertEquals(display.copy(wordHighlight = false), FloatingLyricsDisplayConfig.from(prefs))
@@ -300,24 +382,25 @@ class FloatingLyricsDisplayConfigTest {
         display.copy(secondary = TRANSLATION).saveLines(prefs)
         assertEquals(NONE, FloatingLyricsDisplayConfig.from(prefs).secondary)
     }
+}
 
-    private fun preferences(values: MutableMap<String, Any>): SharedPreferences {
-        val loader = javaClass.classLoader
-        val editor = Proxy.newProxyInstance(loader, arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, args ->
-            when (method.name) {
-                "putString", "putBoolean" -> { values[args!![0] as String] = args[1]; proxy }
-                "apply" -> null
-                else -> error(method.name)
-            }
+internal fun floatingPreferences(values: MutableMap<String, Any>): SharedPreferences {
+    val loader = SharedPreferences::class.java.classLoader
+    val editor = Proxy.newProxyInstance(loader, arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, args ->
+        when (method.name) {
+            "putString", "putBoolean", "putFloat", "putInt" -> { values[args!![0] as String] = args[1]; proxy }
+            "remove" -> { values.remove(args!![0]); proxy }
+            "apply" -> null
+            else -> error(method.name)
         }
-        return Proxy.newProxyInstance(loader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
-            when (method.name) {
-                "getString", "getBoolean" -> values[args!![0]] ?: args[1]
-                "getAll" -> values
-                "contains" -> values.containsKey(args!![0])
-                "edit" -> editor
-                else -> error(method.name)
-            }
-        } as SharedPreferences
     }
+    return Proxy.newProxyInstance(loader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
+        when (method.name) {
+            "getString", "getBoolean" -> values[args!![0]] ?: args[1]
+            "getAll" -> values
+            "contains" -> values.containsKey(args!![0])
+            "edit" -> editor
+            else -> error(method.name)
+        }
+    } as SharedPreferences
 }

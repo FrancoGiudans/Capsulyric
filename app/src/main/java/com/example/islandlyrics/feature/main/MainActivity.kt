@@ -448,11 +448,22 @@ class MainActivity : BaseActivity() {
     }
 
     @Composable
+    private fun SyncSettingsLayout(currentPage: Int) {
+        val inSettings = currentPage == TopLevelDestination.SETTINGS.ordinal
+        val twoPane = LocalAppWindowLayout.current.useMasterDetail
+        val showingLyrics = navViewModel.pageStack.lastOrNull() is AppPage.LyricsPlayback
+        LaunchedEffect(inSettings, twoPane, showingLyrics) {
+            navViewModel.adaptSettingsLayout(inSettings, twoPane)
+        }
+    }
+
+    @Composable
     private fun MaterialTopLevelPager(thirdPartyImporter: ThirdPartyImportUiState) {
         val pagerState = rememberPagerState(
             initialPage = if (thirdPartyImporter.restoreSettings) TopLevelDestination.SETTINGS.ordinal else 0,
             pageCount = { TopLevelDestination.entries.size },
         )
+        SyncSettingsLayout(pagerState.currentPage)
         val scope = rememberCoroutineScope()
         var bottomBarVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
         val pageStack = navViewModel.pageStack
@@ -630,12 +641,9 @@ class MainActivity : BaseActivity() {
                                                     )
                                                 },
                                                 endPane = {
-                                                    val handleEndPaneNavigate: (SettingsSearchAction.Navigate) -> Unit = { action ->
-                                                        action.toAppPage()?.let(navViewModel::pushSettingsDetail)
-                                                    }
                                                     CompositionLocalProvider(
                                                         LocalAdaptiveHasStartRail provides true,
-                                                        LocalMaterialRelatedSettingsNavigator provides handleEndPaneNavigate,
+                                                        LocalMaterialRelatedSettingsNavigator provides navViewModel.navigateSettingsDetail,
                                                     ) {
                                                         Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
                                                             key(activeDetail) {
@@ -650,7 +658,7 @@ class MainActivity : BaseActivity() {
                                                                         }
                                                                     },
                                                                     onPushPage = navViewModel::pushSettingsDetail,
-                                                                    onNavigate = handleEndPaneNavigate
+                                                                    onNavigate = navViewModel.navigateSettingsDetail
                                                                 )
                                                             }
                                                         }
@@ -728,6 +736,7 @@ class MainActivity : BaseActivity() {
             initialPage = if (thirdPartyImporter.restoreSettings) TopLevelDestination.SETTINGS.ordinal else 0,
             pageCount = { TopLevelDestination.entries.size },
         )
+        SyncSettingsLayout(pagerState.currentPage)
         val scope = rememberCoroutineScope()
         var bottomBarVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
         val pageStack = navViewModel.pageStack
@@ -1034,7 +1043,10 @@ class MainActivity : BaseActivity() {
                                                                     )
                                                                 },
                                                                 endPane = {
-                                                                    CompositionLocalProvider(LocalAdaptiveHasStartRail provides true) {
+                                                                    CompositionLocalProvider(
+                                                                        LocalAdaptiveHasStartRail provides true,
+                                                                        LocalRelatedSettingsNavigator provides navViewModel.navigateSettingsDetail,
+                                                                    ) {
                                                                         Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
                                                                             key(activeDetail) {
                                                                                 MiuixAppPage(
@@ -1048,9 +1060,7 @@ class MainActivity : BaseActivity() {
                                                                                         }
                                                                                     },
                                                                                     onPushPage = navViewModel::pushSettingsDetail,
-                                                                                    onNavigate = { action ->
-                                                                                        action.toAppPage()?.let(navViewModel::pushSettingsDetail)
-                                                                                    }
+                                                                                    onNavigate = navViewModel.navigateSettingsDetail
                                                                                 )
                                                                             }
                                                                         }
@@ -1647,15 +1657,46 @@ internal class MainNavigationViewModel : ViewModel() {
     val pageStack = androidx.compose.runtime.mutableStateListOf<AppPage>()
     var selectedSettingsDetail by mutableStateOf<AppPage?>(null)
     val settingsDetailSubStack = mutableStateListOf<AppPage>()
+    private var lastSettingsTwoPane: Boolean? = null
     val activeSettingsDetail: AppPage
         get() = settingsDetailSubStack.lastOrNull() ?: selectedSettingsDetail ?: AppPage.CapsuleNotification()
     var selectedParserRuleKey by mutableStateOf<String?>(null)
     var lyricsPlaybackOledClockMode by mutableStateOf(false)
     var lyricsPlaybackOrientationOverridden by mutableStateOf(false)
 
+    val navigateSettingsDetail: (SettingsSearchAction.Navigate) -> Unit = { action ->
+        action.toAppPage()?.let(::pushSettingsDetail)
+    }
+
     fun pushSettingsDetail(page: AppPage) {
         if (page != activeSettingsDetail) {
             settingsDetailSubStack.add(page)
+        }
+    }
+
+    fun adaptSettingsLayout(inSettings: Boolean, twoPane: Boolean) {
+        if (!inSettings) {
+            lastSettingsTwoPane = null
+            return
+        }
+        // Defer the move until full-screen playback closes. The overlay owns its own back action.
+        if (pageStack.any { it.toSettingsDetailTarget() == null }) return
+        val previous = lastSettingsTwoPane
+        lastSettingsTwoPane = twoPane
+        if (previous == null || previous == twoPane) return
+
+        if (twoPane) {
+            selectedSettingsDetail = pageStack.firstOrNull()
+            settingsDetailSubStack.clear()
+            settingsDetailSubStack.addAll(pageStack.drop(1))
+            pageStack.clear()
+        } else if (pageStack.isEmpty()) {
+            // The default preview alone is not an explicit visit to a settings page.
+            if (selectedSettingsDetail == null && settingsDetailSubStack.isEmpty()) return
+            pageStack.add(selectedSettingsDetail ?: AppPage.CapsuleNotification())
+            pageStack.addAll(settingsDetailSubStack)
+            selectedSettingsDetail = null
+            settingsDetailSubStack.clear()
         }
     }
 

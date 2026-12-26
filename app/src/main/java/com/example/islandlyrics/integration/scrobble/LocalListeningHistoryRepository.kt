@@ -41,10 +41,20 @@ internal class LocalListeningHistoryRepository private constructor(private val c
     private val preferences = AppPreferences.of(context)
     val recordingPreferences = AppPreferences.localListening(context)
     private val policy = AtomicLong()
+    // Writes use the global version. Elapsed time belongs to each player's uninterrupted grant.
+    private val grantedSince = mutableMapOf<String, Long>()
     private val policyListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == null || key == AppPreferences.Keys.LOCAL_LISTENING_ENABLED ||
-            key == AppPreferences.Keys.PARSER_RULES_JSON || key == "service_enabled"
-        ) policy.incrementAndGet()
+        when (key) {
+            null, AppPreferences.Keys.LOCAL_LISTENING_ENABLED, "service_enabled" -> invalidateGrants()
+            AppPreferences.Keys.PARSER_RULES_JSON -> {
+                // saveRules can notify us before it invalidates its package cache.
+                val hasGrants = synchronized(grantedSince) { grantedSince.isNotEmpty() }
+                val allowed: Set<String> = if (hasGrants && preferences.contains(key)) {
+                    ParserRuleHelper.loadRules(context).filter(::canRecord).mapTo(mutableSetOf()) { it.packageName }
+                } else emptySet()
+                invalidateGrants(allowed)
+            }
+        }
     }
 
     val enabled get() = AppPreferences.isLocalListeningEnabled(recordingPreferences)
@@ -68,7 +78,7 @@ internal class LocalListeningHistoryRepository private constructor(private val c
 
     fun setEnabled(value: Boolean) {
         if (enabled == value) return
-        policy.incrementAndGet()
+        invalidateGrants()
         recordingPreferences.edit { putBoolean(AppPreferences.Keys.LOCAL_LISTENING_ENABLED, value) }
         if (!value) publishPlaying(null)
     }
@@ -113,6 +123,16 @@ internal class LocalListeningHistoryRepository private constructor(private val c
     fun canRecord(rule: ParserRule?): Boolean =
         enabled && playbackAvailable && rule?.enabled == true && rule.useLocalListening
 
+    private fun invalidateGrants(continuing: Set<String> = emptySet()) = synchronized(grantedSince) {
+        grantedSince.keys.retainAll(continuing)
+        policy.incrementAndGet()
+    }
+
+    fun authorizedSince(rule: ParserRule?): Long? {
+        if (rule == null || !canRecord(rule)) return null
+        return synchronized(grantedSince) { grantedSince.getOrPut(rule.packageName) { policyVersion } }
+    }
+
     fun publishPlaying(track: ListeningTrack?) {
         mutablePlaying.value = track
     }
@@ -120,16 +140,28 @@ internal class LocalListeningHistoryRepository private constructor(private val c
     fun append(event: LocalListeningEvent, generation: Long, policyVersion: Long): Boolean =
         capture(event, generation, policyVersion)?.changed == true
 
-    fun capture(event: LocalListeningEvent, generation: Long, policyVersion: Long): LocalCapture? =
-        store.captureDevice(event, generation, footprintCalendar(), canonicalConfig) {
-            canCapture(event.playerPackage, policyVersion)
-        }
+    fun capture(
+        event: LocalListeningEvent, generation: Long, policyVersion: Long, onPolicyRejected: () -> Unit = {},
+    ): LocalCapture? = store.captureDevice(event, generation, footprintCalendar(), canonicalConfig) {
+        canCapture(event.playerPackage, policyVersion, onPolicyRejected)
+    }
 
-    fun updateEvidence(key: HistoryPlayKey, player: String, listenedMs: Long, generation: Long, policyVersion: Long) =
-        store.updateDeviceEvidence(key, player, listenedMs, generation) { canCapture(player, policyVersion) }
+    fun updateEvidence(
+        key: HistoryPlayKey, player: String, listenedMs: Long, generation: Long, policyVersion: Long,
+        onPolicyRejected: () -> Unit = {},
+    ) = store.updateDeviceEvidence(key, player, listenedMs, generation) {
+        canCapture(player, policyVersion, onPolicyRejected)
+    }
 
-    private fun canCapture(player: String?, version: Long): Boolean =
-        version == policyVersion && player != null && canRecord(ParserRuleHelper.getRuleForPackage(context, player))
+    private fun canCapture(player: String?, version: Long, onPolicyRejected: () -> Unit): Boolean {
+        if (player == null) return false
+        // A lookup can wait for a concurrent saveRules call and its preference listener.
+        if (version == policyVersion && canRecord(ParserRuleHelper.getRuleForPackage(context, player)) &&
+            version == policyVersion
+        ) return true
+        onPolicyRejected()
+        return false
+    }
 
     fun stageTransferSource(stage: HistoryTransferStage, check: () -> Unit) =
         store.readDevice { db, _ ->
