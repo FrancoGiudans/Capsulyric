@@ -24,13 +24,11 @@ package com.example.islandlyrics.ui.theme.material
 
 import android.app.Activity
 import android.content.Context
-import android.os.Build
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.ui.navigation.BaseActivity
 import com.example.islandlyrics.ui.material.blur.MaterialBlurRoot
 import com.example.islandlyrics.ui.adaptive.ProvideAppWindowLayout
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -53,9 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import androidx.navigationevent.NavigationEventDispatcher
-import androidx.navigationevent.OnBackInvokedDefaultInput
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlin.math.roundToInt
 
 val LocalMaterialExpressiveActive = compositionLocalOf { false }
@@ -118,49 +113,26 @@ fun AppTheme(
         }
     }
 
-    val activity = LocalContext.current as? ComponentActivity
-    val navigationEventDispatcher = remember {
-        NavigationEventDispatcher { (activity as? Activity)?.finish() }
-    }
-    DisposableEffect(navigationEventDispatcher, activity) {
-        if (activity != null && Build.VERSION.SDK_INT >= 33) {
-            val input = OnBackInvokedDefaultInput(activity.onBackInvokedDispatcher)
-            navigationEventDispatcher.addInput(input)
-            onDispose { navigationEventDispatcher.removeInput(input) }
-        } else {
-            onDispose { }
-        }
-    }
-    val navigationEventDispatcherOwner = remember(navigationEventDispatcher) {
-        object : androidx.navigationevent.NavigationEventDispatcherOwner {
-            override val navigationEventDispatcher = navigationEventDispatcher
-        }
-    }
-
-    CompositionLocalProvider(
-        LocalNavigationEventDispatcherOwner provides navigationEventDispatcherOwner
-    ) {
-        MaterialExpressiveTheme(
-            colorScheme = colorScheme,
-            motionScheme = MotionScheme.expressive(),
-            typography = AppTypography,
-            shapes = AppShapes,
-            content = {
-                // Material3's MaterialTheme does not provide a themed LocalContentColor in this
-                // Compose version (it defaults to Color.Black). Without an explicit color, plain
-                // Text/Icon stay black and become invisible in dark mode. Provide the Material
-                // onBackground so uncolored text/icons adapt to the current theme.
-                CompositionLocalProvider(
-                    LocalContentColor provides colorScheme.onBackground,
-                    LocalMaterialExpressiveActive provides true,
-                ) {
-                    ProvideAppWindowLayout {
-                        MaterialBlurRoot(content = content)
-                    }
+    MaterialExpressiveTheme(
+        colorScheme = colorScheme,
+        motionScheme = MotionScheme.expressive(),
+        typography = AppTypography,
+        shapes = AppShapes,
+        content = {
+            // Material3's MaterialTheme does not provide a themed LocalContentColor in this
+            // Compose version (it defaults to Color.Black). Without an explicit color, plain
+            // Text/Icon stay black and become invisible in dark mode. Provide the Material
+            // onBackground so uncolored text/icons adapt to the current theme.
+            CompositionLocalProvider(
+                LocalContentColor provides colorScheme.onBackground,
+                LocalMaterialExpressiveActive provides true,
+            ) {
+                ProvideAppWindowLayout {
+                    MaterialBlurRoot(content = content)
                 }
             }
-        )
-    }
+        }
+    )
 }
 
 @Composable

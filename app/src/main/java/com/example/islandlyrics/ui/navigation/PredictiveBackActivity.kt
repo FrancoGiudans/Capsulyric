@@ -30,8 +30,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,15 +43,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
-import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEvent.Companion.EDGE_LEFT
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
-import androidx.navigationevent.OnBackInvokedDefaultInput
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import android.os.Build
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.AppPreferences
 import kotlinx.coroutines.launch
@@ -81,23 +75,6 @@ fun PredictiveBackActivity(
         return
     }
     val currentContent by rememberUpdatedState(content)
-    val activityDispatcher = remember(activity) {
-        NavigationEventDispatcher { activity?.finish() }
-    }
-    val activityDispatcherOwner = remember(activityDispatcher) {
-        object : androidx.navigationevent.NavigationEventDispatcherOwner {
-            override val navigationEventDispatcher = activityDispatcher
-        }
-    }
-    DisposableEffect(activityDispatcher, activity) {
-        if (activity != null && Build.VERSION.SDK_INT >= 33) {
-            val input = OnBackInvokedDefaultInput(activity.onBackInvokedDispatcher)
-            activityDispatcher.addInput(input)
-            onDispose { activityDispatcher.removeInput(input) }
-        } else {
-            onDispose { }
-        }
-    }
     val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
     val scope = rememberCoroutineScope()
     val exitAnimatable = remember { Animatable(0f) }
@@ -106,97 +83,94 @@ fun PredictiveBackActivity(
     var lastProgress by remember { mutableFloatStateOf(0f) }
     var lastGestureDirection by remember { mutableFloatStateOf(1f) }
 
-    CompositionLocalProvider(
-        LocalNavigationEventDispatcherOwner provides activityDispatcherOwner
-    ) {
-        NavigationBackHandler(
-            state = navEventState,
-            isBackEnabled = true,
-            onBackCompleted = {
-                isExiting = true
-                scope.launch {
-                    exitAnimatable.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 150, easing = LinearEasing)
-                    )
-                    activity?.finish()
-                    activity?.overrideActivityTransition(
-                        Activity.OVERRIDE_TRANSITION_CLOSE,
-                        R.anim.page_close_enter,
-                        R.anim.page_close_enter
-                    )
-                }
+    // Let each window resolve its own navigation owner so modal content receives back events.
+    NavigationBackHandler(
+        state = navEventState,
+        isBackEnabled = true,
+        onBackCompleted = {
+            isExiting = true
+            scope.launch {
+                exitAnimatable.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 150, easing = LinearEasing)
+                )
+                activity?.finish()
+                activity?.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_CLOSE,
+                    R.anim.page_close_enter,
+                    R.anim.page_close_enter
+                )
             }
-        )
-
-        val transitionState = navEventState.transitionState
-        val progressInProgress = transitionState as? NavigationEventTransitionState.InProgress
-        val isGestureActive = progressInProgress != null
-
-        val windowInfo = LocalWindowInfo.current
-        val containerHeightPx = windowInfo.containerSize.height
-
-        val edge = progressInProgress?.latestEvent?.swipeEdge ?: EDGE_LEFT
-        val touchY = progressInProgress?.latestEvent?.touchY
-        val gestureProgress = progressInProgress?.latestEvent?.progress ?: 0f
-
-        if (isGestureActive) {
-            lastProgress = gestureProgress
-            lastPivotY = predictiveBackPivotY(touchY, containerHeightPx)
-            lastGestureDirection = predictiveBackExitDirection(edge == EDGE_LEFT)
         }
+    )
 
-        val currentPivotY = predictiveBackPivotY(touchY, containerHeightPx)
+    val transitionState = navEventState.transitionState
+    val progressInProgress = transitionState as? NavigationEventTransitionState.InProgress
+    val isGestureActive = progressInProgress != null
 
-        val exitProgress = exitAnimatable.value
-        val gestureDirection = predictiveBackExitDirection(edge == EDGE_LEFT)
-        val exitDirection = lastGestureDirection
+    val windowInfo = LocalWindowInfo.current
+    val containerHeightPx = windowInfo.containerSize.height
 
-        val shouldAnimate = isGestureActive || isExiting
+    val edge = progressInProgress?.latestEvent?.swipeEdge ?: EDGE_LEFT
+    val touchY = progressInProgress?.latestEvent?.touchY
+    val gestureProgress = progressInProgress?.latestEvent?.progress ?: 0f
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    if (isExiting) {
-                        val startProgress = lastProgress.coerceIn(0f, 1f)
-                        val progress = startProgress + (1f - startProgress) * exitProgress
-                        if (useConsistentAnimation) {
-                            applyPredictiveBackFrontTransform(
-                                style = animationStyle,
-                                progress = progress,
-                                direction = exitDirection,
-                                pivotY = lastPivotY
-                            )
-                        } else {
-                            applyPageSpecificActivityBackTransform(
-                                progress = progress,
-                                overlaySheet = isOverlaySheetTransition
-                            )
-                        }
-                    } else if (isGestureActive) {
-                        if (useConsistentAnimation) {
-                            applyPredictiveBackFrontTransform(
-                                style = animationStyle,
-                                progress = gestureProgress,
-                                direction = gestureDirection,
-                                pivotY = currentPivotY
-                            )
-                        } else {
-                            applyPageSpecificActivityBackTransform(
-                                progress = gestureProgress,
-                                overlaySheet = isOverlaySheetTransition
-                            )
-                        }
+    if (isGestureActive) {
+        lastProgress = gestureProgress
+        lastPivotY = predictiveBackPivotY(touchY, containerHeightPx)
+        lastGestureDirection = predictiveBackExitDirection(edge == EDGE_LEFT)
+    }
+
+    val currentPivotY = predictiveBackPivotY(touchY, containerHeightPx)
+
+    val exitProgress = exitAnimatable.value
+    val gestureDirection = predictiveBackExitDirection(edge == EDGE_LEFT)
+    val exitDirection = lastGestureDirection
+
+    val shouldAnimate = isGestureActive || isExiting
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                if (isExiting) {
+                    val startProgress = lastProgress.coerceIn(0f, 1f)
+                    val progress = startProgress + (1f - startProgress) * exitProgress
+                    if (useConsistentAnimation) {
+                        applyPredictiveBackFrontTransform(
+                            style = animationStyle,
+                            progress = progress,
+                            direction = exitDirection,
+                            pivotY = lastPivotY
+                        )
+                    } else {
+                        applyPageSpecificActivityBackTransform(
+                            progress = progress,
+                            overlaySheet = isOverlaySheetTransition
+                        )
+                    }
+                } else if (isGestureActive) {
+                    if (useConsistentAnimation) {
+                        applyPredictiveBackFrontTransform(
+                            style = animationStyle,
+                            progress = gestureProgress,
+                            direction = gestureDirection,
+                            pivotY = currentPivotY
+                        )
+                    } else {
+                        applyPageSpecificActivityBackTransform(
+                            progress = gestureProgress,
+                            overlaySheet = isOverlaySheetTransition
+                        )
                     }
                 }
-                .clip(
-                    if (shouldAnimate && useConsistentAnimation) RoundedCornerShape(16.dp)
-                    else RoundedCornerShape(0.dp)
-                )
-        ) {
-            currentContent()
-        }
+            }
+            .clip(
+                if (shouldAnimate && useConsistentAnimation) RoundedCornerShape(16.dp)
+                else RoundedCornerShape(0.dp)
+            )
+    ) {
+        currentContent()
     }
 }
 

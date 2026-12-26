@@ -22,8 +22,6 @@
 
 package com.example.islandlyrics.feature.lastfm.material
 
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -97,7 +95,6 @@ import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -105,7 +102,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,7 +113,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -129,7 +124,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogWindowProvider
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
@@ -179,7 +173,6 @@ import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
 import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 import com.example.islandlyrics.ui.theme.material.MaterialExpressiveSwitch
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -893,21 +886,11 @@ private fun MaterialAccountOverlay(
         return
     }
 
-    val sheetState = rememberExpandedOnlySheetState()
-    val scope = rememberCoroutineScope()
     val credentials = remember { BringIntoViewRequester() }
-    ModalBottomSheet(onDismissRequest = sync::closeOverlay, sheetState = sheetState) {
-        val backDispatcher = (LocalView.current.parent as? DialogWindowProvider)?.window?.onBackInvokedDispatcher
-        DisposableEffect(backDispatcher) {
-            val callback = OnBackInvokedCallback {
-                scope.launch {
-                    sheetState.hide()
-                    sync.closeOverlay()
-                }
-            }
-            backDispatcher?.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
-            onDispose { backDispatcher?.unregisterOnBackInvokedCallback(callback) }
-        }
+    ModalBottomSheet(
+        onDismissRequest = sync::closeOverlay,
+        sheetState = rememberExpandedOnlySheetState(),
+    ) {
         LaunchedEffect(overlay) {
             if (overlay == ListeningSyncOverlay.CREDENTIALS) {
                 withFrameNanos { }

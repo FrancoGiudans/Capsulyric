@@ -590,9 +590,7 @@ class MainActivity : BaseActivity() {
                                                     navViewModel.settingsDetailSubStack.lastIndex
                                                 )
                                             }
-                                            val activeDetail = navViewModel.settingsDetailSubStack.lastOrNull()
-                                                ?: navViewModel.selectedSettingsDetail
-                                                ?: AppPage.CapsuleNotification()
+                                            val activeDetail = navViewModel.activeSettingsDetail
                                             val selectedTarget = (navViewModel.selectedSettingsDetail
                                                 ?: AppPage.CapsuleNotification()).toSettingsDetailTarget()
                                             AdaptiveTwoPane(
@@ -633,16 +631,7 @@ class MainActivity : BaseActivity() {
                                                 },
                                                 endPane = {
                                                     val handleEndPaneNavigate: (SettingsSearchAction.Navigate) -> Unit = { action ->
-                                                        action.toAppPage()?.let { targetPage ->
-                                                            if (targetPage is AppPage.LocalLyricDirectory ||
-                                                                targetPage is AppPage.LogViewer ||
-                                                                targetPage is AppPage.ParserRuleEditor
-                                                            ) {
-                                                                navViewModel.settingsDetailSubStack.add(targetPage)
-                                                            } else {
-                                                                selectSettingsDetail(targetPage)
-                                                            }
-                                                        }
+                                                        action.toAppPage()?.let(navViewModel::pushSettingsDetail)
                                                     }
                                                     CompositionLocalProvider(
                                                         LocalAdaptiveHasStartRail provides true,
@@ -660,9 +649,7 @@ class MainActivity : BaseActivity() {
                                                                             )
                                                                         }
                                                                     },
-                                                                    onPushPage = { pushed ->
-                                                                        navViewModel.settingsDetailSubStack.add(pushed)
-                                                                    },
+                                                                    onPushPage = navViewModel::pushSettingsDetail,
                                                                     onNavigate = handleEndPaneNavigate
                                                                 )
                                                             }
@@ -1003,9 +990,7 @@ class MainActivity : BaseActivity() {
                                                                 navViewModel.settingsDetailSubStack.lastIndex
                                                             )
                                                         }
-                                                        val activeDetail = navViewModel.settingsDetailSubStack.lastOrNull()
-                                                            ?: navViewModel.selectedSettingsDetail
-                                                            ?: AppPage.CapsuleNotification()
+                                                        val activeDetail = navViewModel.activeSettingsDetail
                                                         val selectedTarget = (navViewModel.selectedSettingsDetail
                                                             ?: AppPage.CapsuleNotification()).toSettingsDetailTarget()
                                                         CompositionLocalProvider(
@@ -1062,20 +1047,9 @@ class MainActivity : BaseActivity() {
                                                                                             )
                                                                                         }
                                                                                     },
-                                                                                    onPushPage = { pushed ->
-                                                                                        navViewModel.settingsDetailSubStack.add(pushed)
-                                                                                    },
+                                                                                    onPushPage = navViewModel::pushSettingsDetail,
                                                                                     onNavigate = { action ->
-                                                                                        action.toAppPage()?.let { targetPage ->
-                                                                                            if (targetPage is AppPage.LocalLyricDirectory ||
-                                                                                                targetPage is AppPage.LogViewer ||
-                                                                                                targetPage is AppPage.ParserRuleEditor
-                                                                                            ) {
-                                                                                                navViewModel.settingsDetailSubStack.add(targetPage)
-                                                                                            } else {
-                                                                                                selectSettingsDetail(targetPage)
-                                                                                            }
-                                                                                        }
+                                                                                        action.toAppPage()?.let(navViewModel::pushSettingsDetail)
                                                                                     }
                                                                                 )
                                                                             }
@@ -1673,9 +1647,17 @@ internal class MainNavigationViewModel : ViewModel() {
     val pageStack = androidx.compose.runtime.mutableStateListOf<AppPage>()
     var selectedSettingsDetail by mutableStateOf<AppPage?>(null)
     val settingsDetailSubStack = mutableStateListOf<AppPage>()
+    val activeSettingsDetail: AppPage
+        get() = settingsDetailSubStack.lastOrNull() ?: selectedSettingsDetail ?: AppPage.CapsuleNotification()
     var selectedParserRuleKey by mutableStateOf<String?>(null)
     var lyricsPlaybackOledClockMode by mutableStateOf(false)
     var lyricsPlaybackOrientationOverridden by mutableStateOf(false)
+
+    fun pushSettingsDetail(page: AppPage) {
+        if (page != activeSettingsDetail) {
+            settingsDetailSubStack.add(page)
+        }
+    }
 
     fun resetLyricsPlaybackSessionState() {
         lyricsPlaybackOledClockMode = false
