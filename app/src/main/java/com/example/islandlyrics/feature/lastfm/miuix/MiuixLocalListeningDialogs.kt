@@ -27,6 +27,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -55,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
@@ -151,12 +156,43 @@ internal fun MiuixLocalRankMenu(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MiuixLocalPlaybackProgressRow(state: ListeningSyncSettingsState) {
     val editor = rememberLocalProgressEditor(state)
     val label = stringResource(R.string.local_listening_progress, editor.value)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(label, style = MiuixTheme.textStyles.body1, modifier = Modifier.alpha(if (editor.enabled) 1f else 0.38f))
+    val textAlpha = if (editor.enabled) 1f else 0.38f
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Center,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MiuixTheme.textStyles.body1, modifier = Modifier.alpha(textAlpha))
+            if (state.localProgressPercent != editor.default) {
+                TextButton(
+                    text = stringResource(R.string.local_listening_progress_reset, editor.default),
+                    onClick = { state.updateLocalProgressPercent(editor.default) },
+                    enabled = editor.enabled,
+                    minWidth = 0.dp,
+                    minHeight = 48.dp,
+                    insideMargin = PaddingValues(horizontal = 8.dp),
+                    textStyle = MiuixTheme.textStyles.footnote1,
+                    colors = ButtonDefaults.textButtonColors(
+                        color = Color.Transparent,
+                        disabledColor = Color.Transparent,
+                        textColor = MiuixTheme.colorScheme.primary,
+                    ),
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.local_listening_progress_summary),
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.alpha(textAlpha),
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = { state.updateLocalProgressPercent(editor.value - 1) },
@@ -183,11 +219,6 @@ internal fun MiuixLocalPlaybackProgressRow(state: ListeningSyncSettingsState) {
                 Icon(rememberVectorPainter(Icons.Filled.Add), stringResource(R.string.local_listening_progress_increase))
             }
         }
-        TextButton(
-            text = stringResource(R.string.local_listening_progress_reset, editor.default),
-            onClick = { state.updateLocalProgressPercent(editor.default) },
-            enabled = editor.enabled && editor.value != editor.default,
-        )
     }
 }
 
@@ -309,6 +340,7 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
             MiuixSheetGroup {
                 ArrowPreference(
                     title = stringResource(R.string.history_transfer_title),
+                    summary = stringResource(R.string.local_listening_transfer_summary, stringResource(R.string.settings_backup_header)),
                     enabled = !state.busy,
                     onClick = state::openTransfer,
                 )

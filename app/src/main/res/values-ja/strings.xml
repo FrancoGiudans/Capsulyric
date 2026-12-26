@@ -1780,11 +1780,13 @@
     <string name="local_listening_permission_paused">一時停止中。記録には通知へのアクセスが必要です</string>
     <string name="local_listening_players_paused">一時停止中。解析ルールでプレーヤーへの記録を許可してください</string>
     <string name="local_listening_settings">端末の再生履歴設定</string>
-    <string name="local_listening_progress">この端末に記録する再生位置 · %1$d%%</string>
+    <string name="local_listening_progress">%1$d%% まで再生したら記録</string>
+    <string name="local_listening_progress_summary">30 秒以上の曲は、再生またはシークで設定した位置に達すると、この端末に 1 回記録されます。</string>
     <string name="local_listening_progress_decrease">記録する再生位置を 1 ポイント下げる</string>
     <string name="local_listening_progress_increase">記録する再生位置を 1 ポイント上げる</string>
-    <string name="local_listening_progress_reset">初期値の %1$d%% に戻す</string>
-    <string name="local_listening_data_help">30 秒以上の曲は、再生またはシークで設定した位置に達すると、この端末に 1 回記録されます。この設定は端末内の記録にのみ適用されます。クラウド同期と履歴の追加送信には、引き続き一時停止や広告、スキップした部分を除いた実際の再生時間を使います。履歴は「バックアップと復元」から書き出せます。</string>
+    <string name="local_listening_progress_reset">%1$d%% に戻す</string>
+    <string name="local_listening_data_help">再生位置の設定は端末内の記録にのみ適用されます。クラウド同期や履歴の追加送信には、一時停止や広告、スキップした部分を除いた実際の再生時間を使います。</string>
+    <string name="local_listening_transfer_summary">ここから ListenBrainz に書き出せます。バックアップファイルを保存するには「%1$s」を開いてください。</string>
     <string name="local_listening_clear">端末の再生履歴を消去</string>
     <string name="local_listening_clear_keep_covers">端末の再生履歴と統計をすべて消去します。ListenBrainz 用のアルバム画像は保持します。</string>
     <string name="local_listening_clear_with_covers">端末の再生履歴と統計、共有アルバム画像をすべて消去します。</string>

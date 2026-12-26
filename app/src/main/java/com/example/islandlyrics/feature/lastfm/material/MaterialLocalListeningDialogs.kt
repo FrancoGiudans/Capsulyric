@@ -28,11 +28,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -164,12 +167,35 @@ internal fun MaterialLocalRankMenu(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MaterialLocalPlaybackProgressRow(state: ListeningSyncSettingsState) {
     val editor = rememberLocalProgressEditor(state)
     val label = stringResource(R.string.local_listening_progress, editor.value)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alpha(if (editor.enabled) 1f else 0.38f))
+    val textAlpha = if (editor.enabled) 1f else 0.38f
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Center,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alpha(textAlpha))
+            if (state.localProgressPercent != editor.default) {
+                TextButton(
+                    onClick = { state.updateLocalProgressPercent(editor.default) },
+                    enabled = editor.enabled,
+                ) {
+                    Text(stringResource(R.string.local_listening_progress_reset, editor.default))
+                }
+            }
+        }
+        Text(
+            text = stringResource(R.string.local_listening_progress_summary),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.alpha(textAlpha),
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = { state.updateLocalProgressPercent(editor.value - 1) },
@@ -195,10 +221,6 @@ internal fun MaterialLocalPlaybackProgressRow(state: ListeningSyncSettingsState)
                 Icon(Icons.Filled.Add, stringResource(R.string.local_listening_progress_increase))
             }
         }
-        TextButton(
-            onClick = { state.updateLocalProgressPercent(editor.default) },
-            enabled = editor.enabled && editor.value != editor.default,
-        ) { Text(stringResource(R.string.local_listening_progress_reset, editor.default)) }
     }
 }
 
@@ -460,6 +482,9 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
                 )
                 ListItem(
                     content = { Text(stringResource(R.string.history_transfer_title)) },
+                    supportingContent = {
+                        Text(stringResource(R.string.local_listening_transfer_summary, stringResource(R.string.settings_backup_header)))
+                    },
                     modifier = Modifier.clickable(enabled = !state.busy, role = Role.Button, onClick = state::openTransfer),
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )

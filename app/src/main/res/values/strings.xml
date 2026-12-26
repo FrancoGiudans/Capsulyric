@@ -1821,11 +1821,13 @@ If you want to use online lyrics, please turn off Full Offline Mode first.\n\nOn
     <string name="local_listening_permission_paused">Notification access is required to record listens</string>
     <string name="local_listening_players_paused">Allow a player in Parser Rules to begin recording</string>
     <string name="local_listening_settings">On-device history settings</string>
-    <string name="local_listening_progress">Record on this device at %1$d%%</string>
+    <string name="local_listening_progress">Record at %1$d%%</string>
+    <string name="local_listening_progress_summary">For tracks at least 30 seconds long, this device records one play when you reach this point, even if you seek there.</string>
     <string name="local_listening_progress_decrease">Decrease recording threshold by one percentage point</string>
     <string name="local_listening_progress_increase">Increase recording threshold by one percentage point</string>
     <string name="local_listening_progress_reset">Reset to %1$d%%</string>
-    <string name="local_listening_data_help">Tracks at least 30 seconds long are recorded once when playback reaches the selected point, even if you seek there. This setting only affects this device. Cloud sync and history uploads still require actual listening time. Pauses, ads and skipped audio do not count. You can export records from Backup &amp; Restore.</string>
+    <string name="local_listening_data_help">The playback threshold only affects local history. Cloud sync and history uploads still use actual listening time, excluding pauses, ads and skipped audio.</string>
+    <string name="local_listening_transfer_summary">Export to ListenBrainz here. To save a backup file, go to %1$s.</string>
     <string name="local_listening_clear">Clear on-device history</string>
     <string name="local_listening_clear_keep_covers">Clear all on-device listens and listening stats. Album thumbnails are kept for ListenBrainz.</string>
     <string name="local_listening_clear_with_covers">Clear all on-device listens, listening stats, and shared album thumbnails.</string>

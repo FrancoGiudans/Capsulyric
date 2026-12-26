@@ -1819,11 +1819,13 @@
     <string name="local_listening_permission_paused">已暂停，需要通知使用权才能记录</string>
     <string name="local_listening_players_paused">已暂停，请在解析规则中授权至少一个播放器</string>
     <string name="local_listening_settings">本机记录设置</string>
-    <string name="local_listening_progress">本机记录进度 · %1$d%%</string>
+    <string name="local_listening_progress">播放到 %1$d%% 时记录</string>
+    <string name="local_listening_progress_summary">播放或拖动到设定进度时，在本机记录一次。仅适用于时长至少 30 秒的歌曲。</string>
     <string name="local_listening_progress_decrease">将本机记录进度降低一个百分点</string>
     <string name="local_listening_progress_increase">将本机记录进度提高一个百分点</string>
-    <string name="local_listening_progress_reset">恢复默认值 %1$d%%</string>
-    <string name="local_listening_data_help">曲长至少 30 秒，播放或拖动到设定进度时，本机记录一次。此设置仅影响本机。云端同步和历史补齐仍按实际收听时长判断，暂停、广告和跳过的部分不计时。可在「备份与恢复」中导出记录。</string>
+    <string name="local_listening_progress_reset">恢复至 %1$d%%</string>
+    <string name="local_listening_data_help">进度设置仅影响本机记录。云端同步和历史补齐仍按实际收听时长判断，暂停、广告和跳过的部分不计时。</string>
+    <string name="local_listening_transfer_summary">可在此导出到 ListenBrainz。要保存备份文件，请前往「%1$s」。</string>
     <string name="local_listening_clear">清空本机记录</string>
     <string name="local_listening_clear_keep_covers">将清空本机收听记录和足迹统计，保留供 ListenBrainz 使用的专辑缩略图。</string>
     <string name="local_listening_clear_with_covers">将清空本机收听记录、足迹统计和共享专辑缩略图。</string>
