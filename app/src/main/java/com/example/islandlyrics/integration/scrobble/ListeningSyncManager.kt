@@ -30,6 +30,7 @@ import com.example.islandlyrics.rules.ParserRuleHelper
 import java.io.IOException
 import java.text.Normalizer
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -94,12 +95,29 @@ internal class ListeningSyncManager private constructor(private val context: Con
         LastFmSecureStore(context).registerChangeListener(credentialsListener)
     }
 
+    @Synchronized
+    fun needsThresholdPoll(poll: LocalThresholdPoll): Boolean =
+        local.enabled && poll.isCurrent(selected?.play, local.captureGeneration,
+            AppPreferences.localListeningProgressPercent(prefs), epoch, local.policyVersion)
+
     // Snapshot the checked controller on the real poll, before any asynchronous account lookup.
-    fun observe(info: LyricRepository.MediaInfo?, controller: MediaController?) {
-        val token = controller?.sessionToken ?: return interrupt()
+    fun observe(
+        info: LyricRepository.MediaInfo?,
+        controller: MediaController?,
+        extra: LocalThresholdPoll? = null,
+        pollWindowMs: Long = 0L,
+        schedule: ((LocalThresholdPoll) -> Unit)? = null,
+    ) {
+        fun stillNeeded() = extra == null || needsThresholdPoll(extra)
+        if (controller == null) {
+            synchronized(this) { if (stillNeeded()) interrupt() }
+            return
+        }
+        val token = controller.sessionToken
         val version: Long
         val session: Session
         synchronized(this) {
+            if (extra != null && (sessions[token]?.active !== selected || !stillNeeded())) return
             version = epoch
             session = sessions.getOrPut(token) { Session() }
             if (sessions.size > 8) {
@@ -107,7 +125,7 @@ internal class ListeningSyncManager private constructor(private val context: Con
                 sessions.remove(oldest.key)
             }
         }
-        fun currentPoll() = version == epoch && sessions[token] === session
+        fun currentPoll() = version == epoch && sessions[token] === session && stillNeeded()
         val state = controller.playbackState
         var metadata: MediaMetadata? = null
         val sample = if (info != null && state != null) {
@@ -141,10 +159,17 @@ internal class ListeningSyncManager private constructor(private val context: Con
             synchronized(this@ListeningSyncManager) {
                 if (!currentPoll() || policy != local.policyVersion || generation != local.captureGeneration) return@launch
                 if (previous != null && sample.sampledAtMs <= previous.play.sample.sampledAtMs) return@launch
+                // An extra read may confirm only the original track. Leave transitions to normal polls.
+                if (extra != null && (!localAllowed || !extra.accepts(sample))) return@launch
                 if (fm == null) allowed.remove(ListeningDestination.LAST_FM)
                 if (brainz == null) allowed.remove(ListeningDestination.LISTENBRAINZ)
-                val active = previous?.takeIf { it.play.matches(sample) }
-                    ?: ActivePlay(ListeningPlay(sample, wallTimeMs, generation), policy)
+                val play = resolveListeningPlay(previous?.play, sample, wallTimeMs, generation)
+                if (play == null) {
+                    // Keep the last trusted play in this session for the next poll.
+                    clearSelection()
+                    return@launch
+                }
+                val active = previous?.takeIf { it.play === play } ?: ActivePlay(play, policy)
                 if (selected !== active) selected?.play?.interrupt()
                 active.bindCloud(fm, brainz)
                 if (active.localPolicy != policy) {
@@ -153,10 +178,11 @@ internal class ListeningSyncManager private constructor(private val context: Con
                 }
 
                 val artwork by lazy(LazyThreadSafetyMode.NONE) { captureCover(sample, metadata) }
+                val percent = if (localAllowed) AppPreferences.localListeningProgressPercent(prefs) else null
                 val record = localAllowed && generation == active.play.generation
                 val current = if (active.play.isNaturalRepeat(sample)) {
                     val next = active.play.repeatAt(sample, wallTimeMs, allowed, record, generation)
-                    submitQualified(active, record) { artwork?.takeIf { it.track == active.play.sample.toTrack() } }
+                    submitQualified(active, percent.takeIf { record }) { artwork?.takeIf { it.track == active.play.sample.toTrack() } }
                     ActivePlay(next, policy).also { it.bindCloud(fm, brainz) }
                 } else {
                     active.play.advance(sample, allowed, record)
@@ -170,15 +196,19 @@ internal class ListeningSyncManager private constructor(private val context: Con
                         playerPackage = sample.packageName,
                     ) else null
                 )
-                submitQualified(current, localAllowed && current.play.generation == generation) { artwork }
+                val localPercent = percent.takeIf { current.play.generation == generation }
+                submitQualified(current, localPercent) { artwork }
+                if (localPercent != null && extra == null && schedule != null) {
+                    current.play.thresholdPoll(localPercent, pollWindowMs, version, policy)?.let(schedule)
+                }
             }
         }
     }
 
-    private fun submitQualified(active: ActivePlay, localAllowed: Boolean, artwork: () -> CoverCandidate?) {
+    private fun submitQualified(active: ActivePlay, localPercent: Int?, artwork: () -> CoverCandidate?) {
         val play = active.play
-        if (localAllowed && play.localMeter.authorized) {
-            if (play.reserveLocalListen(AppPreferences.localListeningProgressPercent(prefs))) {
+        if (localPercent != null && play.localMeter.authorized) {
+            if (play.reserveLocalListen(localPercent)) {
                 submitLocal(active, artwork())
             } else {
                 submitLocalEvidence(play, active.localPolicy)
@@ -535,6 +565,7 @@ internal fun readListeningSample(
         durationMs = durationMs,
         speed = latest.playbackSpeed,
         sampledAtMs = now,
+        positionUpdatedAtMs = latest.lastPositionUpdateTime,
     )
 }
 
@@ -594,6 +625,7 @@ internal data class ListeningSample(
     val durationMs: Long,
     val speed: Float,
     val sampledAtMs: Long,
+    val positionUpdatedAtMs: Long,
 ) {
     fun toTrack() = ListeningTrack(title, artist, album)
 
@@ -642,8 +674,11 @@ internal class ListenDelivery {
         private set
 
     @Synchronized
+    fun canReserve(): Boolean = !closed && pending == null && attempts < 3
+
+    @Synchronized
     fun reserve(): Boolean {
-        if (closed || pending != null || attempts >= 3) return false
+        if (!canReserve()) return false
         pending = ++attempts
         return true
     }
@@ -707,6 +742,40 @@ private val VALID_SPEED = 0.25f..4f
 private const val MAX_SAMPLE_GAP_MS = 2_500L
 private const val POSITION_JITTER_MS = 250L
 
+internal class LocalThresholdPoll(
+    val atMs: Long,
+    private val epoch: Long,
+    private val policy: Long,
+    private val play: ListeningPlay,
+    private val percent: Int,
+    private val thresholdMs: Long,
+) {
+    private val source = play.sample
+
+    fun isCurrent(current: ListeningPlay?, generation: Long, currentPercent: Int, currentEpoch: Long, currentPolicy: Long) =
+        current === play && play.sample === source && play.generation == generation && percent == currentPercent &&
+            epoch == currentEpoch && policy == currentPolicy && play.localThresholdMs(percent) == thresholdMs &&
+            play.localMeter.delivery.canReserve()
+
+    fun accepts(next: ListeningSample): Boolean =
+        next.sampledAtMs - source.sampledAtMs in 1..MAX_SAMPLE_GAP_MS &&
+            play.matches(next) && next.durationMs == source.durationMs && next.positionMs in thresholdMs..source.durationMs
+}
+
+/** Called only for successive polls of the same MediaSession.Token. */
+internal fun resolveListeningPlay(
+    previous: ListeningPlay?,
+    next: ListeningSample,
+    wallTimeMs: Long,
+    generation: Long,
+): ListeningPlay? {
+    if (previous != null) {
+        if (previous.matches(next)) return previous
+        if (previous.hasResidualPosition(next)) return null
+    }
+    return ListeningPlay(next, wallTimeMs, generation)
+}
+
 internal class ListeningPlay(
     initialSample: ListeningSample,
     val startedAtMs: Long = System.currentTimeMillis(),
@@ -718,6 +787,7 @@ internal class ListeningPlay(
     var sample = initialSample
         private set
     private var queueItem = initialSample.queueItemId
+    private var unconfirmedPosition: ListeningSample? = null
     private var anchor: ListeningSample? = null
     private var creditedThrough = 0L
     private var lastProgressAt = 0L
@@ -734,7 +804,29 @@ internal class ListeningPlay(
     fun matches(next: ListeningSample): Boolean =
         packageName == next.packageName && sample.title == next.title && sample.artist == next.artist &&
             sample.mediaId == next.mediaId && sample.mediaUri == next.mediaUri &&
-            (queueItem == -1L || next.queueItemId == -1L || queueItem == next.queueItemId)
+            compatibleQueueItem(next)
+
+    private fun compatibleQueueItem(next: ListeningSample) =
+        queueItem == -1L || next.queueItemId == -1L || queueItem == next.queueItemId
+
+    fun hasResidualPosition(next: ListeningSample): Boolean {
+        // Metadata can change before PlaybackState. Poll time alone cannot establish ownership.
+        val prior = unconfirmedPosition ?: sample
+        if (next.positionUpdatedAtMs <= maxOf(sample.sampledAtMs, prior.positionUpdatedAtMs)) return true
+        val gap = next.sampledAtMs - prior.sampledAtMs
+        if (!compatibleQueueItem(next) || next.speed != prior.speed || gap !in 1..MAX_SAMPLE_GAP_MS ||
+            next.positionMs == 0L || prior.positionMs <= POSITION_JITTER_MS
+        ) return false
+
+        // Some controllers refresh the timestamp while projecting the old position, possibly
+        // clamped to the new duration. Use the expected delta only to check ownership.
+        val delta = next.positionMs - prior.positionMs
+        val expected = (gap * prior.speed).toLong()
+        val clamped = next.positionMs == next.durationMs && delta <= expected + POSITION_JITTER_MS
+        if (delta != 0L && !clamped && abs(delta - expected) > POSITION_JITTER_MS) return false
+        unconfirmedPosition = next
+        return true
+    }
 
     fun interrupt() {
         anchor = null
@@ -813,6 +905,7 @@ internal class ListeningPlay(
     ) {
         if (next.sampledAtMs < sample.sampledAtMs || (next.sampledAtMs == sample.sampledAtMs && anchor != null)) return
         if (next.positionMs < 0 || next.speed !in VALID_SPEED) return interrupt()
+        unconfirmedPosition = null
         localMeter.authorize(local, next.sampledAtMs)
         for ((destination, meter) in meters) meter.authorize(destination in destinations, next.sampledAtMs)
         confirm(next)
@@ -858,14 +951,29 @@ internal class ListeningPlay(
         return meter.reserveUpdate(qualifiesListening(sample.durationMs, meter.listenedMs, destination.minimumDurationMs))
     }
 
-    fun reserveLocalListen(percent: Int = AppPreferences.Defaults.LOCAL_LISTENING_PROGRESS_PERCENT): Boolean {
+    fun localThresholdMs(percent: Int): Long? {
         val duration = sample.durationMs
         if (anchor == null || !localMeter.authorized || duration < LOCAL_MIN_DURATION_MS ||
             sample.positionMs !in 0..duration || percent !in 1..99
-        ) return false
+        ) return null
         // Divide before multiplying to keep ceil(duration * percent / 100) exact even for Long.MAX_VALUE.
-        val threshold = duration / 100 * percent + (duration % 100 * percent + 99) / 100
+        return duration / 100 * percent + (duration % 100 * percent + 99) / 100
+    }
+
+    fun reserveLocalListen(percent: Int = AppPreferences.Defaults.LOCAL_LISTENING_PROGRESS_PERCENT): Boolean {
+        val threshold = localThresholdMs(percent) ?: return false
         return sample.positionMs >= threshold && localMeter.delivery.reserve()
+    }
+
+    fun thresholdPoll(percent: Int, pollWindowMs: Long, epoch: Long, policy: Long): LocalThresholdPoll? {
+        val threshold = localThresholdMs(percent) ?: return null
+        val speed = sample.speed.toDouble()
+        // A stalled position cannot justify another timed read on every regular poll.
+        if (lastProgressAt != sample.sampledAtMs || sample.positionMs >= threshold ||
+            sample.durationMs - sample.positionMs > pollWindowMs * speed || !localMeter.delivery.canReserve()
+        ) return null
+        val delayMs = ceil((threshold - sample.positionMs) / speed).toLong()
+        return LocalThresholdPoll(sample.sampledAtMs + delayMs, epoch, policy, this, percent, threshold)
     }
 
     fun reserveLocalEvidence(): ListenReceipt.Local? {

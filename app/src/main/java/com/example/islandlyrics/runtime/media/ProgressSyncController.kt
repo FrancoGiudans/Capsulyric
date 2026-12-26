@@ -44,7 +44,7 @@ class ProgressSyncController(
     private val mediaComponentProvider: () -> ComponentName?,
     private val onMediaSessionPoll: ((LyricRepository.MediaInfo?, List<MediaController>) -> Unit)? = null,
 ) {
-    private var isRunning = false
+    @Volatile private var isRunning = false
     private var currentPosition = 0L
     private var duration = 0L
     private var lastLineIndex = -1
@@ -60,6 +60,37 @@ class ProgressSyncController(
     // Dedicated background thread for progress polling to avoid main thread IPC blocking
     private val handlerThread = HandlerThread("ProgressSync").apply { start() }
     private val handler = Handler(handlerThread.looper)
+
+    // A controller poll starts on the first progress tick after its interval elapses.
+    internal val controllerPollWindowMs get() = CONTROLLER_POLL_INTERVAL_MS + PROGRESS_TICK_MS
+    private var listeningTask: Runnable? = null
+
+    @Synchronized
+    internal fun scheduleListeningSample(atMs: Long, sample: () -> Unit) {
+        if (!isRunning) return
+        cancelListeningSample()
+        val task = object : Runnable {
+            override fun run() {
+                synchronized(this@ProgressSyncController) {
+                    if (!isRunning || listeningTask !== this) return
+                    listeningTask = null
+                }
+                try {
+                    sample()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Listening threshold sample unavailable", e)
+                }
+            }
+        }
+        listeningTask = task
+        handler.postDelayed(task, (atMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+    }
+
+    @Synchronized
+    internal fun cancelListeningSample() {
+        listeningTask?.let { handler.removeCallbacks(it) }
+        listeningTask = null
+    }
 
     private val updateTask = object : Runnable {
         private var logCounter = 0
@@ -83,7 +114,7 @@ class ProgressSyncController(
                 updateCurrentLyricLine(parsedLines)
             }
 
-            handler.postDelayed(this, 200)
+            handler.postDelayed(this, PROGRESS_TICK_MS)
         }
     }
 
@@ -100,6 +131,7 @@ class ProgressSyncController(
 
     fun stop() {
         isRunning = false
+        cancelListeningSample()
         handler.removeCallbacks(updateTask)
     }
 
@@ -118,6 +150,7 @@ class ProgressSyncController(
     }
 
     fun resetProgressForTrackChange(newDuration: Long) {
+        cancelListeningSample()
         if (BuildConfig.DEBUG) {
             val metadata = repo.liveMetadata.value
             AppLogger.getInstance().log(
@@ -364,6 +397,7 @@ class ProgressSyncController(
         private const val TAG = "ProgressSyncController"
         private const val RECHECK_THRESHOLD = 5
         private const val RECHECK_COOLDOWN_MS = 1_500L
+        private const val PROGRESS_TICK_MS = 200L
         private const val CONTROLLER_POLL_INTERVAL_MS = 1_000L
         private const val PROGRESS_DISPATCH_STEP_MS = 250L
         private const val GAP_HOLD_MS = 2_000L

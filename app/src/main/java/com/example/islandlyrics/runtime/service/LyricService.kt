@@ -45,6 +45,7 @@ import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
+import com.example.islandlyrics.integration.scrobble.LocalThresholdPoll
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.lyrics.state.TrackChangeDetector
 import com.example.islandlyrics.rules.ParserRuleHelper
@@ -165,6 +166,7 @@ class LyricService : Service() {
             // after a background pause where the loop was idle.
             displayManager.forceUpdate()
         } else {
+            progressSyncController.cancelListeningSample()
             listeningSync.interrupt()
             syncFloatingLyricsState(AppPreferences.of(this))
         }
@@ -371,7 +373,12 @@ class LyricService : Service() {
             onMediaSessionPoll = { info, sessions ->
                 if (acceptingListeningSamples && listeningSync.shouldSample() && info?.mediaSessionToken != null) {
                     val primaryToken = MediaMonitorService.currentLyricsPlayer()?.sessionToken
-                    listeningSync.observe(info, sessions.firstOrNull { it.sessionToken == primaryToken })
+                    val controller = sessions.firstOrNull { it.sessionToken == primaryToken }
+                    listeningSync.observe(
+                        info, controller,
+                        pollWindowMs = progressSyncController.controllerPollWindowMs,
+                        schedule = ::scheduleThresholdPoll,
+                    )
                 } else {
                     listeningSync.interrupt()
                 }
@@ -430,6 +437,17 @@ class LyricService : Service() {
                 displayManager.updatePlaybackSession(session)
                 syncFloatingLyricsState(AppPreferences.of(this@LyricService))
             }
+        }
+    }
+
+    private fun scheduleThresholdPoll(poll: LocalThresholdPoll) {
+        progressSyncController.scheduleListeningSample(poll.atMs) {
+            if (!acceptingListeningSamples || !listeningSync.needsThresholdPoll(poll)) return@scheduleListeningSample
+            val component = cachedMediaComponent ?: return@scheduleListeningSample
+            val sessions = cachedMediaSessionManager?.getActiveSessions(component) ?: return@scheduleListeningSample
+            val token = MediaMonitorService.currentLyricsPlayer()?.sessionToken
+            val current = sessions.firstOrNull { it.sessionToken == token }
+            listeningSync.observe(LyricRepository.getInstance().liveMetadata.value, current, extra = poll)
         }
     }
 

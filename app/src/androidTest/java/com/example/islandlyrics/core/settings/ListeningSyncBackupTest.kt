@@ -24,6 +24,7 @@ import com.example.islandlyrics.integration.scrobble.ListeningDatabaseKind
 import com.example.islandlyrics.integration.scrobble.ListeningFootprintStore
 import com.example.islandlyrics.integration.scrobble.ListeningDashboard
 import com.example.islandlyrics.integration.scrobble.ListeningHistoryScope
+import com.example.islandlyrics.integration.scrobble.ListeningPlay
 import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.LocalExclusionReason
@@ -45,6 +46,7 @@ import com.example.islandlyrics.integration.scrobble.openLocalHistory
 import com.example.islandlyrics.integration.scrobble.readListeningSample
 import com.example.islandlyrics.integration.scrobble.readLocalMergeOverview
 import com.example.islandlyrics.integration.scrobble.replaceListeningDatabase
+import com.example.islandlyrics.integration.scrobble.resolveListeningPlay
 import com.example.islandlyrics.integration.scrobble.toHexLower
 import com.example.islandlyrics.integration.scrobble.upsertLocalMergeGroup
 import com.example.islandlyrics.integration.scrobble.writeListeningSnapshot
@@ -54,6 +56,7 @@ import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
+import com.example.islandlyrics.runtime.media.ProgressSyncController
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsDisplayConfig
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode
 import java.io.File
@@ -61,7 +64,10 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -378,6 +384,89 @@ class ListeningSyncBackupTest {
         } finally {
             a.release()
             b.release()
+        }
+    }
+
+    @Test fun sameSessionMetadataChangeCannotReuseAnEndPositionBeforeThePlayerResetsIt() {
+        val session = MediaSession(app, "Listening metadata transition")
+        try {
+            fun select(title: String): LyricRepository.MediaInfo {
+                session.setMetadata(MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, title)
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "Artist")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, 100_000)
+                    .build())
+                return LyricRepository.MediaInfo(title, "Artist", app.packageName, 100_000,
+                    mediaId = title, mediaSessionToken = session.sessionToken)
+            }
+            fun read(info: LyricRepository.MediaInfo) = checkNotNull(
+                readListeningSample(info, session.controller, checkNotNull(session.controller.playbackState))
+            )
+
+            val a = select("A")
+            val updatedAt = SystemClock.elapsedRealtime()
+            session.setPlaybackState(PlaybackState.Builder()
+                .setState(PlaybackState.STATE_PLAYING, 100_000, 1f, updatedAt).build())
+            val first = read(a)
+            val previous = ListeningPlay(first).apply { advance(first, local = true) }
+
+            // Both controller reads still see PLAYING at the end of A, even though metadata is B.
+            val b = select("B")
+            val stale = read(b)
+            assertEquals("B", stale.title)
+            assertEquals(100_000L, stale.positionMs)
+            assertTrue(stale.positionUpdatedAtMs in updatedAt..stale.sampledAtMs)
+            assertNull(resolveListeningPlay(previous, stale, 200_000, 0))
+            assertEquals(first, previous.sample)
+        } finally {
+            session.release()
+        }
+    }
+
+    @Test fun thresholdHandlerReadsThePlayingSessionAgainBeforeRecordingLocally() = runBlocking {
+        prefs.edit {
+            putBoolean(AppPreferences.Keys.FULLY_OFFLINE_MODE, true)
+            putBoolean(AppPreferences.Keys.LISTENING_SYNC_ENABLED, false)
+            putInt(AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT, 99)
+        }
+        ParserRuleHelper.saveRules(context, listOf(ParserRule(app.packageName, useLocalListening = true)))
+        val device = LocalListeningHistoryRepository.of(context)
+        device.setEnabled(true)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        val manager = ListeningSyncManager.of(context)
+        val session = MediaSession(app, "Local threshold")
+        // No regular controller polls or real players are available to this fixture.
+        val progress = ProgressSyncController(LyricRepository.getInstance(), { it }, { null }, { null })
+        try {
+            val info = LyricRepository.MediaInfo("Short", "Artist", app.packageName, 30_000,
+                mediaId = "short", mediaSessionToken = session.sessionToken)
+            session.setMetadata(MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, info.mediaId)
+                .putString(MediaMetadata.METADATA_KEY_TITLE, info.title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, info.artist)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, info.duration)
+                .build())
+            progress.start()
+            session.setPlaybackState(PlaybackState.Builder()
+                .setState(PlaybackState.STATE_PLAYING, 29_100, 1f, SystemClock.elapsedRealtime()).build())
+            val scheduled = CompletableDeferred<Unit>()
+            manager.observe(info, session.controller, pollWindowMs = progress.controllerPollWindowMs) { poll ->
+                scheduled.complete(Unit)
+                progress.scheduleListeningSample(poll.atMs) {
+                    manager.observe(info, session.controller, extra = poll)
+                }
+            }
+            withTimeout(5_000) {
+                scheduled.await()
+                device.revision.first { it > 0 }
+            }
+            val history = ListeningFootprintStore.of(context)
+            assertEquals(1L, history.readDevice { db, _ -> db?.listeningTotalCount() })
+        } finally {
+            progress.destroy()
+            manager.interrupt()
+            session.release()
         }
     }
 
