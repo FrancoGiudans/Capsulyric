@@ -78,6 +78,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -134,12 +135,13 @@ fun ParserRuleEditorScreen(
     onSaved: (ParserRule) -> Unit,
     onOpenFaq: (() -> Unit)? = null,
     showBackButton: Boolean = true,
+    draft: MutableState<ParserRuleEditorState> = remember(initialRule) { mutableStateOf(initialRule.toEditorState()) },
 ) {
     val context = LocalContext.current
     val layoutInfo = LocalAppWindowLayout.current
     val layoutDirection = LocalLayoutDirection.current
     val enterPkgMessage = stringResource(R.string.dialog_enter_pkg)
-    var state by remember(initialRule) { mutableStateOf(initialRule.toEditorState()) }
+    var state by draft
     var showOnlineSuggestionDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     val inlineSourceConfigType = remember { mutableStateOf<ParserRuleSourceConfigType?>(null) }

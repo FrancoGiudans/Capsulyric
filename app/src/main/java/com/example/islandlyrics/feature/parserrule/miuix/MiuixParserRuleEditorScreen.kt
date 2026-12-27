@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -116,13 +117,14 @@ fun MiuixParserRuleEditorScreen(
     onSaved: (ParserRule) -> Unit,
     onOpenFaq: (() -> Unit)? = null,
     showBackButton: Boolean = true,
+    draft: MutableState<ParserRuleEditorState> = remember(initialRule) { mutableStateOf(initialRule.toEditorState()) },
 ) {
     val context = LocalContext.current
     val layoutInfo = LocalAppWindowLayout.current
     val layoutDirection = LocalLayoutDirection.current
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val enterPkgMessage = stringResource(R.string.dialog_enter_pkg)
-    var state by remember(initialRule) { mutableStateOf(initialRule.toEditorState()) }
+    var state by draft
     var showOnlineSuggestionDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var sourceConfigSheet by remember { mutableStateOf<ParserRuleSourceConfigType?>(null) }

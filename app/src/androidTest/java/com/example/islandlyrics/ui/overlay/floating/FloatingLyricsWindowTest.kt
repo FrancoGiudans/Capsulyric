@@ -61,6 +61,10 @@ class FloatingLyricsWindowTest {
     @Test
     fun realWindowRendersStableCompletionAndSeparatesCollapseFromClose() {
         assumeTrue("Grant display-over-other-apps permission to run this window test", Settings.canDrawOverlays(context))
+        val metrics = context.getSystemService(WindowManager::class.java).currentWindowMetrics
+        val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+        )
         val trackedKeys = listOf(
             AppPreferences.Keys.UI_USE_MIUIX, AppPreferences.Keys.CARD_BLUR_ENABLED,
             AppPreferences.Keys.THEME_FOLLOW_SYSTEM, AppPreferences.Keys.THEME_DARK_MODE,
@@ -117,7 +121,8 @@ class FloatingLyricsWindowTest {
                     putBoolean(FloatingLyricsRenderer.PREF_FOLLOW_ALBUM_COLOR, false)
                     putInt(FloatingLyricsRenderer.PREF_TEXT_COLOR, lyricColor)
                     putInt(FloatingLyricsRenderer.PREF_POS_X, 0)
-                    putInt(FloatingLyricsRenderer.PREF_POS_Y, (84 * context.resources.displayMetrics.density).toInt())
+                    // Leave room above the lyric for the expanded header, even below a tall cutout.
+                    putInt(FloatingLyricsRenderer.PREF_POS_Y, insets.top + (84 * context.resources.displayMetrics.density).toInt())
                     putString(FloatingLyricsVisibility.RECOVERY, FloatingLyricsRecovery.NEXT_TRACK.value)
                 }
                 FloatingLyricsVisibility.updatePlayback(FloatingLyricsPlayback.PAUSED, track)
@@ -267,11 +272,7 @@ class FloatingLyricsWindowTest {
             tap(boundsOf(lyric))
             boundsOf(expand)
             assertSamePosition(materialLyric, lyricInkBounds("material-compact-after-collapse", lyricColor))
-            val metrics = context.getSystemService(WindowManager::class.java).currentWindowMetrics
-            val bottomInset = metrics.windowInsets.getInsetsIgnoringVisibility(
-                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
-            ).bottom
-            val bottom = metrics.bounds.height() - bottomInset
+            val bottom = metrics.bounds.height() - insets.bottom
             val edgeY = bottom - (64 * context.resources.displayMetrics.density).toInt()
             onMain { prefs.edit { putInt(FloatingLyricsRenderer.PREF_POS_Y, edgeY) } }
             val edgeLyric = lyricInkBounds("material-compact-near-bottom", lyricColor)

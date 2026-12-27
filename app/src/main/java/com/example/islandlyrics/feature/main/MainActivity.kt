@@ -84,10 +84,14 @@ import com.example.islandlyrics.feature.onlinelyricdebug.material.OnlineLyricDeb
 import com.example.islandlyrics.feature.onlinelyricdebug.miuix.MiuixOnlineLyricDebugScreen
 import com.example.islandlyrics.feature.oobe.OobeActivity
 import androidx.compose.ui.platform.LocalContext
+import com.example.islandlyrics.feature.parserrule.ParserRuleEditorOverlay
+import com.example.islandlyrics.feature.parserrule.ParserRuleEditorState
+import com.example.islandlyrics.feature.parserrule.toEditorState
 import com.example.islandlyrics.feature.parserrule.material.ParserRuleEditorScreen
 import com.example.islandlyrics.feature.parserrule.material.ParserRuleScreen
 import com.example.islandlyrics.feature.parserrule.miuix.MiuixParserRuleEditorScreen
 import com.example.islandlyrics.feature.parserrule.miuix.MiuixParserRuleScreen
+import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.feature.settings.ReleaseDialogMode
 import com.example.islandlyrics.feature.settings.ReleaseDialogState
@@ -145,6 +149,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -155,6 +160,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -448,35 +455,19 @@ class MainActivity : BaseActivity() {
     }
 
     @Composable
-    private fun SyncSettingsLayout(currentPage: Int) {
-        val inSettings = currentPage == TopLevelDestination.SETTINGS.ordinal
-        val twoPane = LocalAppWindowLayout.current.useMasterDetail
-        val showingLyrics = navViewModel.pageStack.lastOrNull() is AppPage.LyricsPlayback
-        LaunchedEffect(inSettings, twoPane, showingLyrics) {
-            navViewModel.adaptSettingsLayout(inSettings, twoPane)
-        }
-    }
-
-    @Composable
     private fun MaterialTopLevelPager(thirdPartyImporter: ThirdPartyImportUiState) {
         val pagerState = rememberPagerState(
             initialPage = if (thirdPartyImporter.restoreSettings) TopLevelDestination.SETTINGS.ordinal else 0,
             pageCount = { TopLevelDestination.entries.size },
         )
-        SyncSettingsLayout(pagerState.currentPage)
-        val scope = rememberCoroutineScope()
         var bottomBarVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
-        val pageStack = navViewModel.pageStack
-        fun pushPage(page: AppPage) {
-            if (page is AppPage.LyricsPlayback) navViewModel.resetLyricsPlaybackSessionState()
-            pageStack.add(page)
-        }
-        fun popPage() {
-            if (pageStack.isNotEmpty()) pageStack.removeAt(pageStack.lastIndex)
-        }
-        fun handleNavigate(action: SettingsSearchAction.Navigate) {
-            action.toAppPage()?.let(::pushPage)
-        }
+        val layoutInfo = LocalAppWindowLayout.current
+        val singlePaneSettings = pagerState.settledPage == TopLevelDestination.SETTINGS.ordinal && !layoutInfo.useMasterDetail
+        val navigateTab = topLevelNavigation(pagerState, navViewModel, singlePaneSettings)
+        val pageStack = navViewModel.visiblePages(singlePaneSettings)
+        fun pushPage(page: AppPage) = navViewModel.pushPage(page, singlePaneSettings)
+        fun popPage() = navViewModel.popPage(singlePaneSettings)
+        fun handleNavigate(action: SettingsSearchAction.Navigate) = navViewModel.navigatePage(action, singlePaneSettings)
 
         androidx.compose.runtime.LaunchedEffect(pagerState.currentPage) {
             if (pageStack.isEmpty()) bottomBarVisible = true
@@ -496,7 +487,6 @@ class MainActivity : BaseActivity() {
             }
         }
 
-        val layoutInfo = LocalAppWindowLayout.current
         val targetBottomBarVisible = bottomBarVisible && pageStack.isEmpty()
         val topIsFullScreenLyrics = pageStack.lastOrNull() is AppPage.LyricsPlayback
         val hasBottomBar = !layoutInfo.useNavigationRail
@@ -513,12 +503,7 @@ class MainActivity : BaseActivity() {
             if (showNavigationRail) {
                 MaterialTopLevelNavigationRail(
                     currentDestination = TopLevelDestination.entries[pagerState.currentPage],
-                    onNavigate = { destination ->
-                        pageStack.clear()
-                        scope.launch {
-                            pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
-                        }
-                    },
+                    onNavigate = navigateTab,
                     expandable = layoutInfo.showNavigationRailToggle,
                     expanded = layoutInfo.expandNavigationRailByDefault,
                 )
@@ -587,20 +572,14 @@ class MainActivity : BaseActivity() {
                                     )
 
                                     TopLevelDestination.SETTINGS -> {
-                                        val selectSettingsDetail: (AppPage) -> Unit = { targetPage ->
-                                            navViewModel.selectedSettingsDetail = targetPage
-                                            navViewModel.settingsDetailSubStack.clear()
-                                        }
+                                        val selectSettingsDetail = navViewModel::selectSettingsDetail
                                         if (layoutInfo.useMasterDetail) {
                                             BackHandler(
                                                 enabled = pageStack.isEmpty() &&
                                                     pagerState.currentPage == TopLevelDestination.SETTINGS.ordinal &&
-                                                    navViewModel.settingsDetailSubStack.isNotEmpty()
-                                            ) {
-                                                navViewModel.settingsDetailSubStack.removeAt(
-                                                    navViewModel.settingsDetailSubStack.lastIndex
-                                                )
-                                            }
+                                                    navViewModel.hasSettingsParent,
+                                                onBack = navViewModel::popSettingsDetail
+                                            )
                                             val activeDetail = navViewModel.activeSettingsDetail
                                             val selectedTarget = (navViewModel.selectedSettingsDetail
                                                 ?: AppPage.CapsuleNotification()).toSettingsDetailTarget()
@@ -625,7 +604,7 @@ class MainActivity : BaseActivity() {
                                                         onOpenAbout = { selectSettingsDetail(AppPage.About) },
                                                         onOpenLocalLyricDirectories = { selectSettingsDetail(AppPage.LocalLyricDirectories) },
                                                         onOpenLocalLyricDirectory = { uri, name ->
-                                                            navViewModel.settingsDetailSubStack.add(
+                                                            navViewModel.pushSettingsDetail(
                                                                 AppPage.LocalLyricDirectory(uri.toString(), name)
                                                             )
                                                         },
@@ -649,14 +628,8 @@ class MainActivity : BaseActivity() {
                                                             key(activeDetail) {
                                                                 MaterialAppPage(
                                                                     page = activeDetail,
-                                                                    showBackButton = navViewModel.settingsDetailSubStack.isNotEmpty(),
-                                                                    onBack = {
-                                                                        if (navViewModel.settingsDetailSubStack.isNotEmpty()) {
-                                                                            navViewModel.settingsDetailSubStack.removeAt(
-                                                                                navViewModel.settingsDetailSubStack.lastIndex
-                                                                            )
-                                                                        }
-                                                                    },
+                                                                    showBackButton = navViewModel.hasSettingsParent,
+                                                                    onBack = navViewModel::popSettingsDetail,
                                                                     onPushPage = navViewModel::pushSettingsDetail,
                                                                     onNavigate = navViewModel.navigateSettingsDetail
                                                                 )
@@ -690,7 +663,7 @@ class MainActivity : BaseActivity() {
                                                 onOpenLastFm = { pushPage(AppPage.LastFm()) },
                                                 onOpenCacheManagement = { pushPage(AppPage.CacheManagement) },
                                                 onOpenLab = { pushPage(AppPage.Lab()) },
-                                                onNavigateAction = { action -> action.toAppPage()?.let(::pushPage) },
+                                                onNavigateAction = ::handleNavigate,
                                                 showBackButton = false,
                                                 extraBottomPadding = bottomPadding
                                             )
@@ -709,9 +682,7 @@ class MainActivity : BaseActivity() {
                             ) {
                                 MaterialTopLevelNavigationBar(
                                     currentDestination = TopLevelDestination.entries[pagerState.currentPage],
-                                    onNavigate = { destination ->
-                                        scope.launch { pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination)) }
-                                    }
+                                    onNavigate = navigateTab
                                 )
                             }
                         },
@@ -736,20 +707,14 @@ class MainActivity : BaseActivity() {
             initialPage = if (thirdPartyImporter.restoreSettings) TopLevelDestination.SETTINGS.ordinal else 0,
             pageCount = { TopLevelDestination.entries.size },
         )
-        SyncSettingsLayout(pagerState.currentPage)
-        val scope = rememberCoroutineScope()
         var bottomBarVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
-        val pageStack = navViewModel.pageStack
-        fun pushPage(page: AppPage) {
-            if (page is AppPage.LyricsPlayback) navViewModel.resetLyricsPlaybackSessionState()
-            pageStack.add(page)
-        }
-        fun popPage() {
-            pageStack.removeLastOrNull()
-        }
-        fun handleNavigate(action: SettingsSearchAction.Navigate) {
-            action.toAppPage()?.let(::pushPage)
-        }
+        val layoutInfo = LocalAppWindowLayout.current
+        val singlePaneSettings = pagerState.settledPage == TopLevelDestination.SETTINGS.ordinal && !layoutInfo.useMasterDetail
+        val navigateTab = topLevelNavigation(pagerState, navViewModel, singlePaneSettings)
+        val pageStack = navViewModel.visiblePages(singlePaneSettings)
+        fun pushPage(page: AppPage) = navViewModel.pushPage(page, singlePaneSettings)
+        fun popPage() = navViewModel.popPage(singlePaneSettings)
+        fun handleNavigate(action: SettingsSearchAction.Navigate) = navViewModel.navigatePage(action, singlePaneSettings)
         val snackbarHostState = remember { MiuixSnackbarHostState() }
         val backdropBackground = MiuixTheme.colorScheme.surface
         val backdrop = rememberLayerBackdrop(backgroundColor = backdropBackground)
@@ -833,7 +798,6 @@ class MainActivity : BaseActivity() {
                 popupHost = { MiuixPopupHost() },
                 containerColor = Color.Transparent
             ) {
-                val layoutInfo = LocalAppWindowLayout.current
                 val useSoftGlass = blurEnabled && materialStyle == MiuixMaterialStyle.SOFT_GLASS
                 val useLiquidNavBar = navigationBarStyle == MiuixNavigationBarStyle.LIQUID
                 val useGlassNavBar = useSoftGlass || useLiquidNavBar
@@ -855,12 +819,7 @@ class MainActivity : BaseActivity() {
                     if (showNavigationRail && !useGlassNavRail) {
                         MiuixTopLevelNavigationRail(
                             currentDestination = TopLevelDestination.entries[pagerState.currentPage],
-                            onNavigate = { destination ->
-                                pageStack.clear()
-                                scope.launch {
-                                    pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
-                                }
-                            },
+                            onNavigate = navigateTab,
                             expandable = layoutInfo.showNavigationRailToggle,
                             expandedByDefault = layoutInfo.expandNavigationRailByDefault,
                         )
@@ -985,20 +944,14 @@ class MainActivity : BaseActivity() {
                                                 )
 
                                                 TopLevelDestination.SETTINGS -> {
-                                                    val selectSettingsDetail: (AppPage) -> Unit = { targetPage ->
-                                                        navViewModel.selectedSettingsDetail = targetPage
-                                                        navViewModel.settingsDetailSubStack.clear()
-                                                    }
+                                                    val selectSettingsDetail = navViewModel::selectSettingsDetail
                                                     if (layoutInfo.useMasterDetail) {
                                                         BackHandler(
                                                             enabled = pageStack.isEmpty() &&
                                                                 pagerState.currentPage == TopLevelDestination.SETTINGS.ordinal &&
-                                                                navViewModel.settingsDetailSubStack.isNotEmpty()
-                                                        ) {
-                                                            navViewModel.settingsDetailSubStack.removeAt(
-                                                                navViewModel.settingsDetailSubStack.lastIndex
-                                                            )
-                                                        }
+                                                                navViewModel.hasSettingsParent,
+                                                            onBack = navViewModel::popSettingsDetail
+                                                        )
                                                         val activeDetail = navViewModel.activeSettingsDetail
                                                         val selectedTarget = (navViewModel.selectedSettingsDetail
                                                             ?: AppPage.CapsuleNotification()).toSettingsDetailTarget()
@@ -1026,7 +979,7 @@ class MainActivity : BaseActivity() {
                                                                         onOpenAbout = { selectSettingsDetail(AppPage.About) },
                                                                         onOpenLocalLyricDirectories = { selectSettingsDetail(AppPage.LocalLyricDirectories) },
                                                                         onOpenLocalLyricDirectory = { uri, name ->
-                                                                            navViewModel.settingsDetailSubStack.add(
+                                                                            navViewModel.pushSettingsDetail(
                                                                                 AppPage.LocalLyricDirectory(uri.toString(), name)
                                                                             )
                                                                         },
@@ -1051,14 +1004,8 @@ class MainActivity : BaseActivity() {
                                                                             key(activeDetail) {
                                                                                 MiuixAppPage(
                                                                                     page = activeDetail,
-                                                                                    showBackButton = navViewModel.settingsDetailSubStack.isNotEmpty(),
-                                                                                    onBack = {
-                                                                                        if (navViewModel.settingsDetailSubStack.isNotEmpty()) {
-                                                                                            navViewModel.settingsDetailSubStack.removeAt(
-                                                                                                navViewModel.settingsDetailSubStack.lastIndex
-                                                                                            )
-                                                                                        }
-                                                                                    },
+                                                                                    showBackButton = navViewModel.hasSettingsParent,
+                                                                                    onBack = navViewModel::popSettingsDetail,
                                                                                     onPushPage = navViewModel::pushSettingsDetail,
                                                                                     onNavigate = navViewModel.navigateSettingsDetail
                                                                                 )
@@ -1162,14 +1109,11 @@ class MainActivity : BaseActivity() {
                                                         }
                                                     )
                                             ) {
-                                                val navigate: (TopLevelDestination) -> Unit = { destination ->
-                                                    scope.launch { pagerState.animateScrollToPage(destination.ordinal) }
-                                                }
                                                 val current = TopLevelDestination.entries[pagerState.currentPage]
                                                 if (navigationBarStyle == MiuixNavigationBarStyle.FLOATING) {
-                                                    MiuixTopLevelFloatingNavigationBar(current, navigate)
+                                                    MiuixTopLevelFloatingNavigationBar(current, navigateTab)
                                                 } else {
-                                                    MiuixTopLevelNavigationBar(current, navigate)
+                                                    MiuixTopLevelNavigationBar(current, navigateTab)
                                                 }
                                             }
                                         }
@@ -1208,12 +1152,7 @@ class MainActivity : BaseActivity() {
                             if (useGlassNavRail) {
                                 MiuixTopLevelGlassNavigationRail(
                                     currentDestination = TopLevelDestination.entries[pagerState.currentPage],
-                                    onNavigate = { destination ->
-                                        pageStack.clear()
-                                        scope.launch {
-                                            pagerState.animateScrollToPage(TopLevelDestination.entries.indexOf(destination))
-                                        }
-                                    },
+                                    onNavigate = navigateTab,
                                     backdrop = sidebarBackdrop,
                                     expandable = layoutInfo.showNavigationRailToggle,
                                     expandedByDefault = layoutInfo.expandNavigationRailByDefault,
@@ -1442,6 +1381,7 @@ class MainActivity : BaseActivity() {
             is AppPage.LastFm -> LastFmSettingsScreen(onBack = onBack, showBackButton = showBackButton, targetItemKey = page.targetItemKey)
             AppPage.AppleMusic -> AppleMusicSettingsScreen(onBack = onBack, showBackButton = showBackButton)
             AppPage.ParserRules -> ParserRuleScreen(
+                inlineEditor = navViewModel.permissionsEditor,
                 onBack = onBack,
                 showBackButton = showBackButton,
                 onOpenFaq = { onPushPage(AppPage.Faq) },
@@ -1473,6 +1413,7 @@ class MainActivity : BaseActivity() {
                 }
                 ParserRuleEditorScreen(
                     initialRule = existingRule,
+                    draft = remember(page) { navViewModel.editorDraft(page, existingRule) },
                     isNewRule = !page.isTemplate && (page.packageName.isNullOrBlank() || ParserRuleHelper.loadRules(context).none { it.packageName == page.packageName }),
                     isTemplate = page.isTemplate,
                     showBackButton = showBackButton,
@@ -1586,6 +1527,7 @@ class MainActivity : BaseActivity() {
             is AppPage.LastFm -> MiuixLastFmSettingsScreen(onBack = onBack, showBackButton = showBackButton, targetItemKey = page.targetItemKey)
             AppPage.AppleMusic -> MiuixAppleMusicSettingsScreen(onBack = onBack, showBackButton = showBackButton)
             AppPage.ParserRules -> MiuixParserRuleScreen(
+                inlineEditor = navViewModel.permissionsEditor,
                 onBack = onBack,
                 showBackButton = showBackButton,
                 onOpenFaq = { onPushPage(AppPage.Faq) },
@@ -1617,6 +1559,7 @@ class MainActivity : BaseActivity() {
                 }
                 MiuixParserRuleEditorScreen(
                     initialRule = existingRule,
+                    draft = remember(page) { navViewModel.editorDraft(page, existingRule) },
                     isNewRule = !page.isTemplate && (page.packageName.isNullOrBlank() || ParserRuleHelper.loadRules(context).none { it.packageName == page.packageName }),
                     isTemplate = page.isTemplate,
                     showBackButton = showBackButton,
@@ -1653,11 +1596,36 @@ class MainActivity : BaseActivity() {
     }
 }
 
+@Composable
+internal fun topLevelNavigation(
+    pager: PagerState,
+    navigation: MainNavigationViewModel,
+    singlePaneSettings: Boolean,
+): (TopLevelDestination) -> Unit {
+    val scope = rememberCoroutineScope()
+    val settled = TopLevelDestination.entries[pager.settledPage]
+    // A cancelled swipe and a configuration change both keep the current tab.
+    SideEffect { navigation.onTabSettled(settled) }
+    return { destination ->
+        if (navigation.visiblePages(singlePaneSettings).isNotEmpty()) {
+            // A rail tap can dismiss a full-page detail. Don't animate the pager underneath it.
+            navigation.clearPages()
+            pager.requestScrollToPage(destination.ordinal)
+        } else {
+            scope.launch { pager.animateScrollToPage(destination.ordinal) }
+        }
+    }
+}
+
 internal class MainNavigationViewModel : ViewModel() {
-    val pageStack = androidx.compose.runtime.mutableStateListOf<AppPage>()
+    private val pageStack = mutableStateListOf<AppPage>()
+    private var settledTab: TopLevelDestination? = null
+    val permissionsEditor = ParserRuleEditorOverlay()
+    private val pageDrafts = mutableMapOf<AppPage.ParserRuleEditor, MutableState<ParserRuleEditorState>>()
     var selectedSettingsDetail by mutableStateOf<AppPage?>(null)
-    val settingsDetailSubStack = mutableStateListOf<AppPage>()
-    private var lastSettingsTwoPane: Boolean? = null
+        private set
+    private val settingsDetailSubStack = mutableStateListOf<AppPage>()
+    val hasSettingsParent get() = settingsDetailSubStack.isNotEmpty()
     val activeSettingsDetail: AppPage
         get() = settingsDetailSubStack.lastOrNull() ?: selectedSettingsDetail ?: AppPage.CapsuleNotification()
     var selectedParserRuleKey by mutableStateOf<String?>(null)
@@ -1668,35 +1636,90 @@ internal class MainNavigationViewModel : ViewModel() {
         action.toAppPage()?.let(::pushSettingsDetail)
     }
 
-    fun pushSettingsDetail(page: AppPage) {
-        if (page != activeSettingsDetail) {
-            settingsDetailSubStack.add(page)
-        }
+    // Both layouts read the same path. The implicit capsule preview isn't a visit.
+    fun visiblePages(singlePaneSettings: Boolean): List<AppPage> {
+        return if (singlePaneSettings) listOfNotNull(selectedSettingsDetail) + settingsDetailSubStack + pageStack
+        else pageStack.toList()
     }
 
-    fun adaptSettingsLayout(inSettings: Boolean, twoPane: Boolean) {
-        if (!inSettings) {
-            lastSettingsTwoPane = null
+    fun navigatePage(action: SettingsSearchAction.Navigate, singlePaneSettings: Boolean) {
+        action.toAppPage()?.let { pushPage(it, singlePaneSettings) }
+    }
+
+    fun pushPage(page: AppPage, singlePaneSettings: Boolean) {
+        if (page is AppPage.LyricsPlayback) {
+            resetLyricsPlaybackSessionState()
+        } else if (singlePaneSettings && pageStack.isEmpty()) {
+            if (selectedSettingsDetail == null && !hasSettingsParent) selectSettingsDetail(page)
+            else pushSettingsDetail(page)
             return
         }
-        // Defer the move until full-screen playback closes. The overlay owns its own back action.
-        if (pageStack.any { it.toSettingsDetailTarget() == null }) return
-        val previous = lastSettingsTwoPane
-        lastSettingsTwoPane = twoPane
-        if (previous == null || previous == twoPane) return
+        pageStack.add(page)
+    }
 
-        if (twoPane) {
-            selectedSettingsDetail = pageStack.firstOrNull()
+    fun editorDraft(page: AppPage.ParserRuleEditor, initial: ParserRule): MutableState<ParserRuleEditorState> {
+        // A page may still be composed during its exit, after it was removed from the stack.
+        if (page !in pageStack) return mutableStateOf(initial.toEditorState())
+        return pageDrafts.getOrPut(page) { mutableStateOf(initial.toEditorState()) }
+    }
+
+    fun popPage(singlePaneSettings: Boolean) {
+        when {
+            pageStack.isNotEmpty() -> {
+                val removed = pageStack.removeAt(pageStack.lastIndex)
+                if (removed is AppPage.ParserRuleEditor) pageDrafts.remove(removed)
+            }
+            singlePaneSettings && hasSettingsParent -> return popSettingsDetail()
+            singlePaneSettings -> selectedSettingsDetail = null
+        }
+        releasePermissionsEditorIfRemoved()
+    }
+
+    fun onTabSettled(destination: TopLevelDestination) {
+        if (settledTab == destination) return
+        if (settledTab != null) clearPages()
+        settledTab = destination
+    }
+
+    fun clearPages() {
+        pageStack.clear()
+        selectedSettingsDetail = null
+        settingsDetailSubStack.clear()
+        selectedParserRuleKey = null
+        pageDrafts.clear()
+        permissionsEditor.clear()
+    }
+
+    fun selectSettingsDetail(page: AppPage) {
+        selectedSettingsDetail = page
+        settingsDetailSubStack.clear()
+        releasePermissionsEditorIfRemoved()
+    }
+
+    fun popSettingsDetail() {
+        settingsDetailSubStack.removeLastOrNull()
+        releasePermissionsEditorIfRemoved()
+    }
+
+    private fun releasePermissionsEditorIfRemoved() {
+        if (selectedSettingsDetail != AppPage.ParserRules && AppPage.ParserRules !in settingsDetailSubStack &&
+            AppPage.ParserRules !in pageStack
+        ) permissionsEditor.clear()
+    }
+
+    fun pushSettingsDetail(page: AppPage) {
+        // A related-settings link back to a parent keeps its original arguments.
+        fun matches(entry: AppPage) = entry == page || entry.withoutSearchTarget() == page
+        if (selectedSettingsDetail?.let(::matches) == true) {
             settingsDetailSubStack.clear()
-            settingsDetailSubStack.addAll(pageStack.drop(1))
-            pageStack.clear()
-        } else if (pageStack.isEmpty()) {
-            // The default preview alone is not an explicit visit to a settings page.
-            if (selectedSettingsDetail == null && settingsDetailSubStack.isEmpty()) return
-            pageStack.add(selectedSettingsDetail ?: AppPage.CapsuleNotification())
-            pageStack.addAll(settingsDetailSubStack)
-            selectedSettingsDetail = null
-            settingsDetailSubStack.clear()
+            releasePermissionsEditorIfRemoved()
+            return
+        }
+        val parent = settingsDetailSubStack.indexOfLast(::matches)
+        if (parent < 0) {
+            settingsDetailSubStack.add(page)
+        } else {
+            while (settingsDetailSubStack.lastIndex > parent) popSettingsDetail()
         }
     }
 
@@ -1713,6 +1736,16 @@ internal class MainNavigationViewModel : ViewModel() {
             }
         }
     }
+}
+
+private fun AppPage.withoutSearchTarget(): AppPage = when (this) {
+    is AppPage.CustomSettings -> copy(targetItemKey = null)
+    is AppPage.CapsuleNotification -> copy(targetItemKey = null)
+    is AppPage.DesktopLyrics -> copy(targetItemKey = null)
+    is AppPage.FullscreenPlayback -> copy(targetItemKey = null)
+    is AppPage.LastFm -> copy(targetItemKey = null)
+    is AppPage.Lab -> copy(targetItemKey = null)
+    else -> this
 }
 
 private fun AppPage.toSettingsDetailTarget(): SettingsNavigationTarget? = when (this) {

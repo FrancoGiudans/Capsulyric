@@ -275,6 +275,96 @@ class ListeningSyncManagerTest {
         assertNull(resolveListeningPlay(previous, polls[2].copy(title = "C", mediaId = "c", positionMs = 800), 103_000, 0))
     }
 
+    @Test fun aStalledLowCandidateRecoversOnlyWhenTheSameSongResumes() {
+        val a = sample(100).copy(positionMs = 800, queueItemId = -1)
+        for (stall in listOf(1L, 4L)) for (fixed in listOf(true, false)) {
+            val resume = (101 + stall) * 1_000
+            val polls = (101L..220L + stall).map { second ->
+                val now = second * 1_000
+                val updated = if (fixed) minOf(now, resume) else now
+                val base = 800 + (updated - resume).coerceAtLeast(0)
+                val pos = checkNotNull(extrapolatePlaybackPositionMs(base, updated, 1f, now, a.durationMs))
+                a.copy(title = "B", mediaId = "b", positionMs = pos, sampledAtMs = now, positionUpdatedAtMs = updated)
+            }
+            assertSwitch(listOf(a) + polls, firstConfirmedB = resume + 1_000, local = listOf("B"))
+        }
+    }
+
+    @Test fun metadataOneFrameEarlyCanCorrectToTheSameLowPositionAsThePreviousTrack() {
+        val a = sample(100).copy(positionMs = 800, positionUpdatedAtMs = 99_200, queueItemId = -1)
+        for (fixed in listOf(true, false)) for (queue in listOf(-1L, 11L)) {
+            val polls = (101L..221L).map { second ->
+                val now = second * 1_000
+                val start = if (second == 101L) 99_200L else 101_200L
+                val updated = if (fixed) start else now
+                val pos = checkNotNull(extrapolatePlaybackPositionMs(updated - start, updated, 1f, now, a.durationMs))
+                a.copy(title = "B", mediaId = "b", queueItemId = queue, positionMs = pos,
+                    sampledAtMs = now, positionUpdatedAtMs = updated)
+            }
+            assertSwitch(listOf(a) + polls, firstConfirmedB = 103_000, local = listOf("B"))
+        }
+    }
+
+    @Test fun equalLowStartAtQuarterSpeedCanAdvanceByExactlyTheJitterAllowance() {
+        val a = sample(100).copy(positionMs = 800, queueItemId = -1, speed = 0.25f)
+        val polls = (101L..577L).map { second ->
+            a.copy(title = "B", mediaId = "b", positionMs = 800 + (second - 101) * 250,
+                sampledAtMs = second * 1_000, positionUpdatedAtMs = 101_000)
+        }
+        assertSwitch(listOf(a) + polls, firstConfirmedB = 102_000, local = listOf("B"))
+    }
+
+    @Test fun refreshedOldLowTrajectoryNeedsARealCorrectionBeforeConfirmation() {
+        val a = sample(100).copy(positionMs = 800, queueItemId = -1)
+        val polls = (101L..225L).map { second ->
+            val position = 800 + (if (second < 106) second - 100 else second - 106) * 1_000
+            sample(second).copy(title = "B", mediaId = "b", queueItemId = -1, positionMs = position)
+        }
+        assertSwitch(listOf(a) + polls, firstConfirmedB = 107_000, local = listOf("B"))
+    }
+
+    @Test fun shortIntroCannotExpireTheResetEvenWhenItsDurationClipsThePosition() {
+        for (duration in listOf(2_000L, 6_000L)) {
+            val a = sample(100).copy(positionMs = 600, durationMs = duration, queueItemId = -1)
+            val polls = (101L..220L).map { second ->
+                val now = second * 1_000
+                val track = if (second < 105) a else a.copy(title = "B", mediaId = "b", durationMs = 120_000)
+                val pos = checkNotNull(extrapolatePlaybackPositionMs(0, 100_500, 1f, now, track.durationMs))
+                track.copy(positionMs = pos, sampledAtMs = now, positionUpdatedAtMs = 100_500)
+            }
+            assertSwitch(listOf(a) + polls, firstConfirmedB = 106_000, local = listOf("B"))
+        }
+    }
+
+    @Test fun smallPerSampleClockDriftDoesNotAccumulateIntoARejectedReset() {
+        for (speed in listOf(1f, 1.5f)) for (drift in listOf(-100L, -84L, -83L, 100L)) {
+            val a = sample(100, 65).copy(queueItemId = -1, speed = speed)
+            val polls = (101L..220L).map { second ->
+                val elapsed = second - 101
+                val position = 500 + elapsed * (speed * 1_000).toLong() + minOf(3, elapsed) * drift
+                val point = a.copy(positionMs = position, sampledAtMs = second * 1_000, positionUpdatedAtMs = second * 1_000)
+                if (second < 105) point else point.copy(title = "B", mediaId = "b")
+            }.takeWhile { it.positionMs < it.durationMs }
+            assertSwitch(listOf(a) + polls, firstConfirmedB = 106_000, local = listOf("Track", "B"))
+        }
+    }
+
+    @Test fun stalledHighTailCannotConfirmItselfWhenPlaybackResumes() {
+        val a = sample(100, 65)
+        val previous = ListeningPlay(a).apply { advance(a, local = true) }
+        for (second in 101L..155L) {
+            val b = sample(second, maxOf(66L, second - 36)).copy(title = "B", mediaId = "b", queueItemId = 2)
+            assertNull(resolveListeningPlay(previous, b, second * 1_000, 0))
+            previous.interrupt()
+        }
+        assertEquals(a, previous.sample)
+        val start = sample(156).copy(title = "B", mediaId = "b", queueItemId = 2, positionMs = 500)
+        val confirmed = checkNotNull(resolveListeningPlay(previous, start, 156_000, 0))
+        confirmed.advance(start, local = true)
+        assertFalse(confirmed.reserveLocalListen())
+        assertEquals(0L, confirmed.localListenedMs)
+    }
+
     @Test fun newQueueCannotSubmitTheOldTailOrTurnItsCorrectionIntoARepeat() {
         val a = sample(100).copy(durationMs = 100_000, positionMs = 98_500, queueItemId = 10)
         val tail = a.copy(title = "B", mediaId = "b", queueItemId = 11, positionMs = 99_500,
@@ -302,6 +392,10 @@ class ListeningSyncManagerTest {
             if (point.title == "B") assertEquals(firstConfirmedB, play.startedElapsedMs)
             assertFalse(play.isNaturalRepeat(point))
             play.advance(point, local = true)
+            if (now == firstConfirmedB) {
+                assertEquals(0L, play.localListenedMs)
+                for (destination in ListeningDestination.entries) assertEquals(0L, play.meter(destination).listenedMs)
+            }
             if (play.reserveLocalListen(50)) {
                 records += point.title
                 val delivery = play.localMeter.delivery

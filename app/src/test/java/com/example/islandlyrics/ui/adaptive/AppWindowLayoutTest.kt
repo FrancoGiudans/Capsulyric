@@ -26,88 +26,216 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
 import com.example.islandlyrics.feature.main.AppPage
 import com.example.islandlyrics.feature.main.MainNavigationViewModel
 import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackStart
+import com.example.islandlyrics.feature.navigation.TopLevelDestination
 import com.example.islandlyrics.lyrics.state.LyricRepository
+import com.example.islandlyrics.rules.ParserRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppWindowLayoutTest {
 
+    private val permissions = SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES)
+    private val listening = SettingsSearchAction.Navigate(SettingsNavigationTarget.LAST_FM)
+
     @Test
-    fun playerPermissionsRetainTheListeningParentAcrossLayoutChangesAndBack() {
+    fun resizingOnTheSameTabPreservesThePathAndBackOrder() {
         val nav = MainNavigationViewModel()
-        val listening = AppPage.LastFm(targetItemKey = "account")
-        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
-        nav.selectedSettingsDetail = listening
-        val permissions = SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES)
+        nav.onTabSettled(TopLevelDestination.SETTINGS)
+        val parent = AppPage.LastFm(targetItemKey = "account")
+        nav.selectSettingsDetail(parent)
         nav.navigateSettingsDetail(permissions)
         nav.navigateSettingsDetail(permissions)
-
-        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
-        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
-        assertEquals(listOf(listening, AppPage.ParserRules), nav.pageStack.toList())
+        repeat(2) {
+            assertTrue(nav.visiblePages(singlePaneSettings = false).isEmpty())
+            nav.onTabSettled(TopLevelDestination.SETTINGS)
+            assertEquals(listOf(parent, AppPage.ParserRules), nav.visiblePages(singlePaneSettings = true))
+        }
+        nav.popPage(singlePaneSettings = true)
+        assertSame(parent, nav.activeSettingsDetail)
+        assertFalse(nav.hasSettingsParent)
+        nav.popPage(singlePaneSettings = true)
         assertNull(nav.selectedSettingsDetail)
-        assertTrue(nav.settingsDetailSubStack.isEmpty())
-        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
-        assertTrue(nav.pageStack.isEmpty())
-        assertEquals(listening, nav.selectedSettingsDetail)
-        assertEquals(listOf(AppPage.ParserRules), nav.settingsDetailSubStack.toList())
-
-        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
-        nav.pageStack.removeAt(nav.pageStack.lastIndex)
-        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
-        assertEquals(listening, nav.activeSettingsDetail)
-        assertTrue(nav.settingsDetailSubStack.isEmpty())
-        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
-        nav.pageStack.removeAt(nav.pageStack.lastIndex)
-        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
-        assertNull(nav.selectedSettingsDetail)
-        assertTrue(nav.settingsDetailSubStack.isEmpty())
-        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
-        assertTrue(nav.pageStack.isEmpty())
+        assertTrue(nav.visiblePages(singlePaneSettings = true).isEmpty())
     }
 
     @Test
-    fun singlePaneRuleEditorKeepsItsArgumentsAndBackOrder() {
-        val nav = MainNavigationViewModel()
-        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
-        val editor = AppPage.ParserRuleEditor("player", "Player")
-        nav.pageStack.addAll(listOf(AppPage.LastFm(), AppPage.ParserRules, editor))
-        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
-        assertEquals(editor, nav.activeSettingsDetail)
-        nav.settingsDetailSubStack.removeAt(nav.settingsDetailSubStack.lastIndex)
-        assertEquals(AppPage.ParserRules, nav.activeSettingsDetail)
-        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
-        assertEquals(listOf(AppPage.LastFm(), AppPage.ParserRules), nav.pageStack.toList())
+    fun changingTabsClearsBothVisibleAndHiddenDetailsBeforeReturningInAnotherLayout() {
+        for (singlePane in listOf(true, false)) {
+            val nav = MainNavigationViewModel()
+            nav.onTabSettled(TopLevelDestination.SETTINGS)
+            nav.selectSettingsDetail(AppPage.LastFm())
+            nav.navigateSettingsDetail(permissions)
+            nav.permissionsEditor.open(ParserRule("player"), isNewRule = false)
+            assertEquals(singlePane, nav.visiblePages(singlePane).isNotEmpty())
+            nav.onTabSettled(TopLevelDestination.HOME)
+            assertNull(nav.permissionsEditor.entry)
+            assertFalse(nav.permissionsEditor.visible)
+            nav.pushPage(AppPage.CustomSettings(), singlePaneSettings = false)
+            nav.onTabSettled(TopLevelDestination.SETTINGS)
+            assertNull(nav.selectedSettingsDetail)
+            assertFalse(nav.hasSettingsParent)
+            assertTrue(nav.activeSettingsDetail is AppPage.CapsuleNotification)
+            assertTrue(nav.visiblePages(!singlePane).isEmpty())
+            assertTrue(nav.visiblePages(singlePane).isEmpty())
+        }
     }
 
     @Test
-    fun layoutChangesLeaveOtherTabsAndFullScreenPlaybackAlone() {
+    fun relatedLinksPopToTheExistingParentInBothLayouts() {
         val nav = MainNavigationViewModel()
-        val editor = AppPage.ParserRuleEditor("player", null)
-        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
-        nav.pageStack.add(editor)
-        nav.adaptSettingsLayout(inSettings = false, twoPane = true)
-        assertEquals(listOf(editor), nav.pageStack.toList())
-        assertNull(nav.selectedSettingsDetail)
-        nav.pageStack.clear()
+        val parent = AppPage.LastFm(targetItemKey = "local")
+        nav.pushPage(parent, singlePaneSettings = true)
+        repeat(3) {
+            nav.navigatePage(permissions, singlePaneSettings = true)
+            assertSame(AppPage.ParserRules, nav.activeSettingsDetail)
+            nav.navigateSettingsDetail(listening)
+            assertSame(parent, nav.activeSettingsDetail)
+            nav.navigateSettingsDetail(permissions)
+            nav.navigatePage(listening, singlePaneSettings = true)
+            assertEquals(listOf(parent), nav.visiblePages(singlePaneSettings = true))
+        }
+        nav.selectSettingsDetail(AppPage.Lab())
+        nav.navigateSettingsDetail(listening)
+        nav.navigateSettingsDetail(permissions)
+        nav.navigateSettingsDetail(listening)
+        assertEquals(listOf(AppPage.Lab(), AppPage.LastFm()), nav.visiblePages(singlePaneSettings = true))
+        nav.popSettingsDetail()
+        assertEquals(AppPage.Lab(), nav.activeSettingsDetail)
+    }
 
-        nav.adaptSettingsLayout(inSettings = true, twoPane = true)
-        nav.pushSettingsDetail(AppPage.Faq)
+    @Test
+    fun relatedLinksReuseHighlightedParentsWithoutLosingExplicitDestinations() {
+        val nav = MainNavigationViewModel()
+        for ((parent, link) in listOf(
+            AppPage.CustomSettings("item") to AppPage.CustomSettings(),
+            AppPage.CapsuleNotification(CustomSettingsTab.NOTIFICATION, "item") to
+                AppPage.CapsuleNotification(CustomSettingsTab.NOTIFICATION),
+            AppPage.DesktopLyrics("item") to AppPage.DesktopLyrics(),
+            AppPage.FullscreenPlayback("item") to AppPage.FullscreenPlayback(),
+            AppPage.LastFm("item") to AppPage.LastFm(),
+            AppPage.Lab("item") to AppPage.Lab(),
+        )) {
+            nav.selectSettingsDetail(parent)
+            nav.pushSettingsDetail(AppPage.Faq)
+            nav.pushSettingsDetail(link)
+            assertSame(parent, nav.activeSettingsDetail)
+            assertFalse(nav.hasSettingsParent)
+        }
+        val notification = AppPage.CapsuleNotification(CustomSettingsTab.NOTIFICATION, "item")
+        val capsule = AppPage.CapsuleNotification(CustomSettingsTab.CAPSULE)
+        nav.selectSettingsDetail(notification)
+        nav.pushSettingsDetail(capsule)
+        assertEquals(listOf(notification, capsule), nav.visiblePages(true))
+        val first = AppPage.DesktopLyrics("first")
+        val second = AppPage.DesktopLyrics("second")
+        nav.selectSettingsDetail(first)
+        nav.pushSettingsDetail(second)
+        assertEquals(listOf(first, second), nav.visiblePages(true))
+    }
+
+    @Test
+    fun onlyAnExplicitCapsuleVisitIsPartOfSinglePaneHistory() {
+        val nav = MainNavigationViewModel()
+        assertTrue(nav.visiblePages(singlePaneSettings = true).isEmpty())
+        val link = SettingsSearchAction.Navigate(SettingsNavigationTarget.APP_UI)
+        nav.navigateSettingsDetail(link)
+        assertEquals(listOf(AppPage.CustomSettings()), nav.visiblePages(singlePaneSettings = true))
+        nav.popPage(singlePaneSettings = true)
+        assertTrue(nav.visiblePages(singlePaneSettings = true).isEmpty())
+        nav.selectSettingsDetail(AppPage.CapsuleNotification())
+        nav.navigateSettingsDetail(link)
+        assertEquals(listOf(AppPage.CapsuleNotification(), AppPage.CustomSettings()), nav.visiblePages(true))
+        nav.clearPages()
+        assertTrue(nav.visiblePages(singlePaneSettings = true).isEmpty())
+    }
+
+    @Test
+    fun permissionsOwnTheInlineEditorAndItsDraftUntilThePageIsPopped() {
+        val nav = MainNavigationViewModel()
+        nav.navigatePage(listening, singlePaneSettings = true)
+        nav.navigatePage(permissions, singlePaneSettings = true)
+        val page = AppPage.ParserRules
+        assertSame(page, nav.visiblePages(true).last())
+        val editor = nav.permissionsEditor
+        editor.open(ParserRule("player", customName = "Player"), isNewRule = false)
+        val original = checkNotNull(editor.entry)
+        original.draft.value = original.draft.value.copy(customName = "Unfinished")
+        assertTrue(nav.visiblePages(singlePaneSettings = false).isEmpty())
+        assertSame(page, nav.activeSettingsDetail)
+        val restored = nav.permissionsEditor
+        assertTrue(restored.visible)
+        assertEquals("Unfinished", restored.entry?.draft?.value?.customName)
+        assertSame(page, nav.visiblePages(true).last())
+        assertEquals(2, nav.visiblePages(true).size)
+
+        restored.close()
+        restored.open(ParserRule(""), isNewRule = false, isTemplate = true)
+        assertFalse(restored.finishClose(original))
+        assertTrue(restored.entry?.isTemplate == true)
+        restored.close()
+        assertFalse(restored.visible)
+        assertTrue(restored.finishClose(restored.entry))
+        assertNull(restored.entry)
+        assertSame(page, nav.activeSettingsDetail)
+        editor.open(ParserRule("player"), isNewRule = false)
+        nav.popSettingsDetail()
+        assertEquals(AppPage.LastFm(), nav.activeSettingsDetail)
+        nav.navigateSettingsDetail(permissions)
+        assertFalse(nav.permissionsEditor.visible)
+        assertNull(nav.permissionsEditor.entry)
+    }
+
+    @Test
+    fun fullPageRuleDraftSurvivesFaqAndResizeButNotPopOrTabChange() {
+        val nav = MainNavigationViewModel()
+        nav.onTabSettled(TopLevelDestination.PARSER_RULES)
+        val page = AppPage.ParserRuleEditor("player", "Player")
+        val rule = ParserRule("player")
+        nav.pushPage(page, singlePaneSettings = false)
+        val draft = nav.editorDraft(page, rule)
+        draft.value = draft.value.copy(customName = "Unfinished")
+        nav.pushPage(AppPage.Faq, singlePaneSettings = false)
+        nav.popPage(singlePaneSettings = false)
+        assertSame(draft, nav.editorDraft(page, rule))
+        assertEquals("Unfinished", nav.editorDraft(page, rule).value.customName)
+        nav.popPage(singlePaneSettings = false)
+        nav.pushPage(page, singlePaneSettings = false)
+        val reopened = nav.editorDraft(page, rule)
+        assertNotSame(draft, reopened)
+        nav.selectedParserRuleKey = "player"
+        nav.onTabSettled(TopLevelDestination.HOME)
+        assertNull(nav.selectedParserRuleKey)
+        nav.onTabSettled(TopLevelDestination.PARSER_RULES)
+        nav.pushPage(page, singlePaneSettings = false)
+        assertNotSame(reopened, nav.editorDraft(page, rule))
+    }
+
+    @Test
+    fun fullScreenLyricsStayOnTopUntilClosedInEitherLayout() {
         val track = LyricRepository.MediaInfo("Song", "Artist", "player", 120_000)
         val lyrics = AppPage.LyricsPlayback(null, LyricsPlaybackStart(track, emptyList()))
-        nav.pageStack.add(lyrics)
-        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
-        assertEquals(listOf(lyrics), nav.pageStack.toList())
-        assertEquals(AppPage.Faq, nav.activeSettingsDetail)
-        nav.pageStack.clear()
-        nav.adaptSettingsLayout(inSettings = true, twoPane = false)
-        assertEquals(listOf(AppPage.CapsuleNotification(), AppPage.Faq), nav.pageStack.toList())
+        for (singlePane in listOf(true, false)) {
+            val nav = MainNavigationViewModel()
+            nav.selectSettingsDetail(AppPage.LastFm())
+            nav.navigateSettingsDetail(permissions)
+            val path = nav.visiblePages(singlePaneSettings = true)
+            nav.pushPage(lyrics, singlePaneSettings = singlePane)
+            assertEquals(path + lyrics, nav.visiblePages(singlePaneSettings = true))
+            assertEquals(listOf(lyrics), nav.visiblePages(singlePaneSettings = false))
+            nav.popPage(singlePaneSettings = !singlePane)
+            assertSame(path.last(), nav.activeSettingsDetail)
+            assertEquals(path, nav.visiblePages(singlePaneSettings = true))
+            assertTrue(nav.visiblePages(singlePaneSettings = false).isEmpty())
+        }
     }
 
     @Test

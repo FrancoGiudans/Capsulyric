@@ -43,6 +43,8 @@ import com.example.islandlyrics.feature.settings.material.MaterialLookingForOthe
 import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLink
 import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import com.example.islandlyrics.rules.ParserRuleHelper
+import com.example.islandlyrics.feature.parserrule.InlineParserRuleEditorState
+import com.example.islandlyrics.feature.parserrule.ParserRuleEditorOverlay
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
@@ -79,16 +81,9 @@ import com.example.islandlyrics.ui.navigation.OverlaySheetHost
 import com.example.islandlyrics.ui.theme.material.MaterialExpressiveSwitch
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import com.example.islandlyrics.ui.theme.material.segmentedCardShape
-import kotlinx.coroutines.delay
 
 private const val TEMPLATE_DETAIL_KEY = "__TEMPLATE__"
 private const val NEW_RULE_DETAIL_PREFIX = "__NEW__|"
-
-private data class InlineParserRuleEditorState(
-    val initialRule: ParserRule,
-    val isNewRule: Boolean,
-    val isTemplate: Boolean = false,
-)
 
 private fun encodeNewRuleDetailKey(packageName: String?, suggestedName: String?): String =
     "$NEW_RULE_DETAIL_PREFIX${packageName.orEmpty()}|${suggestedName.orEmpty()}"
@@ -105,6 +100,7 @@ fun ParserRuleScreen(
     onOpenTemplateEditor: (() -> Unit)? = null,
     selectedDetailKey: String? = null,
     onSelectDetailKey: ((String?) -> Unit)? = null,
+    inlineEditor: ParserRuleEditorOverlay = remember { ParserRuleEditorOverlay() },
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val layoutInfo = LocalAppWindowLayout.current
@@ -114,8 +110,8 @@ fun ParserRuleScreen(
     var rules by remember { mutableStateOf<List<ParserRule>>(ParserRuleHelper.loadRules(context)) }
     var hasTemplate by remember { mutableStateOf(ParserRuleHelper.hasDefaultTemplate(context)) }
     val showDeleteDialog = remember { mutableStateOf<ParserRule?>(null) }
-    var inlineEditorState by remember { mutableStateOf<InlineParserRuleEditorState?>(null) }
-    var inlineEditorVisible by remember { mutableStateOf(false) }
+    val inlineEditorState = inlineEditor.entry
+    val inlineEditorVisible = inlineEditor.visible
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
     fun refreshRules() {
@@ -178,11 +174,10 @@ fun ParserRuleScreen(
             }
             else -> ParserRuleHelper.createDefaultRule(context, "").copy(customName = suggestedName)
         }
-        inlineEditorState = InlineParserRuleEditorState(
+        inlineEditor.open(
             initialRule = initialRule,
             isNewRule = packageName.isNullOrBlank() || existingRule == null
         )
-        inlineEditorVisible = true
     }
 
     fun openTemplateEditor() {
@@ -194,28 +189,20 @@ fun ParserRuleScreen(
             onOpenTemplateEditor()
             return
         }
-        inlineEditorState = InlineParserRuleEditorState(
+        inlineEditor.open(
             initialRule = ParserRuleHelper.loadDefaultTemplate(context)
                 ?: ParserRuleHelper.createDefaultRule(context, ""),
             isNewRule = false,
             isTemplate = true
         )
-        inlineEditorVisible = true
     }
 
     fun closeRuleEditor() {
-        inlineEditorVisible = false
+        inlineEditor.close()
     }
 
-
     LaunchedEffect(inlineEditorVisible) {
-        if (inlineEditorVisible) {
-            onBottomBarVisibilityChange(false)
-        } else {
-            delay(430)
-            inlineEditorState = null
-            onBottomBarVisibilityChange(true)
-        }
+        if (inlineEditorVisible) onBottomBarVisibilityChange(false)
     }
 
     val listScaffoldContent: @Composable () -> Unit = {
@@ -593,6 +580,10 @@ fun ParserRuleScreen(
         OverlaySheetHost(
             visible = inlineEditorVisible && inlineEditorState != null,
             onDismissRequest = ::closeRuleEditor,
+            entryKey = inlineEditorState,
+            onExitComplete = { closedEditor ->
+                if (inlineEditor.finishClose(closedEditor)) onBottomBarVisibilityChange(true)
+            },
             content = { listScaffoldContent() },
             sheetContent = {
                 val editorState = inlineEditorState
@@ -601,6 +592,7 @@ fun ParserRuleScreen(
                         initialRule = editorState.initialRule,
                         isNewRule = editorState.isNewRule,
                         isTemplate = editorState.isTemplate,
+                        draft = editorState.draft,
                         onBack = ::closeRuleEditor,
                         onDelete = { rule ->
                             if (editorState.isTemplate) {

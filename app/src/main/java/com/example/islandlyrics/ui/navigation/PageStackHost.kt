@@ -37,7 +37,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,9 +73,10 @@ fun <T> PageStackHost(
     val prefs = remember {
         AppPreferences.of(context)
     }
-    val displayedStack = remember { mutableStateListOf<T>().apply { addAll(stack) } }
+    val target = stack.toList()
+    var displayedStack by remember { mutableStateOf(target) }
     val transitionProgress = remember { Animatable(1f) }
-    val targetKeys = stack.map(key)
+    val targetKeys = target.map(key)
     val currentOnPop by rememberUpdatedState(onPop)
     val scope = rememberCoroutineScope()
     val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
@@ -118,34 +118,29 @@ fun <T> PageStackHost(
     val gestureEdge = gestureState?.latestEvent?.swipeEdge ?: 0
 
     LaunchedEffect(targetKeys) {
-        when {
-            stack.size > displayedStack.size -> {
-                completingBackPop = false
-                displayedStack.addAll(stack.drop(displayedStack.size))
-                transitionProgress.snapTo(0f)
-                transitionProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spatialMotionSpec ?: pageStackTween(durationMillis = 430)
-                )
-            }
-            stack.size < displayedStack.size -> {
-                transitionProgress.stop()
+        // A layout change can replace the pages underneath the top page.
+        // Only a shared prefix represents a push or a pop.
+        val commonSize = minOf(target.size, displayedStack.size)
+        val samePrefix = (0 until commonSize).all { key(displayedStack[it]) == targetKeys[it] }
+        if (samePrefix && target.size > displayedStack.size) {
+            completingBackPop = false
+            displayedStack = target
+            transitionProgress.snapTo(0f)
+            transitionProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spatialMotionSpec ?: pageStackTween(durationMillis = 430)
+            )
+        } else {
+            if (samePrefix && target.size < displayedStack.size) {
                 transitionProgress.animateTo(
                     targetValue = 0f,
                     animationSpec = spatialMotionSpec ?: pageStackTween(durationMillis = 380)
                 )
-                while (displayedStack.size > stack.size) {
-                    displayedStack.removeAt(displayedStack.lastIndex)
-                }
-                transitionProgress.snapTo(1f)
-                completingBackPop = false
             }
-            targetKeys != displayedStack.map(key) -> {
-                completingBackPop = false
-                displayedStack.clear()
-                displayedStack.addAll(stack)
-                transitionProgress.snapTo(1f)
-            }
+            // Replace the entire stack, also finishing a cancelled pop back to the same keys.
+            displayedStack = target
+            transitionProgress.snapTo(1f)
+            completingBackPop = false
         }
     }
     LaunchedEffect(gestureProgress) {
@@ -240,7 +235,7 @@ fun <T> PageStackHost(
                 gestureProgress = if (isTop) gestureProgress else 0f,
                 dismissProgress = 1f - pageProgress
             ) {
-                pageContent(page)
+                androidx.compose.runtime.key(key(page)) { pageContent(page) }
             }
         }
     }

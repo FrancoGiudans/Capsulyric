@@ -761,13 +761,21 @@ private const val POSITION_JITTER_MS = 250L
 private fun ListeningSample.nearStart() =
     positionMs <= MAX_SAMPLE_GAP_MS * speed + POSITION_JITTER_MS && (durationMs <= 0 || positionMs < durationMs)
 
-private fun ListeningSample.inFirstHalf() = durationMs <= 0 || positionMs < durationMs - positionMs
-
 private fun ListeningSample.projectsTo(next: ListeningSample): Boolean {
     val gap = next.sampledAtMs - sampledAtMs
-    return gap > 0 && speed == next.speed &&
-        abs(next.positionMs - positionMs - (gap * speed).toLong()) <= POSITION_JITTER_MS
+    if (gap <= 0) return false
+    val delta = next.positionMs - positionMs
+    if (speed == next.speed) return abs(delta - (gap * speed).toLong()) <= POSITION_JITTER_MS
+    // A speed change may fall anywhere between samples, but needs a new playback state.
+    return next.positionUpdatedAtMs > sampledAtMs &&
+        delta >= (gap * minOf(speed, next.speed)).toLong() - POSITION_JITTER_MS &&
+        delta <= (gap * maxOf(speed, next.speed)).toLong() + POSITION_JITTER_MS
 }
+
+private fun ListeningSample.continuesAt(next: ListeningSample): Boolean =
+    next.sampledAtMs - sampledAtMs in 1..MAX_SAMPLE_GAP_MS &&
+        next.positionUpdatedAtMs >= positionUpdatedAtMs &&
+        (next.positionMs == positionMs || (next.positionMs > positionMs && projectsTo(next)))
 
 private fun ListeningSample.resetsAt(next: ListeningSample): Boolean {
     if (!next.nearStart() || next.positionUpdatedAtMs <= sampledAtMs) return false
@@ -834,14 +842,22 @@ internal class ListeningPlay(
     private var queueItem = initialSample.queueItemId
 
     private class PositionReset(val previous: ListeningSample, val start: ListeningSample) {
-        // A much earlier seek or loop cannot establish ownership of a later high position.
-        fun continues(last: ListeningSample, next: ListeningSample): Boolean =
-            last.inFirstHalf() && next.inFirstHalf() && next.sampledAtMs - last.sampledAtMs in 1..MAX_SAMPLE_GAP_MS &&
-                next.positionUpdatedAtMs >= last.positionUpdatedAtMs && next.positionMs > last.positionMs &&
-                last.projectsTo(next) && start.projectsTo(next)
+        fun continues(last: ListeningSample, next: ListeningSample): Boolean {
+            if (last.continuesAt(next)) return true
+            // An unchanged playback state may be clipped to the short, still stale duration
+            // until the metadata catches up. Only that same reset can explain the clipped gap.
+            if (next.positionUpdatedAtMs != start.positionUpdatedAtMs || next.speed != start.speed ||
+                next.sampledAtMs <= last.sampledAtMs || last.positionUpdatedAtMs != start.positionUpdatedAtMs
+            ) return false
+            return next.positionMs == extrapolatePlaybackPositionMs(
+                start.positionMs, start.sampledAtMs, start.speed, next.sampledAtMs, next.durationMs
+            )
+        }
     }
 
     private var reset: PositionReset? = null
+    // The first observation identifies the candidate. Only adjacent observations prove
+    // movement, so waiting at the start doesn't permanently invalidate the candidate.
     private class Candidate(val first: ListeningSample) {
         var last = first
     }
@@ -867,28 +883,34 @@ internal class ListeningPlay(
             it.first.sameTrack(next) && it.first.queueItemId == next.queueItemId
         }
         val last = pending?.last ?: sample
-        if (next.sampledAtMs < last.sampledAtMs || next.positionUpdatedAtMs < last.positionUpdatedAtMs) return true
+        if (next.sampledAtMs <= last.sampledAtMs || next.positionUpdatedAtMs < last.positionUpdatedAtMs) return true
 
-        if (pending != null) {
-            // The player may extrapolate the whole song from a reset observed under the old title.
-            // Keep the first candidate fixed, even if the title took several polls to catch up.
+        val continuous = pending != null && last.continuesAt(next)
+        if (pending != null && continuous && next.positionMs > last.positionMs &&
+            (next.durationMs <= 0 || next.positionMs < next.durationMs)
+        ) {
+            // Check the new track's duration only. Its predecessor can be a short intro.
             val first = pending.first
-            val followsReset = reset?.continues(sample, first) == true
-            val freshStart = first.nearStart() && next.positionUpdatedAtMs > sample.sampledAtMs
-            if ((freshStart || followsReset) && next.positionMs > first.positionMs &&
-                next.sampledAtMs - last.sampledAtMs in 1..MAX_SAMPLE_GAP_MS && first.projectsTo(next) &&
-                (next.durationMs <= 0 || next.positionMs < next.durationMs)
-            ) return false
+            val followsReset = reset?.continues(sample, first) == true &&
+                (next.durationMs <= 0 || first.positionMs < next.durationMs - first.positionMs)
+            val freshStart = last.nearStart() && next.positionUpdatedAtMs > sample.sampledAtMs &&
+                (first.positionMs <= sample.positionMs || !sample.projectsTo(next)) &&
+                reset?.previous?.projectsTo(next) != true
+            if (freshStart || followsReset) return false
         }
 
         // A queue change settles identity only. Keep a possible tail out of both submission
         // and repeat detection until an independent position arrives, even across a long gap.
+        val unconfirmedTail = pending != null && !last.nearStart() && last.couldBeOldPosition(next)
         if (next.positionUpdatedAtMs > maxOf(sample.sampledAtMs, last.positionUpdatedAtMs) &&
-            !sample.couldBeOldPosition(next) && pending?.last?.couldBeOldPosition(next) != true &&
+            (pending == null || next.positionMs != last.positionMs) && !unconfirmedTail &&
+            !sample.couldBeOldPosition(next) &&
             reset?.previous?.couldBeOldPosition(next) != true
         ) return false
 
-        if (pending == null) candidate = Candidate(next) else pending.last = next
+        // A correction can replace a polluted first frame. Never promote the candidate's
+        // observations into the trusted old track, even after a long series of rejections.
+        if (pending == null || !continuous) candidate = Candidate(next) else pending.last = next
         return true
     }
 
@@ -971,10 +993,10 @@ internal class ListeningPlay(
         if (next.positionMs < 0 || next.speed !in VALID_SPEED) return interrupt()
         candidate = null
         // Only the reset itself must be near zero. Metadata may lag for several more polls.
-        reset = if (sample.resetsAt(next)) {
-            PositionReset(sample, next)
-        } else {
-            reset?.takeIf { anchor != null && it.continues(sample, next) }
+        reset = when {
+            anchor != null && reset?.continues(sample, next) == true -> reset
+            sample.resetsAt(next) -> PositionReset(sample, next)
+            else -> null
         }
         localMeter.authorize(local, next.sampledAtMs)
         for ((destination, meter) in meters) meter.authorize(destination in destinations, next.sampledAtMs)

@@ -36,6 +36,8 @@ import com.example.islandlyrics.ui.miuix.search.OtherSettingLink
 import com.example.islandlyrics.core.network.OfflineModeManager
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.rules.ParserRuleHelper
+import com.example.islandlyrics.feature.parserrule.InlineParserRuleEditorState
+import com.example.islandlyrics.feature.parserrule.ParserRuleEditorOverlay
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
@@ -84,12 +86,6 @@ import kotlinx.coroutines.flow.map
 private const val TEMPLATE_DETAIL_KEY = "__TEMPLATE__"
 private const val NEW_RULE_DETAIL_PREFIX = "__NEW__|"
 
-private data class InlineParserRuleEditorState(
-    val initialRule: ParserRule,
-    val isNewRule: Boolean,
-    val isTemplate: Boolean = false,
-)
-
 private fun encodeNewRuleDetailKey(packageName: String?, suggestedName: String?): String =
     "$NEW_RULE_DETAIL_PREFIX${packageName.orEmpty()}|${suggestedName.orEmpty()}"
 
@@ -105,6 +101,7 @@ fun MiuixParserRuleScreen(
     onOpenTemplateEditor: (() -> Unit)? = null,
     selectedDetailKey: String? = null,
     onSelectDetailKey: ((String?) -> Unit)? = null,
+    inlineEditor: ParserRuleEditorOverlay = remember { ParserRuleEditorOverlay() },
 ) {
     val context = LocalContext.current
     val layoutInfo = LocalAppWindowLayout.current
@@ -118,8 +115,8 @@ fun MiuixParserRuleScreen(
     var hasTemplate by remember { mutableStateOf(ParserRuleHelper.hasDefaultTemplate(context)) }
     val showDeleteDialog = remember { mutableStateOf(false) }
     var deletingRule by remember { mutableStateOf<ParserRule?>(null) }
-    var inlineEditorState by remember { mutableStateOf<InlineParserRuleEditorState?>(null) }
-    var inlineEditorVisible by remember { mutableStateOf(false) }
+    val inlineEditorState = inlineEditor.entry
+    val inlineEditorVisible = inlineEditor.visible
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
     MiuixBackHandler(enabled = showDeleteDialog.value) { showDeleteDialog.value = false }
@@ -207,11 +204,10 @@ fun MiuixParserRuleScreen(
             }
             else -> ParserRuleHelper.createDefaultRule(context, "").copy(customName = suggestedName)
         }
-        inlineEditorState = InlineParserRuleEditorState(
+        inlineEditor.open(
             initialRule = initialRule,
             isNewRule = packageName.isNullOrBlank() || existingRule == null
         )
-        inlineEditorVisible = true
     }
 
     fun openTemplateEditor() {
@@ -223,17 +219,16 @@ fun MiuixParserRuleScreen(
             onOpenTemplateEditor()
             return
         }
-        inlineEditorState = InlineParserRuleEditorState(
+        inlineEditor.open(
             initialRule = ParserRuleHelper.loadDefaultTemplate(context)
                 ?: ParserRuleHelper.createDefaultRule(context, ""),
             isNewRule = false,
             isTemplate = true
         )
-        inlineEditorVisible = true
     }
 
     fun closeRuleEditor() {
-        inlineEditorVisible = false
+        inlineEditor.close()
     }
 
     LaunchedEffect(inlineEditorVisible) {
@@ -611,10 +606,7 @@ fun MiuixParserRuleScreen(
             useMiuixNavForDefault = true,
             entryKey = inlineEditorState,
             onExitComplete = { closedEditor ->
-                if (!inlineEditorVisible && inlineEditorState === closedEditor) {
-                    inlineEditorState = null
-                    onBottomBarVisibilityChange(true)
-                }
+                if (inlineEditor.finishClose(closedEditor)) onBottomBarVisibilityChange(true)
             },
             content = { listScaffoldContent() },
             sheetContent = {
@@ -624,6 +616,7 @@ fun MiuixParserRuleScreen(
                         initialRule = editorState.initialRule,
                         isNewRule = editorState.isNewRule,
                         isTemplate = editorState.isTemplate,
+                        draft = editorState.draft,
                         onBack = ::closeRuleEditor,
                         onDelete = { rule ->
                             if (editorState.isTemplate) {

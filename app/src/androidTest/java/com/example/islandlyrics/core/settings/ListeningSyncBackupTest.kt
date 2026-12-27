@@ -46,6 +46,7 @@ import com.example.islandlyrics.integration.scrobble.listeningCoverKey
 import com.example.islandlyrics.integration.scrobble.listeningDatabaseEntry
 import com.example.islandlyrics.integration.scrobble.listeningManifest
 import com.example.islandlyrics.integration.scrobble.listeningTotalCount
+import com.example.islandlyrics.integration.scrobble.openListeningDatabase
 import com.example.islandlyrics.integration.scrobble.openLocalHistory
 import com.example.islandlyrics.integration.scrobble.readListeningSample
 import com.example.islandlyrics.integration.scrobble.readLocalMergeOverview
@@ -256,14 +257,14 @@ class ListeningSyncBackupTest {
     @Test fun playerPermissionsInSettingsDetailReturnToListeningWithoutPushingAFullPage() {
         val navigation = MainNavigationViewModel()
         val listening = AppPage.LastFm()
-        navigation.selectedSettingsDetail = listening
+        navigation.selectSettingsDetail(listening)
         val permissions = SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES)
         navigation.navigateSettingsDetail(permissions)
         navigation.navigateSettingsDetail(permissions)
-        assertEquals(listOf(AppPage.ParserRules), navigation.settingsDetailSubStack.toList())
+        assertEquals(listOf(listening, AppPage.ParserRules), navigation.visiblePages(singlePaneSettings = true))
         assertEquals(listening, navigation.selectedSettingsDetail)
-        assertTrue(navigation.pageStack.isEmpty())
-        navigation.settingsDetailSubStack.removeAt(0)
+        assertTrue(navigation.visiblePages(singlePaneSettings = false).isEmpty())
+        navigation.popSettingsDetail()
         assertEquals(listening, navigation.activeSettingsDetail)
     }
 
@@ -706,7 +707,8 @@ class ListeningSyncBackupTest {
         val manager = ListeningSyncManager.of(context)
         assertFalse(manager.shouldSample())
         assertFalse(device.canRecord(authorized))
-        device.setEnabled(true)
+        // As in the settings UI, finish the preference callback before sampling the policy.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { device.setEnabled(true) }
         assertTrue(manager.shouldSample())
         assertTrue(device.canRecord(authorized))
         assertFalse(device.canRecord(other))
@@ -766,12 +768,14 @@ class ListeningSyncBackupTest {
     }
 
     @Test fun oldLocalStructureMigratesBeforeReplaceAndAResumedImportDeduplicates() = runBlocking {
+        // Use the application's open flags so Android doesn't add an unrelated android_metadata table.
+        fun legacyHistory(file: File, schema: Int) = openListeningDatabase(file, ListeningDatabaseKind.HISTORY) {
+            it.createLocalHistorySchema(schema)
+        }.also { it.version = schema }
+
         val history = ListeningFootprintStore.of(context)
         val snapshot = File(files, "old.db")
-        SQLiteDatabase.openOrCreateDatabase(snapshot, null).use { db ->
-            db.createLocalHistorySchema(3)
-            db.execSQL("PRAGMA application_id=${ListeningDatabaseKind.HISTORY.appId}")
-            db.version = 3
+        legacyHistory(snapshot, 3).use { db ->
             db.appendLocalListen(LocalListeningEvent(101L, ByteArray(16) { 1 }, ListeningTrack("From backup", "Artist"), null, null, null))
             for (index in listOf("history_track_credit", "history_track_release", "history_artist_credit")) {
                 db.execSQL("DROP INDEX $index")
@@ -805,10 +809,7 @@ class ListeningSyncBackupTest {
 
         // Also verify schema v3 -> v4 backup migration and raw_artist backfill.
         val v3Db = File(files, "v3.db")
-        SQLiteDatabase.openOrCreateDatabase(v3Db, null).use { db ->
-            db.createLocalHistorySchema(3)
-            db.execSQL("PRAGMA application_id=${ListeningDatabaseKind.HISTORY.appId}")
-            db.version = 3
+        legacyHistory(v3Db, 3).use { db ->
             db.appendLocalListen(LocalListeningEvent(105L, ByteArray(16) { 5 }, ListeningTrack("V3 Song", "V3 Artist", "V3 Album"), firstPlayer, 90_000L, 45_000L))
         }
         val v3Uri = Uri.fromFile(File(files, "v3.zip"))
@@ -819,10 +820,7 @@ class ListeningSyncBackupTest {
         assertEquals(1L, v3Merged.listeningHistoryCount)
 
         val v4Db = File(files, "v4.db")
-        SQLiteDatabase.openOrCreateDatabase(v4Db, null).use { db ->
-            db.createLocalHistorySchema(4)
-            db.execSQL("PRAGMA application_id=" + ListeningDatabaseKind.HISTORY.appId)
-            db.version = 4
+        legacyHistory(v4Db, 4).use { db ->
             db.appendLocalListen(LocalListeningEvent(107L, ByteArray(16) { 7 },
                 ListeningTrack("V4 Song", "V4 Artist"), null, null, null))
         }
