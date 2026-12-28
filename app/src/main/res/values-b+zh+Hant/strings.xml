@@ -135,6 +135,7 @@
     <string name="settings_header_appearance">外觀</string>
     <string name="settings_language">語言</string>
     <string name="settings_theme_follow_system">跟隨系統</string>
+    <string name="settings_theme_light_mode">淺色模式</string>
     <string name="settings_theme_dark_mode">深色模式</string>
     <string name="settings_theme_pure_black">純黑模式 (OLED)</string>
     <string name="settings_theme_pure_black_desc">在深色模式下使用純黑背景</string>

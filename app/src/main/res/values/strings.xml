@@ -135,6 +135,7 @@
     <string name="settings_header_appearance">Appearance</string>
     <string name="settings_language">Language</string>
     <string name="settings_theme_follow_system">Follow System</string>
+    <string name="settings_theme_light_mode">Light Mode</string>
     <string name="settings_theme_dark_mode">Dark Mode</string>
     <string name="settings_theme_pure_black">Pure Black (OLED)</string>
     <string name="settings_theme_pure_black_desc">Use true black background in dark mode</string>

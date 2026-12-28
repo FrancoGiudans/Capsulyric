@@ -22,6 +22,7 @@
 
 package com.example.islandlyrics.feature.customsettings.miuix
 
+import com.example.islandlyrics.ui.miuix.theme.MiuixThemeWithPureBlack
 import com.example.islandlyrics.ui.miuix.theme.rememberIslandLyricsMiuixThemeController
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
@@ -214,8 +215,6 @@ fun MiuixCustomSettingsScreen(
     }
 
     // State
-    var followSystem by remember(uiState.followSystem) { mutableStateOf(uiState.followSystem) }
-    var darkMode by remember(uiState.darkMode) { mutableStateOf(uiState.darkMode) }
     var iconStyle by remember(uiState.iconStyle) { mutableStateOf(uiState.iconStyle) }
     var customThemeColor by remember(uiState.customThemeColor) { mutableStateOf(Color(uiState.customThemeColor)) }
 
@@ -476,11 +475,22 @@ fun MiuixCustomSettingsScreen(
     }
 
     val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val previewIsDarkTheme = if (followSystem) isSystemDark else darkMode
+    val previewIsDarkTheme = if (uiState.followSystem) isSystemDark else uiState.darkMode
+
+    fun selectManualTheme(dark: Boolean) {
+        // Turning off system mode immediately applies the saved manual choice.
+        if (uiState.darkMode != dark) {
+            viewModel.dispatch(CustomSettingsAction.SetDarkMode(dark))
+        }
+        if (uiState.followSystem) {
+            viewModel.dispatch(CustomSettingsAction.SetFollowSystem(false))
+        }
+    }
+
     val previewController = rememberIslandLyricsMiuixThemeController(
         dynamicColor = monetEnabled,
-        followSystem = followSystem,
-        forceDark = darkMode,
+        followSystem = uiState.followSystem,
+        forceDark = uiState.darkMode,
         customThemeColorArgb = customThemeColor.toArgb(),
         customThemeColorSource = miuixThemeColorSource,
         customThemeGlobalTintEnabled = customThemeGlobalTintEnabled
@@ -495,7 +505,7 @@ fun MiuixCustomSettingsScreen(
         if (hasStartRail) WindowInsetsSides.End else WindowInsetsSides.Horizontal
     )
 
-    MiuixTheme(controller = previewController) {
+    MiuixThemeWithPureBlack(previewController, usePureBlack = uiState.pureBlack && previewIsDarkTheme) {
         MiuixBlurScaffold(
             topBar = {
                 MiuixBlurTopAppBar(
@@ -590,9 +600,10 @@ fun MiuixCustomSettingsScreen(
                     if (key != null && pagerState.currentPage == page) {
                         val scrollIndex = when (currentTab) {
                             CustomSettingsTab.APP_UI -> when (key) {
-                                "key_app_ui_style", "key_theme_follow_system", "key_theme_dark_mode",
+                                "key_theme_dark_mode" -> 0
+                                "key_app_ui_style", "key_theme_follow_system", "key_theme_pure_black",
                                 "key_theme_dynamic_color", "key_theme_color_source", "key_theme_custom_color",
-                                "key_theme_custom_color_global_tint" -> 0
+                                "key_theme_custom_color_global_tint" -> 1
                                 "key_card_blur", "key_miuix_material_style",
                                 "key_edge_highlight_texture", "key_navigation_bar_style" -> 2
                                 "key_predictive_back", "key_predictive_back_animation_mode",
@@ -1604,49 +1615,36 @@ fun MiuixCustomSettingsScreen(
                         }
                         CustomSettingsTab.APP_UI -> { // App UI
                             // ═══ 1. Appearance & Theme ═══
-                            item { SmallTitle(text = stringResource(R.string.settings_personalization_theme_header)) }
+                            item {
+                                MiuixThemeModeSelector(
+                                    isDark = previewIsDarkTheme,
+                                    onSelectDark = ::selectManualTheme,
+                                    modifier = Modifier
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                                        .then(settingModifier("key_theme_dark_mode"))
+                                )
+                            }
                             item {
                                 Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                                    val uiStyles = listOf(false, true)
-                                    val uiStyleNames = listOf(
-                                        stringResource(R.string.ui_style_material),
-                                        stringResource(R.string.ui_style_miuix)
-                                    )
-                                    val currentUiIndex = uiStyles.indexOf(miuixEnabled).takeIf { it >= 0 } ?: 0
-                                    
-                                    SuperDropdown(
-                                        title = stringResource(R.string.settings_app_ui_style),
-                                        items = uiStyleNames,
-                                        selectedIndex = currentUiIndex,
-                                        modifier = settingModifier("key_app_ui_style"),
-                                        onSelectedIndexChange = { index ->
-                                            val newStyle = uiStyles[index]
-                                            miuixEnabled = newStyle
-                                            viewModel.dispatch(CustomSettingsAction.SetMiuixEnabled(newStyle))
-                                            val restartIntent = Intent(context, MainActivity::class.java)
-                                            restartIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                            context.startActivity(restartIntent)
-                                            (context as? Activity)?.finish()
-                                        }
-                                    )
                                     SuperSwitch(
                                         title = stringResource(R.string.settings_theme_follow_system),
-                                        checked = followSystem,
+                                        checked = uiState.followSystem,
                                         modifier = settingModifier("key_theme_follow_system"),
-                                        onCheckedChange = {
-                                            followSystem = it
-                                            viewModel.dispatch(CustomSettingsAction.SetFollowSystem(it))
+                                        onCheckedChange = { enabled ->
+                                            if (enabled) {
+                                                viewModel.dispatch(CustomSettingsAction.SetFollowSystem(true))
+                                            } else {
+                                                selectManualTheme(previewIsDarkTheme)
+                                            }
                                         }
                                     )
                                     SuperSwitch(
-                                        title = stringResource(R.string.settings_theme_dark_mode),
-                                        checked = darkMode,
-                                        enabled = !followSystem,
-                                        modifier = settingModifier("key_theme_dark_mode"),
-                                        onCheckedChange = {
-                                            darkMode = it
-                                            viewModel.dispatch(CustomSettingsAction.SetDarkMode(it))
-                                        }
+                                        title = stringResource(R.string.settings_theme_pure_black),
+                                        summary = stringResource(R.string.settings_theme_pure_black_desc),
+                                        checked = uiState.pureBlack,
+                                        enabled = previewIsDarkTheme,
+                                        modifier = settingModifier("key_theme_pure_black"),
+                                        onCheckedChange = { viewModel.dispatch(CustomSettingsAction.SetPureBlack(it)) }
                                     )
                                     SuperSwitch(
                                         title = stringResource(R.string.settings_theme_dynamic_color),
@@ -1726,6 +1724,29 @@ fun MiuixCustomSettingsScreen(
                                             )
                                         }
                                     }
+
+                                    val uiStyles = listOf(false, true)
+                                    val uiStyleNames = listOf(
+                                        stringResource(R.string.ui_style_material),
+                                        stringResource(R.string.ui_style_miuix)
+                                    )
+                                    val currentUiIndex = uiStyles.indexOf(miuixEnabled).takeIf { it >= 0 } ?: 0
+
+                                    SuperDropdown(
+                                        title = stringResource(R.string.settings_app_ui_style),
+                                        items = uiStyleNames,
+                                        selectedIndex = currentUiIndex,
+                                        modifier = settingModifier("key_app_ui_style"),
+                                        onSelectedIndexChange = { index ->
+                                            val newStyle = uiStyles[index]
+                                            miuixEnabled = newStyle
+                                            viewModel.dispatch(CustomSettingsAction.SetMiuixEnabled(newStyle))
+                                            val restartIntent = Intent(context, MainActivity::class.java)
+                                            restartIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                            context.startActivity(restartIntent)
+                                            (context as? Activity)?.finish()
+                                        }
+                                    )
                                 }
                             }
 

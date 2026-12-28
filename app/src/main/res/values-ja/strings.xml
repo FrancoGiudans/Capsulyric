@@ -135,6 +135,7 @@
     <string name="settings_header_appearance">外観</string>
     <string name="settings_language">言語</string>
     <string name="settings_theme_follow_system">システムに従う</string>
+    <string name="settings_theme_light_mode">ライトモード</string>
     <string name="settings_theme_dark_mode">ダークモード</string>
     <string name="settings_theme_pure_black">ピュアブラック (OLED)</string>
     <string name="settings_theme_pure_black_desc">ダークモードで完全な黒背景を使用</string>

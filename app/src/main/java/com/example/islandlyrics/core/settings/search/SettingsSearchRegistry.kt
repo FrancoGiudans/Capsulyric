@@ -376,7 +376,6 @@ object SettingsSearchRegistry {
             summaryRes = R.string.settings_theme_pure_black_desc,
             breadcrumbResList = listOf(R.string.page_title_personalization, R.string.tab_app_ui),
             keywords = listOf("纯黑", "AMOLED", "深色纯黑", "真黑", "OLED"),
-            supportedVariants = setOf(SettingsUiVariant.MATERIAL),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.APP_UI,
                 tab = CustomSettingsTab.APP_UI,

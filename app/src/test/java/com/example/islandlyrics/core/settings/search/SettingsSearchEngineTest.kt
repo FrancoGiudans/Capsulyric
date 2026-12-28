@@ -191,6 +191,20 @@ class SettingsSearchEngineTest {
     }
 
     @Test
+    fun pureBlackSearchTargetsAppUiInBothThemes() {
+        for (variant in SettingsUiVariant.entries) {
+            for (query in listOf("纯黑", "OLED")) {
+                val item = SettingsSearchEngine.search(stringResolver = { "" }, query = query, variant = variant)
+                    .single { it.item.id == "pref_theme_pure_black" }.item
+                val action = item.action as SettingsSearchAction.Navigate
+                assertEquals(SettingsNavigationTarget.APP_UI, action.target)
+                assertEquals(CustomSettingsTab.APP_UI, action.tab)
+                assertEquals("key_theme_pure_black", action.targetItemKey)
+            }
+        }
+    }
+
+    @Test
     fun testSearchRegistryFixes_tabsKeysVariantsAndSummaries() {
         val itemsById = SettingsSearchRegistry.getAllItems().associateBy { it.id }
 
@@ -203,10 +217,6 @@ class SettingsSearchEngineTest {
         assertEquals(SettingsNavigationTarget.CAPSULE_NOTIFICATION, blockXmsf.target)
         assertEquals(CustomSettingsTab.CAPSULE, blockXmsf.tab)
         assertEquals("key_block_xmsf", blockXmsf.targetItemKey)
-
-        val pureBlack = itemsById.getValue("pref_theme_pure_black")
-        assertTrue(SettingsUiVariant.MATERIAL in pureBlack.supportedVariants)
-        assertFalse(SettingsUiVariant.MIUIX in pureBlack.supportedVariants)
 
         val homeLyricPreview = itemsById.getValue("pref_home_lyric_preview")
         assertNull(homeLyricPreview.summaryRes)

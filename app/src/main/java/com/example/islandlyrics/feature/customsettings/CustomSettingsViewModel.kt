@@ -193,14 +193,19 @@ class CustomSettingsViewModel(application: Application) : AndroidViewModel(appli
         val app = getApplication<Application>()
         LabFeatureManager.ensureInitialized(prefs)
         val superIslandColorSource = SuperIslandColorSource.read(prefs)
+        val miuixEnabled = prefs.getBoolean(AppPreferences.Keys.UI_USE_MIUIX, true)
         return CustomSettingsUiState(
             floatingLyricsLabEnabled = LabFeatureManager.isFloatingLyricsEnabled(prefs),
             followSystem = ThemeHelper.getFollowSystem(app),
             darkMode = ThemeHelper.getDarkMode(app),
-            pureBlack = ThemeHelper.getMaterialPureBlack(app),
+            pureBlack = ThemeHelper.isPureBlackEnabled(app),
             dynamicColor = ThemeHelper.getMaterialDynamicColor(app),
             materialThemeColorSource = ThemeHelper.getMaterialThemeColorSource(app),
-            customThemeColor = ThemeHelper.getMaterialCustomColor(app),
+            customThemeColor = if (miuixEnabled) {
+                prefs.getInt(AppPreferences.Keys.THEME_CUSTOM_COLOR, 0xFF3482FF.toInt())
+            } else {
+                ThemeHelper.getMaterialCustomColor(app)
+            },
             iconStyle = AppPreferences.dynamicIconStyle(prefs),
             actionStyle = AppPreferences.notificationActionsStyle(prefs),
             superIslandNotificationStyle = LabFeatureManager.sanitizeSuperIslandNotificationStyle(app),
@@ -240,7 +245,7 @@ class CustomSettingsViewModel(application: Application) : AndroidViewModel(appli
             superIslandSmartWhiteRatio = SuperIslandColorSource.readSmartWhiteRatio(prefs),
             superIslandShareEnabled = AppPreferences.isSuperIslandShareEnabled(prefs),
             superIslandShareFormat = AppPreferences.superIslandShareFormat(prefs),
-            miuixEnabled = prefs.getBoolean(AppPreferences.Keys.UI_USE_MIUIX, true),
+            miuixEnabled = miuixEnabled,
             miuixNavigationBarStyle = AppPreferences.miuixNavigationBarStyle(prefs),
             miuixMaterialStyle = AppPreferences.miuixMaterialStyle(prefs),
             predictiveBackEnabled = prefs.getBoolean(PREF_PREDICTIVE_BACK_ENABLED, true),

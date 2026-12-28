@@ -38,7 +38,7 @@ object ThemeHelper {
 
     private const val KEY_MIUIX_FOLLOW_SYSTEM = AppPreferences.Keys.THEME_FOLLOW_SYSTEM
     private const val KEY_MIUIX_DARK_MODE = AppPreferences.Keys.THEME_DARK_MODE
-    private const val KEY_MIUIX_PURE_BLACK = AppPreferences.Keys.THEME_PURE_BLACK
+    private const val KEY_MIUIX_PURE_BLACK = AppPreferences.Keys.MIUIX_THEME_PURE_BLACK
     private const val KEY_MIUIX_DYNAMIC_COLOR = AppPreferences.Keys.THEME_DYNAMIC_COLOR
     private const val KEY_MIUIX_CUSTOM_COLOR = AppPreferences.Keys.THEME_CUSTOM_COLOR
     private const val KEY_MIUIX_CUSTOM_COLOR_GLOBAL_TINT = AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT
@@ -122,7 +122,6 @@ object ThemeHelper {
     fun setPureBlack(context: Context, enable: Boolean) {
         prefs(context)
             .edit().putBoolean(activePureBlackKey(context), enable).apply()
-        // Activity needs recreation to pick this up in onCreate
     }
 
     fun setDynamicColor(context: Context, enable: Boolean) {
@@ -151,7 +150,8 @@ object ThemeHelper {
 
     fun getMaterialPureBlack(context: Context): Boolean {
         val prefs = prefs(context)
-        return readBooleanWithFallback(prefs, KEY_MATERIAL_PURE_BLACK, KEY_MIUIX_PURE_BLACK, false)
+        // Older Material configurations used the original shared key.
+        return readBooleanWithFallback(prefs, KEY_MATERIAL_PURE_BLACK, AppPreferences.Keys.THEME_PURE_BLACK, false)
     }
 
     fun getMaterialDynamicColor(context: Context): Boolean {

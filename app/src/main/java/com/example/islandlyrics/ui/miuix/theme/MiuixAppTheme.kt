@@ -84,6 +84,7 @@ private const val MIUIX_THEME_COLOR_SOURCE_PREF_KEY = AppPreferences.Keys.MIUIX_
  *   - "theme_dynamic_color" (Boolean) — enables Monet wallpaper color extraction
  *   - "theme_follow_system" (Boolean) — follow system dark mode
  *   - "theme_dark_mode"     (Boolean) — explicit dark override (only when follow_system=false)
+ *   - "theme_miuix_pure_black" (Boolean) — use a black surface in dark mode
  */
 @Composable
 fun MiuixAppTheme(
@@ -96,6 +97,7 @@ fun MiuixAppTheme(
     var isDynamicColor by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_DYNAMIC_COLOR, false)) }
     var followSystem by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)) }
     var forceDark by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_DARK_MODE, false)) }
+    var pureBlack by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.MIUIX_THEME_PURE_BLACK, false)) }
     var cardBlurEnabled by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)) }
     var miuixMaterialStyle by remember { mutableStateOf(AppPreferences.miuixMaterialStyle(prefs)) }
     var blurEdgeHighlightEnabled by remember {
@@ -123,6 +125,7 @@ fun MiuixAppTheme(
                 AppPreferences.Keys.THEME_DYNAMIC_COLOR -> isDynamicColor = prefs.getBoolean(AppPreferences.Keys.THEME_DYNAMIC_COLOR, false)
                 AppPreferences.Keys.THEME_FOLLOW_SYSTEM -> followSystem = prefs.getBoolean(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)
                 AppPreferences.Keys.THEME_DARK_MODE -> forceDark = prefs.getBoolean(AppPreferences.Keys.THEME_DARK_MODE, false)
+                AppPreferences.Keys.MIUIX_THEME_PURE_BLACK -> pureBlack = prefs.getBoolean(AppPreferences.Keys.MIUIX_THEME_PURE_BLACK, false)
                 AppPreferences.Keys.CARD_BLUR_ENABLED -> cardBlurEnabled = prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)
                 AppPreferences.Keys.MIUIX_MATERIAL_STYLE -> miuixMaterialStyle = AppPreferences.miuixMaterialStyle(prefs)
                 LabFeatureManager.KEY_MIUIX_BLUR_EDGE_HIGHLIGHT_ENABLED -> {
@@ -197,7 +200,7 @@ fun MiuixAppTheme(
         LocalMiuixMaterialStyle provides miuixMaterialStyle,
         LocalMiuixBlurEdgeHighlightEnabled provides blurEdgeHighlightEnabled
     ) {
-        MiuixTheme(controller = controller) {
+        MiuixThemeWithPureBlack(controller, usePureBlack = pureBlack && isDark) {
             ProvideAppWindowLayout {
                 if (backDispatcherOwner != null) {
                     androidx.compose.runtime.CompositionLocalProvider(
@@ -210,6 +213,24 @@ fun MiuixAppTheme(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun MiuixThemeWithPureBlack(
+    controller: ThemeController,
+    usePureBlack: Boolean,
+    content: @Composable () -> Unit
+) {
+    // Resolve Monet first. Keep the same composition and controller mode across toggles.
+    MiuixTheme(controller = controller) {
+        val colors = MiuixTheme.colorScheme
+        val pageColors = if (usePureBlack && colors.surface != Color.Black) {
+            colors.copy(surface = Color.Black)
+        } else {
+            colors
+        }
+        MiuixTheme(colors = pageColors, content = content)
     }
 }
 

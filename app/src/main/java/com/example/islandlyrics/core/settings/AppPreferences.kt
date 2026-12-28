@@ -134,6 +134,7 @@ object AppPreferences {
         const val THEME_FOLLOW_SYSTEM = "theme_follow_system"
         const val THEME_DARK_MODE = "theme_dark_mode"
         const val THEME_PURE_BLACK = "theme_pure_black"
+        const val MIUIX_THEME_PURE_BLACK = "theme_miuix_pure_black"
         const val THEME_DYNAMIC_COLOR = "theme_dynamic_color"
         const val THEME_CUSTOM_COLOR = "theme_custom_color"
         const val THEME_CUSTOM_COLOR_GLOBAL_TINT = "theme_custom_color_global_tint"
