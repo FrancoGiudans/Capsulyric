@@ -444,10 +444,10 @@ object SettingsSearchRegistry {
         ),
         SettingsSearchItem(
             id = "pref_miuix_material_style",
-            titleRes = R.string.settings_visual_style_title,
+            titleRes = R.string.settings_material_style,
             summaryRes = R.string.settings_visual_style_desc,
             breadcrumbResList = listOf(R.string.page_title_personalization, R.string.tab_app_ui),
-            keywords = listOf("视觉风格", "材质风格", "柔光玻璃", "磨砂玻璃", "Soft glass", "Frosted glass", "visual style", "glass"),
+            keywords = listOf("视觉风格", "視覺風格", "ビジュアルスタイル", "材质风格", "柔光玻璃", "磨砂玻璃", "Soft glass", "Frosted glass", "visual style", "glass"),
             supportedVariants = setOf(SettingsUiVariant.MIUIX),
             isVisible = { AppPreferences.of(it).getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false) },
             action = SettingsSearchAction.Navigate(

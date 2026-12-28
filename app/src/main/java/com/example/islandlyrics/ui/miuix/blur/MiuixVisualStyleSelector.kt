@@ -25,7 +25,6 @@ package com.example.islandlyrics.ui.miuix.blur
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,12 +34,18 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +56,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.MiuixMaterialStyle
@@ -70,7 +77,49 @@ import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.material.isRenderEffectSupported
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private val MiuixMaterialStyle.labelRes: Int
+    get() = when (this) {
+        MiuixMaterialStyle.SOFT_GLASS -> R.string.settings_visual_style_soft_glass
+        MiuixMaterialStyle.FROSTED_GLASS -> R.string.settings_visual_style_frosted_glass
+    }
+
+@Composable
+internal fun MiuixMaterialStylePreference(
+    selectedStyle: MiuixMaterialStyle,
+    onSelectStyle: (MiuixMaterialStyle) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showSheet by remember { mutableStateOf(false) }
+    val title = stringResource(R.string.settings_material_style)
+    ArrowPreference(
+        title = title,
+        modifier = modifier,
+        endActions = {
+            Text(
+                text = stringResource(selectedStyle.labelRes),
+                modifier = Modifier.padding(end = 8.dp).weight(1f, fill = false),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.End,
+            )
+        },
+        onClick = { showSheet = true },
+    )
+    MiuixBlurBottomSheet(
+        show = showSheet,
+        title = title,
+        insideMargin = DpSize(20.dp, 16.dp),
+        onDismissRequest = { showSheet = false },
+    ) {
+        VisualStyleOptions(selectedStyle, modifier = Modifier.navigationBarsPadding()) { style ->
+            if (showSheet && style != selectedStyle) onSelectStyle(style)
+            showSheet = false
+        }
+    }
+}
 
 /**
  * HyperOS 4 dual-card material selector distinguishing [MiuixMaterialStyle.SOFT_GLASS]
@@ -83,8 +132,6 @@ fun MiuixVisualStyleSelector(
     onSelectStyle: (MiuixMaterialStyle) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -103,24 +150,27 @@ fun MiuixVisualStyleSelector(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(modifier = Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        VisualStyleOptions(selectedStyle, onSelectStyle = onSelectStyle)
+    }
+}
+
+@Composable
+private fun VisualStyleOptions(
+    selectedStyle: MiuixMaterialStyle,
+    modifier: Modifier = Modifier,
+    onSelectStyle: (MiuixMaterialStyle) -> Unit,
+) {
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    Row(
+        modifier = modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        listOf(MiuixMaterialStyle.SOFT_GLASS, MiuixMaterialStyle.FROSTED_GLASS).forEach { style ->
             VisualStylePreviewCard(
-                label = stringResource(R.string.settings_visual_style_soft_glass),
-                style = MiuixMaterialStyle.SOFT_GLASS,
-                selected = selectedStyle == MiuixMaterialStyle.SOFT_GLASS,
+                style = style,
+                selected = selectedStyle == style,
                 isDark = isDark,
-                onClick = { onSelectStyle(MiuixMaterialStyle.SOFT_GLASS) },
-                modifier = Modifier.weight(1f),
-            )
-            VisualStylePreviewCard(
-                label = stringResource(R.string.settings_visual_style_frosted_glass),
-                style = MiuixMaterialStyle.FROSTED_GLASS,
-                selected = selectedStyle == MiuixMaterialStyle.FROSTED_GLASS,
-                isDark = isDark,
-                onClick = { onSelectStyle(MiuixMaterialStyle.FROSTED_GLASS) },
+                onClick = { onSelectStyle(style) },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -129,7 +179,6 @@ fun MiuixVisualStyleSelector(
 
 @Composable
 private fun VisualStylePreviewCard(
-    label: String,
     style: MiuixMaterialStyle,
     selected: Boolean,
     isDark: Boolean,
@@ -155,7 +204,7 @@ private fun VisualStylePreviewCard(
     Column(
         modifier = modifier
             .clip(outerShape)
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(bottom = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -279,11 +328,11 @@ private fun VisualStylePreviewCard(
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = label,
+            text = stringResource(style.labelRes),
             style = MiuixTheme.textStyles.body1,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = labelColor,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
         )
     }
 }

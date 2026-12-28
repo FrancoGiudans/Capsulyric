@@ -1335,6 +1335,7 @@
     <string name="diag_lab_super_island_smart_white_desc">非常に暗い背景の場合にテキストを純白に自動補正します</string>
     <string name="settings_edge_highlight_texture_title">エッジハイライトテクスチャ</string>
     <string name="settings_edge_highlight_texture_desc">カードの端に立体的な光沢テクスチャを適用</string>
+    <string name="settings_material_style">マテリアルスタイル</string>
     <string name="settings_visual_style_title">ビジュアルスタイル</string>
     <string name="settings_visual_style_desc">ソフトガラスとクラシックなフロストガラス素材を切り替えます</string>
     <string name="settings_visual_style_soft_glass">ソフトガラス</string>

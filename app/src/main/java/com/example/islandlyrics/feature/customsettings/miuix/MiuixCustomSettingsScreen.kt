@@ -27,7 +27,7 @@ import com.example.islandlyrics.ui.miuix.theme.rememberIslandLyricsMiuixThemeCon
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
-import com.example.islandlyrics.ui.miuix.blur.MiuixVisualStyleSelector
+import com.example.islandlyrics.ui.miuix.blur.MiuixMaterialStylePreference
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
@@ -365,9 +365,7 @@ fun MiuixCustomSettingsScreen(
         )
     }
     var cardBlurEnabled by remember(uiState.cardBlurEnabled) { mutableStateOf(uiState.cardBlurEnabled) }
-    var miuixMaterialStyle by remember(uiState.miuixMaterialStyle) {
-        mutableStateOf(uiState.miuixMaterialStyle)
-    }
+    val miuixMaterialStyle = uiState.miuixMaterialStyle
     var scrollEndHapticEnabled by remember {
         mutableStateOf(LabFeatureManager.isScrollEndHapticEnabled(context))
     }
@@ -646,6 +644,12 @@ fun MiuixCustomSettingsScreen(
                         }
                         if (scrollIndex != null && !(twoPanePreview && currentTab == CustomSettingsTab.DESKTOP_LYRICS)) {
                             listState.animateScrollToItem(scrollIndex)
+                            if (currentTab == CustomSettingsTab.APP_UI && cardBlurEnabled && listState.canScrollBackward) {
+                                // Search jumps bypass nested scroll, leaving the glass header transparent.
+                                val bar = scrollBehavior.state
+                                if (!layoutInfo.useCompactTopBar) bar.heightOffset = bar.heightOffsetLimit
+                                listState.scrollIndicatorState?.let { bar.contentOffset = -it.scrollOffset.toFloat() }
+                            }
                             delay(150)
                             targetBringIntoViewRequester.bringIntoView()
                         } else if (scrollIndex != null) {
@@ -1765,10 +1769,9 @@ fun MiuixCustomSettingsScreen(
                                         }
                                     )
                                     if (miuixEnabled && cardBlurEnabled) {
-                                        MiuixVisualStyleSelector(
+                                        MiuixMaterialStylePreference(
                                             selectedStyle = miuixMaterialStyle,
                                             onSelectStyle = { style ->
-                                                miuixMaterialStyle = style
                                                 viewModel.dispatch(CustomSettingsAction.SetMiuixMaterialStyle(style))
                                             },
                                             modifier = settingModifier("key_miuix_material_style")

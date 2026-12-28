@@ -205,6 +205,20 @@ class SettingsSearchEngineTest {
     }
 
     @Test
+    fun materialStyleSearchKeepsOldNamesAndTargetsOnlyMiuix() {
+        for (query in listOf("材质风格", "视觉风格", "視覺風格", "ビジュアルスタイル", "Visual style", "柔光玻璃", "磨砂玻璃")) {
+            val item = SettingsSearchEngine.search(stringResolver = { "" }, query = query)
+                .single { it.item.id == "pref_miuix_material_style" }.item
+            assertEquals(R.string.settings_material_style, item.titleRes)
+            assertEquals(setOf(SettingsUiVariant.MIUIX), item.supportedVariants)
+            val action = item.action as SettingsSearchAction.Navigate
+            assertEquals(SettingsNavigationTarget.APP_UI, action.target)
+            assertEquals(CustomSettingsTab.APP_UI, action.tab)
+            assertEquals("key_miuix_material_style", action.targetItemKey)
+        }
+    }
+
+    @Test
     fun testSearchRegistryFixes_tabsKeysVariantsAndSummaries() {
         val itemsById = SettingsSearchRegistry.getAllItems().associateBy { it.id }
 

@@ -1335,6 +1335,7 @@
     <string name="diag_lab_super_island_smart_white_desc">在極黑桌布或背景下強制將文字調亮為純白</string>
     <string name="settings_edge_highlight_texture_title">邊緣高光材質</string>
     <string name="settings_edge_highlight_texture_desc">在卡片邊緣套用立體光澤反光質感</string>
+    <string name="settings_material_style">材質風格</string>
     <string name="settings_visual_style_title">視覺風格</string>
     <string name="settings_visual_style_desc">在柔光玻璃與經典磨砂玻璃材質之間切換</string>
     <string name="settings_visual_style_soft_glass">柔光玻璃</string>
