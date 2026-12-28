@@ -553,6 +553,7 @@ internal fun MiuixMainScreen(
                                     primaryLyricSource = primaryLyricSourceText,
                                     primaryIsInstrumental = isCurrentTrackInstrumental,
                                     primaryIsDetectedInstrumental = isDetectedInstrumental,
+                                    primaryProductionCredits = HomeLyricPreviewDisplay.productionCredits(repoParsedLyrics),
                                     primaryHasTimeline = repoParsedLyrics?.lines?.isNotEmpty() == true,
                                     primaryLyricResolveState = repoLyricResolveState,
                                     primaryAlbumArt = repoAlbumArt,
@@ -613,6 +614,7 @@ internal fun MiuixMainScreen(
                                 primaryLyricSource = primaryLyricSourceText,
                                 primaryIsInstrumental = isCurrentTrackInstrumental,
                                 primaryIsDetectedInstrumental = isDetectedInstrumental,
+                                primaryProductionCredits = HomeLyricPreviewDisplay.productionCredits(repoParsedLyrics),
                                 primaryHasTimeline = repoParsedLyrics?.lines?.isNotEmpty() == true,
                                 primaryLyricResolveState = repoLyricResolveState,
                                 primaryAlbumArt = repoAlbumArt,
@@ -655,6 +657,7 @@ private fun MiuixSessionPagerSection(
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
     primaryIsDetectedInstrumental: Boolean,
+    primaryProductionCredits: String,
     primaryHasTimeline: Boolean,
     primaryLyricResolveState: LyricRepository.LyricResolveState,
     primaryAlbumArt: Bitmap?,
@@ -695,6 +698,7 @@ private fun MiuixSessionPagerSection(
                 primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                 primaryIsInstrumental = isPrimary && primaryIsInstrumental,
                 primaryIsDetectedInstrumental = primaryIsDetectedInstrumental,
+                primaryProductionCredits = primaryProductionCredits,
                 primaryHasTimeline = isPrimary && primaryHasTimeline,
                 primaryLyricResolveState = primaryLyricResolveState,
                 primaryAlbumArt = if (isPrimary) primaryAlbumArt else null,
@@ -1103,6 +1107,7 @@ private fun MiuixMediaSessionCard(
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
     primaryIsDetectedInstrumental: Boolean,
+    primaryProductionCredits: String,
     primaryHasTimeline: Boolean,
     primaryLyricResolveState: LyricRepository.LyricResolveState,
     primaryAlbumArt: Bitmap?,
@@ -1483,6 +1488,7 @@ private fun MiuixMediaSessionCard(
                 isPrimary -> {
                     Text(
                         text = when {
+                            primaryIsDetectedInstrumental -> primaryProductionCredits
                             primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
                             primaryHasTimeline -> ""
                             primaryLyricResolveState == LyricRepository.LyricResolveState.NOT_FOUND ->

@@ -138,6 +138,20 @@ internal object OnlineLyricInfoFilter {
         return isPlatformClaimOrCopyright(normalized)
     }
 
+    internal fun productionCredits(
+        lines: List<OnlineLyricFetcher.LyricLine>,
+        context: TrackFilterContext
+    ): List<String> {
+        val flags = detectInfoLines(lines, context)
+        return lines.mapIndexedNotNull { index, line ->
+            if (!flags[index]) return@mapIndexedNotNull null
+            val text = line.text.trim()
+            val colon = findCreditColonIndex(text)
+            if (colon <= 0 || text.substring(colon + 1).isBlank()) return@mapIndexedNotNull null
+            text.takeIf { isCreditLabel(normalizeForMatch(text.substring(0, colon)), hasDuetMarkers = true) }
+        }.distinct()
+    }
+
     internal fun detectInfoLines(
         lines: List<OnlineLyricFetcher.LyricLine>,
         context: TrackFilterContext = TrackFilterContext()

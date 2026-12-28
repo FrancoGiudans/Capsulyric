@@ -32,7 +32,8 @@ internal data class ProcessedOnlineLyrics(
     val lines: List<OnlineLyricFetcher.LyricLine>,
     val writers: List<String>,
     val removedInfoLineCount: Int,
-    val instrumental: Boolean = false
+    val instrumental: Boolean = false,
+    val productionCredits: List<String> = emptyList()
 )
 
 /**
@@ -99,7 +100,13 @@ internal object OnlineLyricPresentationProcessor {
         // Inspect the body even when the user wants credits displayed.
         val removed = if (filterInfoLines) filtered.removedCount else 0
         if (detectInstrumental && hasOnlyInstrumentalNotices(filtered.lines)) {
-            return ProcessedOnlineLyrics(emptyList(), emptyList(), removed, instrumental = true)
+            return ProcessedOnlineLyrics(
+                lines = emptyList(),
+                writers = filtered.writers,
+                removedInfoLineCount = removed,
+                instrumental = true,
+                productionCredits = OnlineLyricInfoFilter.productionCredits(merged, trackContext)
+            )
         }
         val aligned = OnlineLyricDuetAligner.process(
             lines = if (filterInfoLines) filtered.lines else merged,

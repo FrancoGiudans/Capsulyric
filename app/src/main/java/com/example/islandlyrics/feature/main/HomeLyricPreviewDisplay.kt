@@ -40,6 +40,10 @@ import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
  * 多选并按列表顺序决定优先级，渲染时仅显示第一个可用内容。
  */
 object HomeLyricPreviewDisplay {
+    internal fun productionCredits(parsed: LyricRepository.ParsedLyricsInfo?): String =
+        parsed?.productionCredits.orEmpty().joinToString("\n")
+            .ifBlank { formatPlaybackWriters(parsed.playbackWriters()).orEmpty() }
+
     // 旧版（多选叠加）选项名，仅用于迁移
     private const val LEGACY_LYRIC = "lyric"
     private const val LEGACY_TRANSLATION = "translation"

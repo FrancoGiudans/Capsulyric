@@ -457,6 +457,7 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
                                 primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                                 primaryIsInstrumental = isPrimary && isCurrentTrackInstrumental,
                                 primaryIsDetectedInstrumental = isDetectedInstrumental,
+                                primaryProductionCredits = HomeLyricPreviewDisplay.productionCredits(repoParsedLyrics),
                                 showOnlineLyricRematch = isPrimary && showOnlineLyricRematch,
                                 hostLifecycleOwner = hostLifecycleOwner,
                                 minCardHeight = minCardHeight,
@@ -559,6 +560,7 @@ private fun MediaSessionCard(
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
     primaryIsDetectedInstrumental: Boolean,
+    primaryProductionCredits: String,
     showOnlineLyricRematch: Boolean,
     hostLifecycleOwner: LifecycleOwner,
     minCardHeight: Dp = 0.dp,
@@ -693,6 +695,7 @@ private fun MediaSessionCard(
             }
             val lyricEmptyText = if (isPrimary) {
                 when {
+                    primaryIsDetectedInstrumental -> primaryProductionCredits
                     primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
                     primaryHasTimeline -> stringResource(
                         R.string.main_lyrics_sync_placeholder_fmt,

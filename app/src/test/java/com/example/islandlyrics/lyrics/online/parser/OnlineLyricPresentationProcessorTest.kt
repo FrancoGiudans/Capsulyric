@@ -21,7 +21,7 @@ class OnlineLyricPresentationProcessorTest {
 
     @Test
     fun detectionIsOptionalAndIndependentOfCreditVisibility() {
-        val result = track("作曲：张三", "純音樂，請欣賞！", "纯音乐, 请您欣赏")
+        val result = track("作曲：张三", "制作人：李四", "純音樂，請欣賞！", "纯音乐, 请您欣赏")
         val rule = ParserRule(packageName = "test.pkg")
         for (filter in listOf(true, false)) {
             val detected = OnlineLyricPresentationProcessor.prepare(
@@ -29,10 +29,12 @@ class OnlineLyricPresentationProcessorTest {
             )
             assertEquals(true, detected.instrumental)
             assertEquals(emptyList<LyricLine>(), detected.lines)
+            assertEquals(listOf("作曲：张三", "制作人：李四"), detected.productionCredits)
+            assertEquals(listOf("张三"), detected.writers)
         }
         val restored = OnlineLyricPresentationProcessor.prepare(result, rule, filterInfoLines = false)
         assertEquals(false, restored.instrumental)
-        assertEquals(3, restored.lines.size)
+        assertEquals(4, restored.lines.size)
     }
 
     @Test

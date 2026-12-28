@@ -430,7 +430,11 @@ class OnlineLyricDebugViewModel internal constructor(
             rule = rule,
             mediaInfo = mediaInfo
         )
-        if (processed.instrumental) return repo.applyDetectedInstrumental(mediaInfo.packageName, apiPath, result.api)
+        if (processed.instrumental) {
+            return repo.applyDetectedInstrumental(
+                mediaInfo.packageName, apiPath, result.api, processed.writers, processed.productionCredits
+            )
+        }
         val lines = processed.lines
         val accepted = repo.updateParsedLyrics(
             lines = lines,

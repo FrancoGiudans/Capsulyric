@@ -127,7 +127,8 @@ class OnlineLyricSource internal constructor(private val context: Context, priva
         val processed = OnlineLyricPresentationProcessor.prepare(context, result, rule, metadata)
         if (processed.instrumental) {
             return LyricRepository.getInstance().applyDetectedInstrumental(
-                metadata?.packageName.orEmpty(), apiPath, sourceLabel
+                metadata?.packageName.orEmpty(), apiPath, sourceLabel,
+                processed.writers, processed.productionCredits
             )
         }
         return LyricRepository.getInstance().updateParsedLyrics(
@@ -444,7 +445,10 @@ class OnlineLyricSource internal constructor(private val context: Context, priva
                     val apiPath = currentParsed.apiPath
                     val processed = OnlineLyricPresentationProcessor.prepare(context, rawResult, rule, metadata)
                     if (processed.instrumental) {
-                        repo.applyDetectedInstrumental(metadata.packageName, apiPath, currentParsed.sourceLabel)
+                        repo.applyDetectedInstrumental(
+                            metadata.packageName, apiPath, currentParsed.sourceLabel,
+                            processed.writers, processed.productionCredits
+                        )
                         return@background
                     }
                     val accepted = repo.updateParsedLyrics(

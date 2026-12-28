@@ -762,6 +762,7 @@ fun MiuixMediaControlDialog(
                                         primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                                         primaryIsInstrumental = isPrimary && isCurrentTrackInstrumental,
                                         primaryIsDetectedInstrumental = isDetectedInstrumental,
+                                        primaryProductionCredits = HomeLyricPreviewDisplay.productionCredits(repoParsedLyrics),
                                         compactLandscape = isCompactLandscape,
                                         isDark = isDark,
                                         mediaControlConfig = mediaControlConfig,
@@ -889,6 +890,7 @@ private fun MiuixMediaSessionLayout(
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
     primaryIsDetectedInstrumental: Boolean,
+    primaryProductionCredits: String,
     compactLandscape: Boolean = false,
     isDark: Boolean,
     mediaControlConfig: MiuixMediaControlConfig,
@@ -1347,6 +1349,7 @@ private fun MiuixMediaSessionLayout(
 
                 isPrimary -> {
                     val placeholderText = when {
+                        primaryIsDetectedInstrumental -> primaryProductionCredits
                         primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
                         primaryHasTimeline -> stringResource(
                             R.string.main_lyrics_sync_placeholder_fmt,

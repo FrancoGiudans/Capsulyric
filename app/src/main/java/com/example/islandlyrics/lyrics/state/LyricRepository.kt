@@ -140,6 +140,7 @@ class LyricRepository private constructor() {
         val receiveTranslation: Boolean = true,
         val receiveRomanization: Boolean = true,
         val writers: List<String> = emptyList(),
+        val productionCredits: List<String> = emptyList(),
         internal val sidecarTimings: SidecarTimingIndex = SidecarTimingIndex.EMPTY,
     )
     val liveParsedLyrics = MutableLiveData<ParsedLyricsInfo?>()
@@ -363,12 +364,22 @@ class LyricRepository private constructor() {
     }
     
     /** Keep the online path for reprocessing when the preference changes. */
-    internal fun applyDetectedInstrumental(app: String, apiPath: String, sourceLabel: String?): Boolean {
+    internal fun applyDetectedInstrumental(
+        app: String,
+        apiPath: String,
+        sourceLabel: String?,
+        writers: List<String>,
+        productionCredits: List<String>
+    ): Boolean {
         val current = liveParsedLyrics.value
         if (!current?.lines.isNullOrEmpty() && current?.apiPath !in onlinePaths) return false
         val lyric = liveLyric.value
         if (!lyric?.lyric.isNullOrBlank() && lyric?.apiPath !in onlinePaths) return false
-        updateParsedLyrics(emptyList(), false, sourceLabel, apiPath)
+        updateParsedLyrics(
+            emptyList(), false, sourceLabel, apiPath,
+            writers = writers,
+            productionCredits = productionCredits
+        )
         updateCurrentLine(null)
         updateLyric("", app, API_PATH_DETECTED_INSTRUMENTAL)
         return true
@@ -382,7 +393,8 @@ class LyricRepository private constructor() {
         timelineCapability: TimelineCapability = TimelineCapability.NONE,
         receiveTranslation: Boolean = true,
         receiveRomanization: Boolean = true,
-        writers: List<String> = emptyList()
+        writers: List<String> = emptyList(),
+        productionCredits: List<String> = emptyList()
     ): Boolean {
         val info = ParsedLyricsInfo(
             lines = lines,
@@ -392,7 +404,8 @@ class LyricRepository private constructor() {
             timelineCapability = timelineCapability,
             receiveTranslation = receiveTranslation,
             receiveRomanization = receiveRomanization,
-            writers = writers
+            writers = writers,
+            productionCredits = productionCredits
         )
         val acceptedInfo = lyricSourceArbiter.chooseParsedLyrics(
             current = liveParsedLyrics.value,
