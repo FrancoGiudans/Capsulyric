@@ -31,7 +31,8 @@ import com.example.islandlyrics.rules.ParserRule
 internal data class ProcessedOnlineLyrics(
     val lines: List<OnlineLyricFetcher.LyricLine>,
     val writers: List<String>,
-    val removedInfoLineCount: Int
+    val removedInfoLineCount: Int,
+    val instrumental: Boolean = false
 )
 
 /**
@@ -68,7 +69,8 @@ internal object OnlineLyricPresentationProcessor {
             rule = rule,
             trackContext = trackContext,
             filterInfoLines = filterInfoLines,
-            duetAlignmentEnabled = duetAlignmentEnabled
+            duetAlignmentEnabled = duetAlignmentEnabled,
+            detectInstrumental = AppPreferences.isInstrumentalDetectionEnabled(prefs)
         )
     }
 
@@ -80,7 +82,8 @@ internal object OnlineLyricPresentationProcessor {
             matchedArtist = result.matchedArtist
         ),
         filterInfoLines: Boolean = true,
-        duetAlignmentEnabled: Boolean = true
+        duetAlignmentEnabled: Boolean = true,
+        detectInstrumental: Boolean = false
     ): ProcessedOnlineLyrics {
         val merged = OnlineLyricSidecarMerger.withSidecars(
             result = result,
@@ -91,10 +94,15 @@ internal object OnlineLyricPresentationProcessor {
             lines = merged,
             rawLyrics = result.lyrics,
             context = trackContext,
-            filterInfoLines = filterInfoLines
+            filterInfoLines = filterInfoLines || detectInstrumental
         )
+        // Inspect the body even when the user wants credits displayed.
+        val removed = if (filterInfoLines) filtered.removedCount else 0
+        if (detectInstrumental && hasOnlyInstrumentalNotices(filtered.lines)) {
+            return ProcessedOnlineLyrics(emptyList(), emptyList(), removed, instrumental = true)
+        }
         val aligned = OnlineLyricDuetAligner.process(
-            lines = filtered.lines,
+            lines = if (filterInfoLines) filtered.lines else merged,
             rawLyrics = result.lyrics,
             context = trackContext,
             enabled = duetAlignmentEnabled,
@@ -103,8 +111,29 @@ internal object OnlineLyricPresentationProcessor {
         return ProcessedOnlineLyrics(
             lines = validateSharedTranslations(aligned),
             writers = filtered.writers,
-            removedInfoLineCount = filtered.removedCount
+            removedInfoLineCount = removed
         )
+    }
+
+    // The selector's fuzzy score penalty also matches "No lyrics" and substrings.
+    // Suppressing playback needs positive evidence and no other sung lines.
+    private val notice = Regex(
+        "(?:(?:此歌曲|本歌曲|本曲|该歌曲|此曲|这首歌)(?:为|是))?" +
+            "(?:没有填词的|未填词的|无歌词的)?纯音乐(?:请您?欣赏)?|" +
+            "instrumental(?:version|track|only)?|インストゥルメンタル"
+    )
+
+    private val decoration = Regex("""[\p{P}\p{Z}\p{Cf}\s♪♫]+""")
+
+    private fun hasOnlyInstrumentalNotices(lines: List<OnlineLyricFetcher.LyricLine>): Boolean {
+        var found = false
+        for (line in lines) {
+            val text = decoration.replace(line.text, "")
+            if (text.isEmpty()) continue
+            if (!notice.matches(LyricChineseNormalizer.toSimplified(text).lowercase())) return false
+            found = true
+        }
+        return found
     }
 
     private fun validateSharedTranslations(lines: List<OnlineLyricFetcher.LyricLine>): List<OnlineLyricFetcher.LyricLine> {

@@ -362,6 +362,18 @@ class LyricRepository private constructor() {
         liveAlbumArt.postValue(bitmap)
     }
     
+    /** Keep the online path for reprocessing when the preference changes. */
+    internal fun applyDetectedInstrumental(app: String, apiPath: String, sourceLabel: String?): Boolean {
+        val current = liveParsedLyrics.value
+        if (!current?.lines.isNullOrEmpty() && current?.apiPath !in onlinePaths) return false
+        val lyric = liveLyric.value
+        if (!lyric?.lyric.isNullOrBlank() && lyric?.apiPath !in onlinePaths) return false
+        updateParsedLyrics(emptyList(), false, sourceLabel, apiPath)
+        updateCurrentLine(null)
+        updateLyric("", app, API_PATH_DETECTED_INSTRUMENTAL)
+        return true
+    }
+
     fun updateParsedLyrics(
         lines: List<OnlineLyricFetcher.LyricLine>,
         hasSyllable: Boolean,
@@ -457,7 +469,9 @@ class LyricRepository private constructor() {
 
     companion object {
         const val ACTION_REFRESH_DIAGNOSTICS = "com.example.islandlyrics.ACTION_REFRESH_DIAGNOSTICS"
+        private val onlinePaths = setOf("Online API", "Online Cache")
         const val API_PATH_INSTRUMENTAL = "Instrumental"
+        internal const val API_PATH_DETECTED_INSTRUMENTAL = "Detected Instrumental"
         internal const val API_PATH_NOTIFICATION = "Notification"
         private var instance: LyricRepository? = null
 

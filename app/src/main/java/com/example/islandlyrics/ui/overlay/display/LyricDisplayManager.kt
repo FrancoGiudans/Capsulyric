@@ -352,7 +352,8 @@ class LyricDisplayManager(private val context: Context) {
         val isPlaying = repo.isPlaying.value == true
         val currentLyric = lyricInfo?.lyric ?: ""
         val duration = progressInfo?.duration ?: metaInfo?.duration ?: 0L
-        val isInstrumental = lyricInfo?.apiPath == LyricRepository.API_PATH_INSTRUMENTAL
+        val isInstrumental = lyricInfo?.apiPath == LyricRepository.API_PATH_INSTRUMENTAL ||
+            lyricInfo?.apiPath == LyricRepository.API_PATH_DETECTED_INSTRUMENTAL
         val effectiveParsedLyricState = if (isInstrumental) ParsedLyricDisplayState() else parsedLyricState
         val now = SystemClock.elapsedRealtime()
         val clock = metaInfo?.mediaSessionToken?.takeIf { !effectiveParsedLyricState.lines.isNullOrEmpty() }?.let {

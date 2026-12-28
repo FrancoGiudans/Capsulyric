@@ -268,7 +268,7 @@ internal fun SettingsScreen(
         val key = mainSettingHighlightKey
         if (key != null) {
             val cardIndex = when (key) {
-                "key_filter_online_lyric_info_lines" -> 4
+                "key_filter_online_lyric_info_lines", "key_detect_instrumental" -> 4
                 "key_recommend_media_app", "key_new_playing_app_alert" -> 6
                 "key_language", "key_hide_recents", "key_hide_launcher" -> 12
                 else -> null
@@ -775,6 +775,7 @@ internal fun SettingsScreen(
         }
         var recommendMediaAppEnabled by remember { mutableStateOf(prefs.getBoolean("recommend_media_app", true)) }
         var filterOnlineLyricInfoLines by remember { mutableStateOf(AppPreferences.isOnlineLyricInfoFilterEnabled(prefs)) }
+        var detectInstrumental by remember { mutableStateOf(AppPreferences.isInstrumentalDetectionEnabled(prefs)) }
         var hideRecentsEnabled by remember { mutableStateOf(prefs.getBoolean("hide_recents_enabled", false)) }
         var newPlayingAppAlertEnabled by remember { mutableStateOf(prefs.getBoolean(NewPlayingAppNotifier.PREF_ENABLED, false)) }
         val singlePaneHorizontalExtra = if (!isMasterPane && layoutInfo.widthDp > layoutInfo.maxReadableWidth) {
@@ -1091,6 +1092,19 @@ internal fun SettingsScreen(
                             onCheckedChange = {
                                 filterOnlineLyricInfoLines = it
                                 prefs.edit { putBoolean(AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES, it) }
+                            },
+                            icon = Icons.Filled.FilterAlt
+                        )
+                    }
+                    item {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.settings_detect_instrumental),
+                            subtitle = stringResource(R.string.settings_detect_instrumental_desc),
+                            checked = detectInstrumental,
+                            modifier = mainSettingModifier("key_detect_instrumental"),
+                            onCheckedChange = {
+                                detectInstrumental = it
+                                prefs.edit { putBoolean(AppPreferences.Keys.DETECT_INSTRUMENTAL, it) }
                             },
                             icon = Icons.Filled.FilterAlt
                         )

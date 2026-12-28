@@ -170,6 +170,8 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
     val primarySession by MediaMonitorService.primarySessionPlayback.collectAsState()
 
     val repoLyric by repo.liveLyric.observeAsState()
+    val isDetectedInstrumental = repoLyric?.apiPath == LyricRepository.API_PATH_DETECTED_INSTRUMENTAL &&
+        repoLyric?.sourceApp == repoMetadata?.packageName
     val repoProgress by repo.liveProgress.observeAsState()
     val repoParsedLyrics by repo.liveParsedLyrics.observeAsState()
     val playbackRequest = remember(repoMetadata, repoParsedLyrics, primarySession?.token) {
@@ -454,6 +456,7 @@ fun MediaControlDialog(onDismiss: () -> Unit) {
                                 primaryProgress = if (isPrimary) repoProgress else null,
                                 primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                                 primaryIsInstrumental = isPrimary && isCurrentTrackInstrumental,
+                                primaryIsDetectedInstrumental = isDetectedInstrumental,
                                 showOnlineLyricRematch = isPrimary && showOnlineLyricRematch,
                                 hostLifecycleOwner = hostLifecycleOwner,
                                 minCardHeight = minCardHeight,
@@ -555,6 +558,7 @@ private fun MediaSessionCard(
     primaryProgress: LyricRepository.PlaybackProgress?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
+    primaryIsDetectedInstrumental: Boolean,
     showOnlineLyricRematch: Boolean,
     hostLifecycleOwner: LifecycleOwner,
     minCardHeight: Dp = 0.dp,
@@ -681,6 +685,7 @@ private fun MediaSessionCard(
         ) {
             val openApp = { openMediaApp(context, controller, appName, onOpened = onOpenApp) }
             val primaryStatus = when {
+                isPrimary && primaryIsDetectedInstrumental -> stringResource(R.string.main_instrumental_detected)
                 isPrimary && primaryIsInstrumental -> stringResource(R.string.main_instrumental_marked)
                 isPrimary && !primaryLyricSource.isNullOrBlank() ->
                     stringResource(R.string.main_lyric_source_fmt, primaryLyricSource)

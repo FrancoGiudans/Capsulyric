@@ -203,6 +203,8 @@ internal fun MiuixMainScreen(
     val repoPlaying by repo.isPlaying.observeAsState(false)
     val repoMetadata by repo.liveMetadata.observeAsState()
     val repoLyric by repo.liveLyric.observeAsState()
+    val isDetectedInstrumental = repoLyric?.apiPath == LyricRepository.API_PATH_DETECTED_INSTRUMENTAL &&
+        repoLyric?.sourceApp == repoMetadata?.packageName
     val repoAlbumArt by repo.liveAlbumArt.observeAsState()
     val repoProgress by repo.liveProgress.observeAsState()
     val repoParsedLyrics by repo.liveParsedLyrics.observeAsState()
@@ -550,6 +552,7 @@ internal fun MiuixMainScreen(
                                     primarySidecarTimings = previewSidecarTimings,
                                     primaryLyricSource = primaryLyricSourceText,
                                     primaryIsInstrumental = isCurrentTrackInstrumental,
+                                    primaryIsDetectedInstrumental = isDetectedInstrumental,
                                     primaryHasTimeline = repoParsedLyrics?.lines?.isNotEmpty() == true,
                                     primaryLyricResolveState = repoLyricResolveState,
                                     primaryAlbumArt = repoAlbumArt,
@@ -609,6 +612,7 @@ internal fun MiuixMainScreen(
                                 primarySidecarTimings = previewSidecarTimings,
                                 primaryLyricSource = primaryLyricSourceText,
                                 primaryIsInstrumental = isCurrentTrackInstrumental,
+                                primaryIsDetectedInstrumental = isDetectedInstrumental,
                                 primaryHasTimeline = repoParsedLyrics?.lines?.isNotEmpty() == true,
                                 primaryLyricResolveState = repoLyricResolveState,
                                 primaryAlbumArt = repoAlbumArt,
@@ -650,6 +654,7 @@ private fun MiuixSessionPagerSection(
     primarySidecarTimings: LineSidecarTimings?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
+    primaryIsDetectedInstrumental: Boolean,
     primaryHasTimeline: Boolean,
     primaryLyricResolveState: LyricRepository.LyricResolveState,
     primaryAlbumArt: Bitmap?,
@@ -689,6 +694,7 @@ private fun MiuixSessionPagerSection(
                 primarySidecarTimings = primarySidecarTimings.takeIf { isPrimary },
                 primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                 primaryIsInstrumental = isPrimary && primaryIsInstrumental,
+                primaryIsDetectedInstrumental = primaryIsDetectedInstrumental,
                 primaryHasTimeline = isPrimary && primaryHasTimeline,
                 primaryLyricResolveState = primaryLyricResolveState,
                 primaryAlbumArt = if (isPrimary) primaryAlbumArt else null,
@@ -1096,6 +1102,7 @@ private fun MiuixMediaSessionCard(
     primarySidecarTimings: LineSidecarTimings?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
+    primaryIsDetectedInstrumental: Boolean,
     primaryHasTimeline: Boolean,
     primaryLyricResolveState: LyricRepository.LyricResolveState,
     primaryAlbumArt: Bitmap?,
@@ -1381,6 +1388,7 @@ private fun MiuixMediaSessionCard(
                 Spacer(modifier = Modifier.height(if (compactLandscape) 2.dp else 4.dp))
                 Text(text = appName, fontSize = 12.sp, color = animatedAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val primaryStatus = when {
+                    isPrimary && primaryIsDetectedInstrumental -> stringResource(R.string.main_instrumental_detected)
                     isPrimary && primaryIsInstrumental -> stringResource(R.string.main_instrumental_marked)
                     isPrimary && !primaryLyricSource.isNullOrBlank() -> {
                         stringResource(R.string.main_lyric_source_fmt, primaryLyricSource)

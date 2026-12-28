@@ -229,6 +229,8 @@ fun MiuixMediaControlDialog(
     val mediaCards = rememberMediaSessionCards(enabledControllers, repoMetadata)
     val whitelistedControllers = mediaCards.controllers
     val repoLyric by repo.liveLyric.observeAsState()
+    val isDetectedInstrumental = repoLyric?.apiPath == LyricRepository.API_PATH_DETECTED_INSTRUMENTAL &&
+        repoLyric?.sourceApp == repoMetadata?.packageName
     val repoProgress by repo.liveProgress.observeAsState()
     val repoParsedLyrics by repo.liveParsedLyrics.observeAsState()
     val repoCurrentLine by repo.liveCurrentLine.observeAsState()
@@ -759,6 +761,7 @@ fun MiuixMediaControlDialog(
                                         primaryProgress = if (isPrimary) repoProgress else null,
                                         primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                                         primaryIsInstrumental = isPrimary && isCurrentTrackInstrumental,
+                                        primaryIsDetectedInstrumental = isDetectedInstrumental,
                                         compactLandscape = isCompactLandscape,
                                         isDark = isDark,
                                         mediaControlConfig = mediaControlConfig,
@@ -885,6 +888,7 @@ private fun MiuixMediaSessionLayout(
     primaryProgress: LyricRepository.PlaybackProgress?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
+    primaryIsDetectedInstrumental: Boolean,
     compactLandscape: Boolean = false,
     isDark: Boolean,
     mediaControlConfig: MiuixMediaControlConfig,
@@ -1122,6 +1126,7 @@ private fun MiuixMediaSessionLayout(
     }
 
     val primaryStatus = when {
+        isPrimary && primaryIsDetectedInstrumental -> stringResource(R.string.main_instrumental_detected)
         isPrimary && primaryIsInstrumental -> stringResource(R.string.main_instrumental_marked)
         isPrimary && !primaryLyricSource.isNullOrBlank() ->
             stringResource(R.string.main_lyric_source_fmt, primaryLyricSource)

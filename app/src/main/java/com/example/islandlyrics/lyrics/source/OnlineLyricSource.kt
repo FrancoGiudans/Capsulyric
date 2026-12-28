@@ -125,6 +125,11 @@ class OnlineLyricSource internal constructor(private val context: Context, priva
         sourceLabel: String
     ): Boolean {
         val processed = OnlineLyricPresentationProcessor.prepare(context, result, rule, metadata)
+        if (processed.instrumental) {
+            return LyricRepository.getInstance().applyDetectedInstrumental(
+                metadata?.packageName.orEmpty(), apiPath, sourceLabel
+            )
+        }
         return LyricRepository.getInstance().updateParsedLyrics(
             lines = processed.lines,
             hasSyllable = result.hasSyllable,
@@ -438,6 +443,10 @@ class OnlineLyricSource internal constructor(private val context: Context, priva
                 commits.background(ticket, reapply = true) {
                     val apiPath = currentParsed.apiPath
                     val processed = OnlineLyricPresentationProcessor.prepare(context, rawResult, rule, metadata)
+                    if (processed.instrumental) {
+                        repo.applyDetectedInstrumental(metadata.packageName, apiPath, currentParsed.sourceLabel)
+                        return@background
+                    }
                     val accepted = repo.updateParsedLyrics(
                         lines = processed.lines,
                         hasSyllable = rawResult.hasSyllable,
@@ -449,6 +458,9 @@ class OnlineLyricSource internal constructor(private val context: Context, priva
                         writers = processed.writers
                     )
                     if (accepted) {
+                        if (repo.liveLyric.value?.apiPath == LyricRepository.API_PATH_DETECTED_INSTRUMENTAL) {
+                            repo.updateLyric("", metadata.packageName, "System")
+                        }
                         val position = repo.liveProgress.value?.position
                         if (position != null) {
                             val activeLine = processed.lines.firstOrNull { position >= it.startTime && position < it.endTime }

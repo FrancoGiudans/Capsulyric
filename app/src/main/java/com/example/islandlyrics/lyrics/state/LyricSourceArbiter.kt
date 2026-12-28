@@ -199,7 +199,8 @@ internal class LyricSourceArbiter {
             "Lyric Getter" -> SourceType.LYRIC_GETTER
             "Local LRC" -> SourceType.LOCAL
             "Online API", "Online Cache" -> SourceType.ONLINE
-            "System", LyricRepository.API_PATH_INSTRUMENTAL -> SourceType.SYSTEM
+            "System", LyricRepository.API_PATH_INSTRUMENTAL,
+            LyricRepository.API_PATH_DETECTED_INSTRUMENTAL -> SourceType.SYSTEM
             else -> SourceType.UNKNOWN
         }
     }
