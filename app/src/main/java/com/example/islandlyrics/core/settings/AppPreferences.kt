@@ -26,6 +26,28 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
+// Old backups could store values of the wrong type. Avoid copying all preferences on hot paths.
+internal fun SharedPreferences.booleanOrDefault(key: String, default: Boolean = false): Boolean =
+    try {
+        getBoolean(key, default)
+    } catch (_: ClassCastException) {
+        default
+    }
+
+internal fun SharedPreferences.intOrDefault(key: String, default: Int): Int =
+    try {
+        getInt(key, default)
+    } catch (_: ClassCastException) {
+        default
+    }
+
+internal fun SharedPreferences.stringOrNull(key: String): String? =
+    try {
+        getString(key, null)
+    } catch (_: ClassCastException) {
+        null
+    }
+
 enum class MiuixNavigationBarStyle(val preferenceValue: String) {
     NORMAL("normal"),
     FLOATING("floating"),
@@ -219,10 +241,10 @@ object AppPreferences {
         context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
     fun miuixNavigationBarStyle(prefs: SharedPreferences): MiuixNavigationBarStyle {
-        val storedStyle = prefs.getString(Keys.MIUIX_NAVIGATION_BAR_STYLE, null)
+        val storedStyle = prefs.stringOrNull(Keys.MIUIX_NAVIGATION_BAR_STYLE)
         val style = when {
             storedStyle != null -> MiuixNavigationBarStyle.fromPreference(storedStyle)
-            prefs.getBoolean(Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED, false) -> MiuixNavigationBarStyle.FLOATING
+            prefs.booleanOrDefault(Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED) -> MiuixNavigationBarStyle.FLOATING
             else -> MiuixNavigationBarStyle.NORMAL
         }
         if (prefs.contains(Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED)) {
@@ -241,14 +263,8 @@ object AppPreferences {
         }
     }
 
-    fun miuixMaterialStyle(prefs: SharedPreferences): MiuixMaterialStyle {
-        val value = try {
-            prefs.getString(Keys.MIUIX_MATERIAL_STYLE, null)
-        } catch (_: ClassCastException) {
-            null
-        }
-        return MiuixMaterialStyle.fromPreference(value)
-    }
+    fun miuixMaterialStyle(prefs: SharedPreferences): MiuixMaterialStyle =
+        MiuixMaterialStyle.fromPreference(prefs.stringOrNull(Keys.MIUIX_MATERIAL_STYLE))
 
     fun setMiuixMaterialStyle(
         prefs: SharedPreferences,

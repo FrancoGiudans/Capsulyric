@@ -58,7 +58,9 @@ import com.example.islandlyrics.ui.miuix.blur.MiuixBlurDialog
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
+import com.example.islandlyrics.ui.miuix.effects.syncAfterProgrammaticScroll
 import com.example.islandlyrics.ui.miuix.search.miuixSettingHighlight
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -103,6 +105,8 @@ internal fun MiuixLabScreen(
             onHighlightComplete = { activeTargetKey = null }
         )
     }
+    val layoutInfo = LocalAppWindowLayout.current
+    val cardBlurEnabled = LocalMiuixBlurEnabled.current
     LaunchedEffect(targetItemKey) {
         if (targetItemKey != null) {
             val cardIndex = when (targetItemKey) {
@@ -112,9 +116,11 @@ internal fun MiuixLabScreen(
             }
             if (cardIndex != null) {
                 listState.animateScrollToItem(cardIndex)
+                scrollBehavior.syncAfterProgrammaticScroll(listState, layoutInfo.useCompactTopBar, cardBlurEnabled)
             }
             delay(150)
             targetBringIntoViewRequester.bringIntoView()
+            scrollBehavior.syncAfterProgrammaticScroll(listState, layoutInfo.useCompactTopBar, cardBlurEnabled)
         }
     }
     var offlineModeEnabled by remember { mutableStateOf(OfflineModeManager.isEnabled(context)) }

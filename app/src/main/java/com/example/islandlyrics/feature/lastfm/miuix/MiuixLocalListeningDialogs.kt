@@ -194,12 +194,20 @@ internal fun MiuixLocalPlaybackProgressRow(state: ListeningSyncSettingsState) {
             modifier = Modifier.alpha(textAlpha),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val decreaseEnabled = editor.enabled && editor.value > 1
+            val increaseEnabled = editor.enabled && editor.value < 99
+            val enabledTint = MiuixTheme.colorScheme.onSurface
+            val disabledTint = enabledTint.copy(alpha = 0.38f)
             IconButton(
                 onClick = { state.updateLocalProgressPercent(editor.value - 1) },
-                enabled = editor.enabled && editor.value > 1,
+                enabled = decreaseEnabled,
                 modifier = Modifier.size(48.dp),
             ) {
-                Icon(rememberVectorPainter(Icons.Filled.Remove), stringResource(R.string.local_listening_progress_decrease))
+                Icon(
+                    rememberVectorPainter(Icons.Filled.Remove),
+                    stringResource(R.string.local_listening_progress_decrease),
+                    tint = if (decreaseEnabled) enabledTint else disabledTint,
+                )
             }
             Slider(
                 value = editor.value.toFloat(),
@@ -213,10 +221,14 @@ internal fun MiuixLocalPlaybackProgressRow(state: ListeningSyncSettingsState) {
             )
             IconButton(
                 onClick = { state.updateLocalProgressPercent(editor.value + 1) },
-                enabled = editor.enabled && editor.value < 99,
+                enabled = increaseEnabled,
                 modifier = Modifier.size(48.dp),
             ) {
-                Icon(rememberVectorPainter(Icons.Filled.Add), stringResource(R.string.local_listening_progress_increase))
+                Icon(
+                    rememberVectorPainter(Icons.Filled.Add),
+                    stringResource(R.string.local_listening_progress_increase),
+                    tint = if (increaseEnabled) enabledTint else disabledTint,
+                )
             }
         }
     }

@@ -87,6 +87,11 @@ fun PredictiveBackActivity(
     NavigationBackHandler(
         state = navEventState,
         isBackEnabled = true,
+        onBackCancelled = {
+            lastProgress = 0f
+            lastPivotY = 0.5f
+            lastGestureDirection = 1f
+        },
         onBackCompleted = {
             isExiting = true
             scope.launch {

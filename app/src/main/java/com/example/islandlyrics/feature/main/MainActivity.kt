@@ -462,12 +462,16 @@ class MainActivity : BaseActivity() {
         )
         var bottomBarVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
         val layoutInfo = LocalAppWindowLayout.current
-        val singlePaneSettings = pagerState.settledPage == TopLevelDestination.SETTINGS.ordinal && !layoutInfo.useMasterDetail
+        val singlePaneSettings = pagerState.currentPage == TopLevelDestination.SETTINGS.ordinal && !layoutInfo.useMasterDetail
         val navigateTab = topLevelNavigation(pagerState, navViewModel, singlePaneSettings)
         val pageStack = navViewModel.visiblePages(singlePaneSettings)
-        fun pushPage(page: AppPage) = navViewModel.pushPage(page, singlePaneSettings)
+        fun pushPage(page: AppPage) = navViewModel.openFromTab(
+            TopLevelDestination.entries[pagerState.currentPage], page, layoutInfo.useMasterDetail
+        )
         fun popPage() = navViewModel.popPage(singlePaneSettings)
-        fun handleNavigate(action: SettingsSearchAction.Navigate) = navViewModel.navigatePage(action, singlePaneSettings)
+        fun handleNavigate(action: SettingsSearchAction.Navigate) {
+            action.toAppPage()?.let(::pushPage)
+        }
 
         androidx.compose.runtime.LaunchedEffect(pagerState.currentPage) {
             if (pageStack.isEmpty()) bottomBarVisible = true
@@ -568,7 +572,9 @@ class MainActivity : BaseActivity() {
                                             pushPage(AppPage.ParserRuleEditor(packageName = null, suggestedName = null, isTemplate = true))
                                         },
                                         selectedDetailKey = navViewModel.selectedParserRuleKey,
-                                        onSelectDetailKey = { navViewModel.selectedParserRuleKey = it }
+                                        onSelectDetailKey = navViewModel::selectParserRule,
+                                        detailDraftProvider = navViewModel::parserRuleDraft,
+                                        onClearDetailDraft = navViewModel::clearParserRuleDraft
                                     )
 
                                     TopLevelDestination.SETTINGS -> {
@@ -709,12 +715,16 @@ class MainActivity : BaseActivity() {
         )
         var bottomBarVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
         val layoutInfo = LocalAppWindowLayout.current
-        val singlePaneSettings = pagerState.settledPage == TopLevelDestination.SETTINGS.ordinal && !layoutInfo.useMasterDetail
+        val singlePaneSettings = pagerState.currentPage == TopLevelDestination.SETTINGS.ordinal && !layoutInfo.useMasterDetail
         val navigateTab = topLevelNavigation(pagerState, navViewModel, singlePaneSettings)
         val pageStack = navViewModel.visiblePages(singlePaneSettings)
-        fun pushPage(page: AppPage) = navViewModel.pushPage(page, singlePaneSettings)
+        fun pushPage(page: AppPage) = navViewModel.openFromTab(
+            TopLevelDestination.entries[pagerState.currentPage], page, layoutInfo.useMasterDetail
+        )
         fun popPage() = navViewModel.popPage(singlePaneSettings)
-        fun handleNavigate(action: SettingsSearchAction.Navigate) = navViewModel.navigatePage(action, singlePaneSettings)
+        fun handleNavigate(action: SettingsSearchAction.Navigate) {
+            action.toAppPage()?.let(::pushPage)
+        }
         val snackbarHostState = remember { MiuixSnackbarHostState() }
         val backdropBackground = MiuixTheme.colorScheme.surface
         val backdrop = rememberLayerBackdrop(backgroundColor = backdropBackground)
@@ -940,7 +950,9 @@ class MainActivity : BaseActivity() {
                                                         pushPage(AppPage.ParserRuleEditor(packageName = null, suggestedName = null, isTemplate = true))
                                                     },
                                                     selectedDetailKey = navViewModel.selectedParserRuleKey,
-                                                    onSelectDetailKey = { navViewModel.selectedParserRuleKey = it }
+                                                    onSelectDetailKey = navViewModel::selectParserRule,
+                                                    detailDraftProvider = navViewModel::parserRuleDraft,
+                                                    onClearDetailDraft = navViewModel::clearParserRuleDraft
                                                 )
 
                                                 TopLevelDestination.SETTINGS -> {
@@ -1059,6 +1071,7 @@ class MainActivity : BaseActivity() {
                                             }
                                             LaunchedEffect(pagerState, pendingDestination) {
                                                 val target = pendingDestination ?: return@LaunchedEffect
+                                                navViewModel.activateTab(target)
                                                 try {
                                                     pagerState.animateScrollToPage(target.ordinal)
                                                 } finally {
@@ -1330,6 +1343,10 @@ class MainActivity : BaseActivity() {
                         start = page.start,
                         onBack = onBack,
                         onOpenOnlineLyricRematch = { onPushPage(AppPage.OnlineLyricDebug) },
+                        oledClockMode = navViewModel.lyricsPlaybackOledClockMode,
+                        onOledClockModeChange = { navViewModel.lyricsPlaybackOledClockMode = it },
+                        orientationOverridden = navViewModel.lyricsPlaybackOrientationOverridden,
+                        onOrientationOverriddenChange = { navViewModel.lyricsPlaybackOrientationOverridden = it },
                     )
                 }
             }
@@ -1603,13 +1620,16 @@ internal fun topLevelNavigation(
     singlePaneSettings: Boolean,
 ): (TopLevelDestination) -> Unit {
     val scope = rememberCoroutineScope()
-    val settled = TopLevelDestination.entries[pager.settledPage]
-    // A cancelled swipe and a configuration change both keep the current tab.
-    SideEffect { navigation.onTabSettled(settled) }
+    // A swipe can still be cancelled. Never re-activate the old tab during an animation.
+    if (!pager.isScrollInProgress) {
+        val settled = TopLevelDestination.entries[pager.settledPage]
+        SideEffect { navigation.activateTab(settled) }
+    }
     return { destination ->
-        if (navigation.visiblePages(singlePaneSettings).isNotEmpty()) {
-            // A rail tap can dismiss a full-page detail. Don't animate the pager underneath it.
-            navigation.clearPages()
+        val dismissDetail = navigation.visiblePages(singlePaneSettings).isNotEmpty()
+        navigation.activateTab(destination, dismissDetail)
+        if (dismissDetail) {
+            // A rail tap can dismiss a full-page detail, including on the same tab.
             pager.requestScrollToPage(destination.ordinal)
         } else {
             scope.launch { pager.animateScrollToPage(destination.ordinal) }
@@ -1619,9 +1639,10 @@ internal fun topLevelNavigation(
 
 internal class MainNavigationViewModel : ViewModel() {
     private val pageStack = mutableStateListOf<AppPage>()
-    private var settledTab: TopLevelDestination? = null
+    private var activeTab: TopLevelDestination? = null
     val permissionsEditor = ParserRuleEditorOverlay()
     private val pageDrafts = mutableMapOf<AppPage.ParserRuleEditor, MutableState<ParserRuleEditorState>>()
+    private val detailRuleDrafts = mutableMapOf<String, MutableState<ParserRuleEditorState>>()
     var selectedSettingsDetail by mutableStateOf<AppPage?>(null)
         private set
     private val settingsDetailSubStack = mutableStateListOf<AppPage>()
@@ -1629,6 +1650,7 @@ internal class MainNavigationViewModel : ViewModel() {
     val activeSettingsDetail: AppPage
         get() = settingsDetailSubStack.lastOrNull() ?: selectedSettingsDetail ?: AppPage.CapsuleNotification()
     var selectedParserRuleKey by mutableStateOf<String?>(null)
+        private set
     var lyricsPlaybackOledClockMode by mutableStateOf(false)
     var lyricsPlaybackOrientationOverridden by mutableStateOf(false)
 
@@ -1651,8 +1673,18 @@ internal class MainNavigationViewModel : ViewModel() {
             resetLyricsPlaybackSessionState()
         } else if (singlePaneSettings && pageStack.isEmpty()) {
             if (selectedSettingsDetail == null && !hasSettingsParent) selectSettingsDetail(page)
-            else pushSettingsDetail(page)
+            else pushSettingsDetail(page, implicitRoot = false)
             return
+        } else {
+            val existing = pageStack.indexOfLast { it.matchesRelatedTarget(page) }
+            if (existing >= 0) {
+                while (pageStack.lastIndex > existing) {
+                    val removed = pageStack.removeAt(pageStack.lastIndex)
+                    if (removed is AppPage.ParserRuleEditor) pageDrafts.remove(removed)
+                }
+                releasePermissionsEditorIfRemoved()
+                return
+            }
         }
         pageStack.add(page)
     }
@@ -1661,6 +1693,14 @@ internal class MainNavigationViewModel : ViewModel() {
         // A page may still be composed during its exit, after it was removed from the stack.
         if (page !in pageStack) return mutableStateOf(initial.toEditorState())
         return pageDrafts.getOrPut(page) { mutableStateOf(initial.toEditorState()) }
+    }
+
+    fun parserRuleDraft(detailKey: String, initial: ParserRule): MutableState<ParserRuleEditorState> {
+        return detailRuleDrafts.getOrPut(detailKey) { mutableStateOf(initial.toEditorState()) }
+    }
+
+    fun clearParserRuleDraft(detailKey: String) {
+        detailRuleDrafts.remove(detailKey)
     }
 
     fun popPage(singlePaneSettings: Boolean) {
@@ -1675,10 +1715,21 @@ internal class MainNavigationViewModel : ViewModel() {
         releasePermissionsEditorIfRemoved()
     }
 
-    fun onTabSettled(destination: TopLevelDestination) {
-        if (settledTab == destination) return
-        if (settledTab != null) clearPages()
-        settledTab = destination
+    fun activateTab(destination: TopLevelDestination, dismissDetail: Boolean = false) {
+        if (dismissDetail || (activeTab != null && activeTab != destination)) clearPages()
+        activeTab = destination
+    }
+
+    // A child can be opened on the incoming page before a swipe settles.
+    fun openFromTab(destination: TopLevelDestination, page: AppPage, useMasterDetail: Boolean) {
+        activateTab(destination)
+        pushPage(page, singlePaneSettings = destination == TopLevelDestination.SETTINGS && !useMasterDetail)
+    }
+
+    fun selectParserRule(key: String?) {
+        if (key != null) activateTab(TopLevelDestination.PARSER_RULES)
+        if (selectedParserRuleKey != key) selectedParserRuleKey?.let(detailRuleDrafts::remove)
+        selectedParserRuleKey = key
     }
 
     fun clearPages() {
@@ -1687,10 +1738,12 @@ internal class MainNavigationViewModel : ViewModel() {
         settingsDetailSubStack.clear()
         selectedParserRuleKey = null
         pageDrafts.clear()
+        detailRuleDrafts.clear()
         permissionsEditor.clear()
     }
 
     fun selectSettingsDetail(page: AppPage) {
+        activateTab(TopLevelDestination.SETTINGS)
         selectedSettingsDetail = page
         settingsDetailSubStack.clear()
         releasePermissionsEditorIfRemoved()
@@ -1707,15 +1760,16 @@ internal class MainNavigationViewModel : ViewModel() {
         ) permissionsEditor.clear()
     }
 
-    fun pushSettingsDetail(page: AppPage) {
+    fun pushSettingsDetail(page: AppPage, implicitRoot: Boolean = true) {
+        activateTab(TopLevelDestination.SETTINGS)
         // A related-settings link back to a parent keeps its original arguments.
-        fun matches(entry: AppPage) = entry == page || entry.withoutSearchTarget() == page
-        if (selectedSettingsDetail?.let(::matches) == true) {
+        val rootDetail = selectedSettingsDetail ?: if (implicitRoot) AppPage.CapsuleNotification() else null
+        if (rootDetail?.matchesRelatedTarget(page) == true) {
             settingsDetailSubStack.clear()
             releasePermissionsEditorIfRemoved()
             return
         }
-        val parent = settingsDetailSubStack.indexOfLast(::matches)
+        val parent = settingsDetailSubStack.indexOfLast { it.matchesRelatedTarget(page) }
         if (parent < 0) {
             settingsDetailSubStack.add(page)
         } else {
@@ -1740,12 +1794,23 @@ internal class MainNavigationViewModel : ViewModel() {
 
 private fun AppPage.withoutSearchTarget(): AppPage = when (this) {
     is AppPage.CustomSettings -> copy(targetItemKey = null)
-    is AppPage.CapsuleNotification -> copy(targetItemKey = null)
+    is AppPage.CapsuleNotification -> copy(
+        initialTab = initialTab ?: CustomSettingsTab.CAPSULE,
+        targetItemKey = null
+    )
     is AppPage.DesktopLyrics -> copy(targetItemKey = null)
     is AppPage.FullscreenPlayback -> copy(targetItemKey = null)
     is AppPage.LastFm -> copy(targetItemKey = null)
     is AppPage.Lab -> copy(targetItemKey = null)
     else -> this
+}
+
+private fun AppPage.matchesRelatedTarget(target: AppPage): Boolean {
+    if (this == target) return true
+    val normalizedTarget = if (target is AppPage.CapsuleNotification && target.initialTab == null) {
+        target.copy(initialTab = CustomSettingsTab.CAPSULE)
+    } else target
+    return withoutSearchTarget() == normalizedTarget
 }
 
 private fun AppPage.toSettingsDetailTarget(): SettingsNavigationTarget? = when (this) {

@@ -139,6 +139,7 @@
     <string name="settings_theme_dark_mode">Dark Mode</string>
     <string name="settings_theme_pure_black">Pure Black (OLED)</string>
     <string name="settings_theme_pure_black_desc">Use true black background in dark mode</string>
+    <string name="settings_theme_pure_black_miuix_default_desc">Default dark theme is already pure black; applies with Dynamic Colors or Global Tint</string>
     <string name="settings_theme_dynamic_color">Dynamic Colors</string>
     <string name="settings_theme_dynamic_color_desc">Use wallpaper colors (Material You)</string>
     <string name="settings_theme_custom_color">Custom Theme Color</string>

@@ -8,8 +8,10 @@ import androidx.annotation.StringRes
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
-import com.example.islandlyrics.core.settings.floatingBoolean
+import com.example.islandlyrics.core.settings.booleanOrDefault
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal data class FloatingLyricsTrack(
@@ -130,6 +132,13 @@ internal object FloatingLyricsVisibility {
 
     private val currentSession = MutableStateFlow(FloatingLyricsSession())
     val session = currentSession.asStateFlow()
+    // Overlay permission can change without a playback or dismissal change.
+    private val permissionChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val permissionChanged = permissionChanges.asSharedFlow()
+
+    fun onPermissionChanged() {
+        permissionChanges.tryEmit(Unit)
+    }
 
     fun updatePlayback(
         playback: FloatingLyricsPlayback,
@@ -149,20 +158,20 @@ internal object FloatingLyricsVisibility {
     }
 
     fun restoreManualDismissal(prefs: SharedPreferences) {
-        if (!prefs.floatingBoolean(VISIBILITY_MIGRATED)) {
+        if (!prefs.booleanOrDefault(VISIBILITY_MIGRATED)) {
             val wasHidden = LabFeatureManager.isFloatingLyricsEnabled(prefs) &&
-                !prefs.floatingBoolean(AppPreferences.Keys.FLOATING_LYRICS_ENABLED)
+                !prefs.booleanOrDefault(AppPreferences.Keys.FLOATING_LYRICS_ENABLED)
             prefs.edit {
                 if (wasHidden) putBoolean(MANUALLY_HIDDEN, true)
                 putBoolean(VISIBILITY_MIGRATED, true)
             }
         }
-        if (prefs.floatingBoolean(MANUALLY_HIDDEN)) {
+        if (prefs.booleanOrDefault(MANUALLY_HIDDEN)) {
             currentSession.value = currentSession.value.hide(FloatingLyricsRecovery.OFF)
         }
     }
 
-    fun readKeepOnPause(prefs: SharedPreferences): Boolean = prefs.floatingBoolean(KEEP_ON_PAUSE)
+    fun readKeepOnPause(prefs: SharedPreferences): Boolean = prefs.booleanOrDefault(KEEP_ON_PAUSE)
 
     fun readRecovery(prefs: SharedPreferences): FloatingLyricsRecovery {
         val values = prefs.all

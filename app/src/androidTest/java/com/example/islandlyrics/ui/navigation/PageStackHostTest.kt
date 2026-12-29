@@ -2,6 +2,7 @@ package com.example.islandlyrics.ui.navigation
 
 import android.content.Intent
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,10 +11,12 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.test.platform.app.InstrumentationRegistry
@@ -125,6 +128,44 @@ class PageStackHostTest {
         awaitPages(listening, AppPage.ParserRules)
     }
 
+    @Test fun repeatedBackDuringPopReleasesTheOutgoingPageAndReturnsControlToTheParent() {
+        var pages by mutableStateOf(listOf<AppPage>(AppPage.About, AppPage.Faq))
+        var pops = 0
+        var parentBacks = 0
+        fun back() = activity.onBackPressedDispatcher.onBackPressed()
+        onMain {
+            activity.setContent {
+                AppTheme {
+                    BackHandler { parentBacks++ }
+                    PageStackHost(
+                        stack = pages,
+                        onPop = {
+                            pops++
+                            pages = pages.dropLast(1)
+                        },
+                        backdropColor = Color.Black,
+                        backgroundContent = {},
+                        pageContent = { MountedPage(it) }
+                    )
+                    if (pages.isEmpty()) LaunchedEffect(Unit) {
+                        withFrameNanos { }
+                        back()
+                    }
+                }
+            }
+        }
+        awaitPages(AppPage.About, AppPage.Faq)
+        onMain {
+            back()
+            back()
+        }
+        awaitPages(AppPage.About)
+        assertEquals(1, pops)
+        onMain { back() }
+        await("last pop and parent back") { mounted.isEmpty() && parentBacks == 1 }
+        assertEquals(2, pops)
+    }
+
     @Test fun railAndPagerSwitchesClearDetailsButResizingOnSettingsKeepsThem() {
         val nav = MainNavigationViewModel()
         nav.selectSettingsDetail(AppPage.About)
@@ -132,17 +173,22 @@ class PageStackHostTest {
         lateinit var navigate: (TopLevelDestination) -> Unit
         lateinit var pager: PagerState
         var renderedTab: TopLevelDestination? = null
+        var openDuringScroll = false
         val settings = TopLevelDestination.SETTINGS
         val home = TopLevelDestination.HOME
         onMain {
             activity.setContent {
                 AppTheme {
                     val state = rememberPagerState(settings.ordinal) { TopLevelDestination.entries.size }
-                    val singlePane = !dualPane && state.settledPage == settings.ordinal
+                    val singlePane = !dualPane && state.currentPage == settings.ordinal
                     val navigateTab = topLevelNavigation(state, nav, singlePane)
                     SideEffect {
                         pager = state
                         navigate = navigateTab
+                        if (openDuringScroll && singlePane && state.settledPage != settings.ordinal) {
+                            openDuringScroll = false
+                            nav.openFromTab(settings, AppPage.About, dualPane)
+                        }
                     }
                     PageStackHost(
                         stack = nav.visiblePages(singlePane),
@@ -171,9 +217,15 @@ class PageStackHostTest {
             assertNull(nav.selectedSettingsDetail)
         }
         await("rail switch to home") { renderedTab == home && mounted.isEmpty() }
-        onMain { navigate(settings) }
+        onMain {
+            openDuringScroll = true
+            navigate(settings)
+        }
         await("rail return to settings") { renderedTab == settings && !pager.isScrollInProgress }
-        assertTrue(onMain { mounted.isEmpty() })
+        assertFalse("The test must open a detail before settlement", openDuringScroll)
+        awaitPages(AppPage.About)
+        onMain { nav.popPage(singlePaneSettings = true) }
+        awaitPages()
         onMain {
             dualPane = true
             nav.selectSettingsDetail(AppPage.LastFm())

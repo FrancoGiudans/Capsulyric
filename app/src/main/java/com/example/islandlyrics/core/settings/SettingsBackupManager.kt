@@ -48,6 +48,7 @@ import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsNeighborAlignm
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRecovery
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsStyleStore
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextWeight
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
@@ -801,8 +802,11 @@ object SettingsBackupManager {
         var ordinaryPreferenceWritten = false
         var restoredLastFmEnabled: Boolean? = null
         var hasListeningSyncEnabled = false
+        var legacyFloatingEnabled: Boolean? = null
+        var hasFloatingEnabled = false
+        var hasFloatingRecovery = false
+        var restoredLegacyResumeNextTrack = false
         val restoredLines = mutableMapOf<String, Any?>()
-        var invalidLineValue = false
         var availableParserJson: String? = null
         var importedParserJson: String? = null
         var parserRulesStoredAsPreference = false
@@ -813,8 +817,14 @@ object SettingsBackupManager {
             parserRulesStoredAsPreference = storedAsPreference
         }
 
-        fun applyPreference(key: String, value: Any?) {
-            if (key == PREF_PARSER_RULES) {
+        fun applyPreference(key: String, input: Any?) {
+            val value = if (key.startsWith("floating_")) validatedFloatingValue(key, input) else input
+            if (key == LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED) hasFloatingEnabled = true
+            if (key == FloatingLyricsVisibility.RECOVERY) hasFloatingRecovery = true
+            if (key in floatingLineKeys) {
+                // A valid switch can hide the local second line even if the accompanying mode is invalid.
+                restoredLines[key] = value
+            } else if (key == PREF_PARSER_RULES) {
                 if (parserRulesSelected) stageParserRules(value, storedAsPreference = true)
             } else if (key == PREF_PARSER_RULE_TEMPLATE) {
                 val template = unwrapStringValue(value)?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
@@ -824,8 +834,9 @@ object SettingsBackupManager {
                 }
             } else if (applyValue(editor, key, value)) {
                 count += 1
-                if (key in floatingLineKeys) restoredLines[key] = value
-                if (key != PREF_PARSER_RULE_TEMPLATE) ordinaryPreferenceWritten = true
+                ordinaryPreferenceWritten = true
+                if (key == AppPreferences.Keys.FLOATING_LYRICS_ENABLED) legacyFloatingEnabled = value as? Boolean
+                if (key == FloatingLyricsVisibility.RESUME_NEXT_TRACK) restoredLegacyResumeNextTrack = true
                 if (key == AppPreferences.Keys.LISTENING_SYNC_ENABLED) {
                     hasListeningSyncEnabled = true
                 } else if (key == AppPreferences.Keys.LASTFM_ENABLED) {
@@ -836,8 +847,6 @@ object SettingsBackupManager {
                         else -> null
                     }
                 }
-            } else if (key in floatingLineKeys) {
-                invalidLineValue = true
             }
         }
 
@@ -890,7 +899,9 @@ object SettingsBackupManager {
             while (iterator.hasNext()) {
                 val key = iterator.next()
                 if (key in BackupCategories.EXCLUDED_KEYS) continue
-                if (!allowedPatterns.any { BackupCategories.matchesPattern(key, it) }) continue
+                val floatingSwitch = key == LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED &&
+                    BackupCategories.FLOATING_LYRICS_LEAF_ID in selectedLeafIds
+                if (!floatingSwitch && !allowedPatterns.any { BackupCategories.matchesPattern(key, it) }) continue
                 applyPreference(key, prefsJson.opt(key))
             }
         }
@@ -898,8 +909,18 @@ object SettingsBackupManager {
         if (restoredLastFmEnabled == true && !hasListeningSyncEnabled) {
             editor.putBoolean(AppPreferences.Keys.LISTENING_SYNC_ENABLED, true)
         }
-        // A malformed modern selection must not trigger legacy migration.
-        if (!invalidLineValue) {
+        // The one-time lab migration may already have run on the receiving device.
+        if (!hasFloatingEnabled) {
+            legacyFloatingEnabled?.let { editor.putBoolean(LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED, it) }
+        }
+        if (restoredLegacyResumeNextTrack && !hasFloatingRecovery) {
+            editor.remove(FloatingLyricsVisibility.RECOVERY)
+        }
+        if (restoredLines.isNotEmpty() && restoredLines.values.none { it == null }) {
+            for ((key, value) in restoredLines) {
+                if (applyValue(editor, key, value)) count++
+            }
+            ordinaryPreferenceWritten = true
             obsoleteFloatingLineKeys(restoredLines).forEach { editor.remove(it) }
         }
         editor.apply()
@@ -1229,7 +1250,9 @@ object SettingsBackupManager {
         if (wrapper != null && wrapper.opt("type") != type) return null
         return when (type) {
             "boolean" -> value as? Boolean
-            "int" -> value as? Int
+            "int" -> (value as? Int)?.takeIf { number ->
+                key != AppPreferences.Keys.FLOATING_TEXT_WEIGHT || FloatingLyricsTextWeight.entries.any { it.weight == number }
+            }
             "float" -> (value as? Number)?.toFloat()?.takeIf { it in FloatingLyricsStyleStore.TEXT_SIZE_RANGE }
             "string" -> (value as? String)?.takeIf { text ->
                 when (key) {
@@ -1254,11 +1277,8 @@ object SettingsBackupManager {
     private fun applyValue(
         editor: android.content.SharedPreferences.Editor,
         key: String,
-        input: Any?
+        rawValue: Any?
     ): Boolean {
-        val rawValue = if (key.startsWith("floating_")) {
-            validatedFloatingValue(key, input) ?: return false
-        } else input
         if (key == AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT) {
             val percent = if (rawValue is JSONObject && rawValue.optString("type") == "int") {
                 rawValue.opt("value")
@@ -1285,12 +1305,28 @@ object SettingsBackupManager {
             editor.putBoolean(key, enabled)
             return true
         }
-        if (key == AppPreferences.Keys.MIUIX_THEME_PURE_BLACK) {
+        if (key == AppPreferences.Keys.MIUIX_THEME_PURE_BLACK ||
+            key == AppPreferences.Keys.MATERIAL_THEME_PURE_BLACK ||
+            key == AppPreferences.Keys.THEME_PURE_BLACK ||
+            key == AppPreferences.Keys.THEME_FOLLOW_SYSTEM ||
+            key == AppPreferences.Keys.THEME_DARK_MODE ||
+            key == AppPreferences.Keys.THEME_DYNAMIC_COLOR ||
+            key == AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT ||
+            key == AppPreferences.Keys.MATERIAL_THEME_FOLLOW_SYSTEM ||
+            key == AppPreferences.Keys.MATERIAL_THEME_DARK_MODE ||
+            key == AppPreferences.Keys.MATERIAL_THEME_DYNAMIC_COLOR ||
+            key == AppPreferences.Keys.MATERIAL_THEME_CUSTOM_COLOR_GLOBAL_TINT ||
+            key == AppPreferences.Keys.UI_USE_MIUIX ||
+            key == AppPreferences.Keys.CARD_BLUR_ENABLED ||
+            key in LabFeatureManager.migrationKeys
+        ) {
             editor.putBoolean(key, unwrapBooleanValue(rawValue) ?: return false)
             return true
         }
         if (key == AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE) {
-            editor.putString(key, unwrapStringValue(rawValue) ?: return false)
+            val value = unwrapStringValue(rawValue) ?: return false
+            if (MiuixNavigationBarStyle.entries.none { it.preferenceValue == value }) return false
+            editor.putString(key, value)
             editor.remove(AppPreferences.Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED)
             return true
         }
@@ -1605,14 +1641,11 @@ object SettingsBackupManager {
             val type = rawValue.optString("type")
             val value = rawValue.opt("value")
             return when (type) {
-                "string" -> if (value == JSONObject.NULL) null else value?.toString()
+                "string" -> (value as? String)?.takeIf { it.isNotEmpty() }
                 else -> null
             }
         }
-        return when (rawValue) {
-            is String -> rawValue
-            else -> null
-        }?.takeIf { it.isNotEmpty() }
+        return (rawValue as? String)?.takeIf { it.isNotEmpty() }
     }
 
     /**

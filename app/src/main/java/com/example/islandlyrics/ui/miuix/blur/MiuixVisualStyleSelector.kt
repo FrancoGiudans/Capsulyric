@@ -30,12 +30,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -93,6 +97,7 @@ internal fun MiuixMaterialStylePreference(
     modifier: Modifier = Modifier,
 ) {
     var showSheet by remember { mutableStateOf(false) }
+    var pendingStyle by remember { mutableStateOf<MiuixMaterialStyle?>(null) }
     val title = stringResource(R.string.settings_material_style)
     ArrowPreference(
         title = title,
@@ -106,17 +111,30 @@ internal fun MiuixMaterialStylePreference(
                 textAlign = TextAlign.End,
             )
         },
-        onClick = { showSheet = true },
+        onClick = {
+            pendingStyle = null
+            showSheet = true
+        },
     )
     MiuixBlurBottomSheet(
         show = showSheet,
         title = title,
         insideMargin = DpSize(20.dp, 16.dp),
         onDismissRequest = { showSheet = false },
+        onDismissFinished = {
+            val chosen = pendingStyle
+            pendingStyle = null
+            if (chosen != null && chosen != selectedStyle) onSelectStyle(chosen)
+        },
     ) {
-        VisualStyleOptions(selectedStyle, modifier = Modifier.navigationBarsPadding()) { style ->
-            if (showSheet && style != selectedStyle) onSelectStyle(style)
-            showSheet = false
+        VisualStyleOptions(
+            selectedStyle = pendingStyle ?: selectedStyle,
+            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
+        ) { style ->
+            if (showSheet) {
+                pendingStyle = style
+                showSheet = false
+            }
         }
     }
 }

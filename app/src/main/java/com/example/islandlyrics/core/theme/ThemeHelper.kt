@@ -29,6 +29,9 @@ import android.os.Build
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.core.settings.booleanOrDefault
+import com.example.islandlyrics.core.settings.intOrDefault
+import com.example.islandlyrics.core.settings.stringOrNull
 
 object ThemeHelper {
 
@@ -85,12 +88,7 @@ object ThemeHelper {
         }
     }
 
-    internal fun getMiuixPureBlack(prefs: SharedPreferences): Boolean = try {
-        prefs.getBoolean(KEY_MIUIX_PURE_BLACK, false)
-    } catch (_: ClassCastException) {
-        // Older backups could store this preference as a string or number.
-        false
-    }
+    internal fun getMiuixPureBlack(prefs: SharedPreferences): Boolean = prefs.booleanOrDefault(KEY_MIUIX_PURE_BLACK)
 
     // Setters
     fun setLanguage(context: Context, langCode: String) {
@@ -140,7 +138,7 @@ object ThemeHelper {
     fun getFollowSystem(context: Context): Boolean {
         val prefs = prefs(context)
         return if (isMiuixEnabled(context)) {
-            prefs.getBoolean(KEY_MIUIX_FOLLOW_SYSTEM, true)
+            prefs.booleanOrDefault(KEY_MIUIX_FOLLOW_SYSTEM, true)
         } else {
             readBooleanWithFallback(prefs, KEY_MATERIAL_FOLLOW_SYSTEM, KEY_MIUIX_FOLLOW_SYSTEM, true)
         }
@@ -149,7 +147,7 @@ object ThemeHelper {
     fun getDarkMode(context: Context): Boolean {
         val prefs = prefs(context)
         return if (isMiuixEnabled(context)) {
-            prefs.getBoolean(KEY_MIUIX_DARK_MODE, false)
+            prefs.booleanOrDefault(KEY_MIUIX_DARK_MODE, false)
         } else {
             readBooleanWithFallback(prefs, KEY_MATERIAL_DARK_MODE, KEY_MIUIX_DARK_MODE, false)
         }
@@ -209,8 +207,7 @@ object ThemeHelper {
     }
 
     private fun isMiuixEnabled(context: Context): Boolean {
-        return prefs(context)
-            .getBoolean(KEY_UI_USE_MIUIX, true)
+        return prefs(context).booleanOrDefault(KEY_UI_USE_MIUIX, true)
     }
 
     private fun prefs(context: Context) =
@@ -226,7 +223,7 @@ object ThemeHelper {
         context: Context,
         prefs: SharedPreferences
     ): String {
-        val stored = normalizeLanguageTag(prefs.getString(KEY_LANGUAGE, "") ?: "")
+        val stored = normalizeLanguageTag(prefs.stringOrNull(KEY_LANGUAGE).orEmpty())
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             return stored
         }
@@ -309,8 +306,7 @@ object ThemeHelper {
         fallbackKey: String,
         defaultValue: Boolean
     ): Boolean {
-        return if (prefs.contains(primaryKey)) prefs.getBoolean(primaryKey, defaultValue)
-        else prefs.getBoolean(fallbackKey, defaultValue)
+        return prefs.booleanOrDefault(primaryKey, prefs.booleanOrDefault(fallbackKey, defaultValue))
     }
 
     private fun readIntWithFallback(
@@ -319,7 +315,6 @@ object ThemeHelper {
         fallbackKey: String,
         defaultValue: Int
     ): Int {
-        return if (prefs.contains(primaryKey)) prefs.getInt(primaryKey, defaultValue)
-        else prefs.getInt(fallbackKey, defaultValue)
+        return prefs.intOrDefault(primaryKey, prefs.intOrDefault(fallbackKey, defaultValue))
     }
 }

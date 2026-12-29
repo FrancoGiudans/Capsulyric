@@ -38,6 +38,7 @@ package com.example.islandlyrics.ui.miuix.effects
 
 import android.os.SystemClock
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -67,6 +68,17 @@ private enum class EdgeHapticState {
     Idle,
     TopBoundaryHit,
     BottomBoundaryHit,
+}
+
+internal fun ScrollBehavior.syncAfterProgrammaticScroll(
+    listState: LazyListState,
+    useCompactTopBar: Boolean,
+    blurEnabled: Boolean = true,
+) {
+    if (!blurEnabled || !listState.canScrollBackward) return
+    // Programmatic search jumps bypass nested scroll, leaving the glass header transparent.
+    if (!useCompactTopBar) state.heightOffset = state.heightOffsetLimit
+    listState.scrollIndicatorState?.let { state.contentOffset = -it.scrollOffset.toFloat() }
 }
 
 fun Modifier.miuixPageScroll(

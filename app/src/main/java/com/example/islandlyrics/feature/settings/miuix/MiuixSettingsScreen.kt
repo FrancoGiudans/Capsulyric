@@ -100,6 +100,7 @@ import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
+import com.example.islandlyrics.ui.miuix.effects.syncAfterProgrammaticScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
@@ -242,6 +243,7 @@ internal fun MiuixSettingsScreen(
         )
     }
 
+    val cardBlurEnabled = LocalMiuixBlurEnabled.current
     LaunchedEffect(mainSettingHighlightKey) {
         val key = mainSettingHighlightKey
         if (key != null) {
@@ -253,9 +255,11 @@ internal fun MiuixSettingsScreen(
             }
             if (cardIndex != null) {
                 listState.animateScrollToItem(cardIndex)
+                scrollBehavior.syncAfterProgrammaticScroll(listState, layoutInfo.useCompactTopBar, cardBlurEnabled)
             }
             delay(150)
             mainSettingBringIntoViewRequester.bringIntoView()
+            scrollBehavior.syncAfterProgrammaticScroll(listState, layoutInfo.useCompactTopBar, cardBlurEnabled)
         }
     }
 

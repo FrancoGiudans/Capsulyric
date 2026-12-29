@@ -929,6 +929,32 @@ class ListeningSyncManagerTest {
         assertEquals(0L, play.meter(destination).listenedMs)
     }
 
+    @Test fun revokedCloudAttemptCannotCloseTheRenewedGrantOrResetTheOtherPlatform() {
+        for (destination in ListeningDestination.entries) {
+            val other = ListeningDestination.entries.single { it != destination }
+            val play = ListeningPlay(sample())
+            play.bindAccount(destination, "account")
+            for (s in 0L..60L) play.advance(sample(s, s))
+            assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(destination))
+            val old = play.meter(destination).delivery
+            play.revoke(destination)
+            play.bindAccount(destination, "account")
+            play.interrupt()
+            play.advance(sample(61, 60))
+            old.finish(checkNotNull(old.pending), null)
+            assertEquals(0L, play.meter(destination).listenedMs)
+            assertEquals(60_000L, play.meter(other).listenedMs)
+            assertEquals(ListeningUpdate.NOW_PLAYING, play.reserveUpdate(destination))
+            for (s in 62L..121L) play.advance(sample(s, s - 1))
+            assertEquals(ListeningUpdate.LISTEN, play.reserveUpdate(destination))
+            val renewed = play.meter(destination).delivery
+            renewed.finish(checkNotNull(renewed.pending), ListenReceipt.NetworkCompleted)
+            play.revoke(destination)
+            play.bindAccount(destination, "account")
+            assertFalse(play.meter(destination).delivery.canReserve())
+        }
+    }
+
     @Test fun localPositionUsesExactIntegerCeilingWithoutTheCloudCap() {
         fun qualifies(duration: Long, position: Long, percent: Int): Boolean {
             val first = sample().copy(durationMs = duration, positionMs = position)
@@ -1157,6 +1183,61 @@ class ListeningSyncManagerTest {
         next.interrupt()
         assertFalse(next.isNaturalRepeat(wrap.copy(sampledAtMs = 60_000)))
         assertFalse(next.reserveLocalListen(99))
+    }
+
+    @Test fun fractionalSpeedClippedResetAcceptsOneMillisecondTruncationDifference() {
+        val intro = sample(100, 10).copy(
+            mediaId = "intro",
+            title = "Intro",
+            durationMs = 15_000,
+            speed = 1.5f,
+            sampledAtMs = 100_000,
+            positionUpdatedAtMs = 100_000,
+        )
+        val play = ListeningPlay(intro).apply { advance(intro, local = true) }
+        val resetPos = checkNotNull(extrapolatePlaybackPositionMs(0, 100_500, 1.5f, 101_001, 15_000))
+        play.advance(intro.copy(positionMs = resetPos, sampledAtMs = 101_001, positionUpdatedAtMs = 100_500), local = true)
+        val clipped = checkNotNull(extrapolatePlaybackPositionMs(0, 100_500, 1.5f, 112_000, 15_000))
+        play.advance(intro.copy(positionMs = clipped, sampledAtMs = 112_000, positionUpdatedAtMs = 100_500), local = true)
+        val newPos1 = checkNotNull(extrapolatePlaybackPositionMs(0, 100_500, 1.5f, 113_000, 120_000))
+        val newPos2 = checkNotNull(extrapolatePlaybackPositionMs(0, 100_500, 1.5f, 114_000, 120_000))
+        val nextTrack1 = intro.copy(
+            mediaId = "next", title = "Next", durationMs = 120_000,
+            positionMs = newPos1, sampledAtMs = 113_000, positionUpdatedAtMs = 100_500,
+        )
+        val nextTrack2 = nextTrack1.copy(positionMs = newPos2, sampledAtMs = 114_000)
+        assertTrue(play.hasResidualPosition(nextTrack1))
+        assertFalse(play.hasResidualPosition(nextTrack2))
+    }
+
+    @Test fun naturalRepeatStartingAtDurationEndAssignsDistinctPlayId() {
+        val atEnd = sample(10, 30).copy(durationMs = 30_000)
+        val play = ListeningPlay(atEnd, startedAtMs = 100_000).apply { advance(atEnd, local = true) }
+        val wrap = atEnd.copy(positionMs = 1_000, sampledAtMs = 11_000, positionUpdatedAtMs = 11_000)
+        assertTrue(play.isNaturalRepeat(wrap))
+        val next = play.repeatAt(wrap, 101_000, emptySet(), local = true, generation = 0)
+        assertTrue(next.startedElapsedMs > play.startedElapsedMs)
+        assertFalse(next.playId == play.playId)
+    }
+
+    @Test fun thresholdPollRetriesOnceWhenSampleLagsSlightlyBehindThreshold() {
+        val start = sample(29, 29).copy(durationMs = 30_000)
+        val play = ListeningPlay(start).apply { advance(start, local = true) }
+        val poll = checkNotNull(play.thresholdPoll(99, 1_200, 1, 2))
+        assertEquals(29_700L, poll.atMs)
+        val lagged = start.copy(positionMs = 29_680, sampledAtMs = 29_700, positionUpdatedAtMs = 29_700)
+        assertFalse(poll.accepts(lagged))
+        val retry = checkNotNull(poll.retryOnLag(lagged))
+        assertEquals(29_720L, retry.atMs)
+        assertTrue(retry.isCurrent(play, 0, 99, 1, 2))
+        assertTrue(retry.accepts(start.copy(positionMs = 29_700, sampledAtMs = 29_720, positionUpdatedAtMs = 29_720)))
+        assertNull(retry.retryOnLag(start.copy(positionMs = 29_690, sampledAtMs = 29_720, positionUpdatedAtMs = 29_720)))
+    }
+
+    @Test fun taiwanTraditionalChineseAdCounterIsFiltered() {
+        assertTrue(isListeningAdvertisement("廣告 • 第 1 則，共 2 則"))
+        assertTrue(isListeningAdvertisement("广告 - 第1则,共2则"))
+        assertFalse(isListeningAdvertisement("廣告 • 第 3 則，共 2 則"))
     }
 
     private fun sample(second: Long = 0, positionSeconds: Long = 0) = ListeningSample(

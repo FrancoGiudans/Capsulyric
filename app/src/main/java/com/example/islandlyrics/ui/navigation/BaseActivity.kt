@@ -48,6 +48,7 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     private var currentPureBlackEnabled: Boolean = false
+    private var decorPureBlackApplied: Boolean = false
     private var pageUnderlayTransformActive: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,6 +145,15 @@ open class BaseActivity : AppCompatActivity() {
 
         if (isPureBlack && isDarkMode) {
             window.decorView.setBackgroundColor(Color.BLACK)
+            decorPureBlackApplied = true
+        } else if (decorPureBlackApplied) {
+            val typedArray = obtainStyledAttributes(intArrayOf(android.R.attr.windowBackground))
+            try {
+                window.decorView.background = typedArray.getDrawable(0)
+            } finally {
+                typedArray.recycle()
+            }
+            decorPureBlackApplied = false
         }
     }
 

@@ -54,7 +54,9 @@ import com.example.islandlyrics.ui.adaptive.adaptiveContentPadding
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurScaffold
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
+import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
+import com.example.islandlyrics.ui.miuix.effects.syncAfterProgrammaticScroll
 import com.example.islandlyrics.ui.miuix.navigation.MiuixBackIcon
 import com.example.islandlyrics.ui.miuix.search.MiuixLookingForOtherSettings
 import com.example.islandlyrics.ui.miuix.search.OtherSettingLink
@@ -80,10 +82,13 @@ fun MiuixFullscreenPlaybackSettingsScreen(
     val targetBringIntoViewRequester = remember { BringIntoViewRequester() }
     var activeHighlightKey by remember(targetItemKey) { mutableStateOf(targetItemKey) }
 
+    val layoutInfo = LocalAppWindowLayout.current
+    val cardBlurEnabled = LocalMiuixBlurEnabled.current
     LaunchedEffect(activeHighlightKey) {
         if (activeHighlightKey != null) {
             delay(120)
             targetBringIntoViewRequester.bringIntoView()
+            scrollBehavior.syncAfterProgrammaticScroll(listState, layoutInfo.useCompactTopBar, cardBlurEnabled)
         }
     }
 

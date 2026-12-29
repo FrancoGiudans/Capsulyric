@@ -438,6 +438,11 @@ class LyricService : Service() {
                 syncFloatingLyricsState(AppPreferences.of(this@LyricService))
             }
         }
+        floatingLyricsScope.launch {
+            FloatingLyricsVisibility.permissionChanged.collect {
+                syncFloatingLyricsState(AppPreferences.of(this@LyricService))
+            }
+        }
     }
 
     private fun scheduleThresholdPoll(poll: LocalThresholdPoll) {
@@ -447,7 +452,12 @@ class LyricService : Service() {
             val sessions = cachedMediaSessionManager?.getActiveSessions(component) ?: return@scheduleListeningSample
             val token = MediaMonitorService.currentLyricsPlayer()?.sessionToken
             val current = sessions.firstOrNull { it.sessionToken == token }
-            listeningSync.observe(LyricRepository.getInstance().liveMetadata.value, current, extra = poll)
+            listeningSync.observe(
+                LyricRepository.getInstance().liveMetadata.value,
+                current,
+                extra = poll,
+                schedule = ::scheduleThresholdPoll,
+            )
         }
     }
 

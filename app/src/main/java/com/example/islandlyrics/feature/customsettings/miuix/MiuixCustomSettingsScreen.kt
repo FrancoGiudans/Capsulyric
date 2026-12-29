@@ -25,6 +25,7 @@ package com.example.islandlyrics.feature.customsettings.miuix
 import com.example.islandlyrics.ui.miuix.theme.MiuixThemeWithPureBlack
 import com.example.islandlyrics.ui.miuix.theme.rememberIslandLyricsMiuixThemeController
 import com.example.islandlyrics.ui.miuix.effects.miuixPageScroll
+import com.example.islandlyrics.ui.miuix.effects.syncAfterProgrammaticScroll
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurTopAppBar
 import com.example.islandlyrics.ui.miuix.blur.MiuixTopBarIconButton
 import com.example.islandlyrics.ui.miuix.blur.MiuixMaterialStylePreference
@@ -644,14 +645,10 @@ fun MiuixCustomSettingsScreen(
                         }
                         if (scrollIndex != null && !(twoPanePreview && currentTab == CustomSettingsTab.DESKTOP_LYRICS)) {
                             listState.animateScrollToItem(scrollIndex)
-                            if (currentTab == CustomSettingsTab.APP_UI && cardBlurEnabled && listState.canScrollBackward) {
-                                // Search jumps bypass nested scroll, leaving the glass header transparent.
-                                val bar = scrollBehavior.state
-                                if (!layoutInfo.useCompactTopBar) bar.heightOffset = bar.heightOffsetLimit
-                                listState.scrollIndicatorState?.let { bar.contentOffset = -it.scrollOffset.toFloat() }
-                            }
+                            scrollBehavior.syncAfterProgrammaticScroll(listState, layoutInfo.useCompactTopBar, cardBlurEnabled)
                             delay(150)
                             targetBringIntoViewRequester.bringIntoView()
+                            scrollBehavior.syncAfterProgrammaticScroll(listState, layoutInfo.useCompactTopBar, cardBlurEnabled)
                         } else if (scrollIndex != null) {
                             delay(150)
                             targetBringIntoViewRequester.bringIntoView()
@@ -1642,11 +1639,20 @@ fun MiuixCustomSettingsScreen(
                                             }
                                         }
                                     )
+                                    val usesMonetSurface = monetEnabled ||
+                                        (miuixThemeColorSource == ThemeHelper.MATERIAL_THEME_COLOR_SOURCE_CUSTOM &&
+                                            customThemeGlobalTintEnabled)
                                     SuperSwitch(
                                         title = stringResource(R.string.settings_theme_pure_black),
-                                        summary = stringResource(R.string.settings_theme_pure_black_desc),
-                                        checked = uiState.pureBlack,
-                                        enabled = previewIsDarkTheme,
+                                        summary = stringResource(
+                                            if (previewIsDarkTheme && !usesMonetSurface) {
+                                                R.string.settings_theme_pure_black_miuix_default_desc
+                                            } else {
+                                                R.string.settings_theme_pure_black_desc
+                                            }
+                                        ),
+                                        checked = if (usesMonetSurface) uiState.pureBlack else previewIsDarkTheme,
+                                        enabled = previewIsDarkTheme && usesMonetSurface,
                                         modifier = settingModifier("key_theme_pure_black"),
                                         onCheckedChange = { viewModel.dispatch(CustomSettingsAction.SetPureBlack(it)) }
                                     )
@@ -2058,7 +2064,8 @@ fun MiuixCustomSettingsScreen(
                                     )
                                 ),
                                 onNavigate = handleNavigate,
-                                modifier = Modifier.padding(top = 12.dp)
+                                modifier = Modifier.padding(top = 12.dp),
+                                horizontalPadding = 0.dp
                             )
                         }
                     )

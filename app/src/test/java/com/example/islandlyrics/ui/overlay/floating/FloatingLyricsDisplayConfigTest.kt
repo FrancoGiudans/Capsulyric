@@ -239,6 +239,7 @@ class FloatingLyricsDisplayConfigTest {
         fun read(value: Any): FloatingLyricsDisplayConfig =
             FloatingLyricsDisplayConfig.from(floatingPreferences(mutableMapOf(FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE to value)))
 
+        assertEquals(FloatingLyricsDisplayConfig(), read(""))
         assertEquals(FloatingLyricsDisplayConfig(), read("single_line"))
         assertEquals(FloatingLyricsDisplayConfig(ORIGINAL, NEXT_LYRIC), read("neighbor_line"))
         for (language in listOf(TRANSLATION, ROMANIZATION)) {
@@ -383,10 +384,21 @@ class FloatingLyricsDisplayConfigTest {
         FloatingLyricsTextMode.entries.forEach { accepts(FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES, it.value) }
         FloatingLyricsNeighborAlignment.entries.forEach { accepts(FloatingLyricsDisplayConfig.KEY_NEIGHBOR_ALIGNMENT, it.value) }
         FloatingLyricsRecovery.entries.forEach { accepts(FloatingLyricsVisibility.RECOVERY, it.value) }
-        for (value in listOf("single_line", "neighbor_line", "translation", "translation,", "translation+romanization")) {
+        for (value in listOf("", "single_line", "neighbor_line", "translation", "translation,", "translation+romanization")) {
             accepts(FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE, value)
         }
         accepts(FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES, "unknown,romanization,translation")
+    }
+
+    @Test
+    fun backupAcceptsOnlySupportedTextWeights() {
+        val key = AppPreferences.Keys.FLOATING_TEXT_WEIGHT
+        for (weight in listOf(0, 400, 500, 550, 600, 700, 999)) {
+            val expected = weight.takeIf { it in listOf(400, 500, 600, 700) }
+            assertEquals(expected, SettingsBackupManager.validatedFloatingValue(key, weight))
+            val wrapped = JSONObject().put("type", "int").put("value", weight)
+            assertEquals(expected, SettingsBackupManager.validatedFloatingValue(key, wrapped))
+        }
     }
 
     @Test

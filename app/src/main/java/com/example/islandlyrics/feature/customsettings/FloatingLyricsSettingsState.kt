@@ -47,8 +47,7 @@ internal data class FloatingWindowStatus(
 internal class FloatingLyricsSettingsState(
     private val context: Context,
     private val prefs: SharedPreferences,
-    private val enable: () -> Unit,
-    private val restore: () -> Unit
+    private val enable: () -> Unit
 ) {
     private val styleStore = FloatingLyricsStyleStore(context)
     var style by mutableStateOf(styleStore.style)
@@ -95,7 +94,12 @@ internal class FloatingLyricsSettingsState(
         }
     }
 
-    fun refreshPermission() { hasPermission = Settings.canDrawOverlays(context) }
+    fun refreshPermission() {
+        val granted = Settings.canDrawOverlays(context)
+        if (hasPermission == granted) return
+        hasPermission = granted
+        FloatingLyricsVisibility.onPermissionChanged()
+    }
 
     fun changeEnabled(value: Boolean) {
         if (value) enable() else LabFeatureManager.setFloatingLyricsEnabled(context, false)
@@ -104,14 +108,15 @@ internal class FloatingLyricsSettingsState(
     @Composable
     fun windowStatus(): FloatingWindowStatus {
         val session by FloatingLyricsVisibility.session.collectAsState()
+        val grantPermission = rememberFloatingLyricsPermissionAction(::refreshPermission)
         return when {
             !enabled -> FloatingWindowStatus(R.string.settings_floating_recover_off)
             !hasPermission -> FloatingWindowStatus(
-                R.string.floating_lyrics_grant_perm_summary, R.string.floating_lyrics_grant_perm, restore
+                R.string.floating_lyrics_grant_perm_summary, R.string.floating_lyrics_grant_perm, grantPermission
             )
             session.isHidden -> FloatingWindowStatus(
-                R.string.settings_floating_hidden, R.string.settings_floating_restore, restore
-            )
+                R.string.settings_floating_hidden, R.string.settings_floating_restore
+            ) { FloatingLyricsVisibility.showNow(prefs) }
             !serviceEnabled -> FloatingWindowStatus(R.string.settings_floating_service_off)
             FloatingLyricsRenderer.windowAttached -> FloatingWindowStatus(
                 R.string.settings_floating_visible, R.string.settings_floating_hide
@@ -193,10 +198,7 @@ internal class FloatingLyricsSettingsState(
 internal fun rememberFloatingLyricsSettings(prefs: SharedPreferences): FloatingLyricsSettingsState {
     val context = LocalContext.current
     val enable = rememberFloatingLyricsPermissionAction { LabFeatureManager.setFloatingLyricsEnabled(context, true) }
-    val restore = rememberFloatingLyricsPermissionAction {
-        if (LabFeatureManager.isFloatingLyricsEnabled(prefs)) FloatingLyricsVisibility.showNow(prefs)
-    }
-    val state = remember(context, prefs) { FloatingLyricsSettingsState(context, prefs, enable, restore) }
+    val state = remember(context, prefs) { FloatingLyricsSettingsState(context, prefs, enable) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(state, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->

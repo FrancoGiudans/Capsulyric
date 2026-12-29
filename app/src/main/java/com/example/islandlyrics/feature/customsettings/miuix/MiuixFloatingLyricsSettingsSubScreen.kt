@@ -281,22 +281,24 @@ fun MiuixFloatingLyricsSettingsSubScreen(
         title = stringResource(R.string.settings_floating_font_settings),
         onDismissRequest = { state.showFont = false }
     ) {
-        SliderPreference(
-            title = stringResource(R.string.settings_floating_text_size),
-            value = state.style.textSizeSp,
-            valueText = stringResource(R.string.floating_settings_text_size_value, state.style.textSizeSp.toInt()),
-            onValueChange = state::changeSize,
-            valueRange = 10f..32f,
-            steps = 10,
-            hapticEffect = SliderDefaults.SliderHapticEffect.Step
-        )
-        SuperDropdown(
-            title = stringResource(R.string.settings_floating_text_weight),
-            items = FloatingLyricsTextWeight.entries.map { stringResource(it.label) },
-            selectedIndex = state.style.textWeight.ordinal,
-            renderInRootScaffold = false,
-            onSelectedIndexChange = { state.changeWeight(FloatingLyricsTextWeight.entries[it]) }
-        )
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
+            SliderPreference(
+                title = stringResource(R.string.settings_floating_text_size),
+                value = state.style.textSizeSp,
+                valueText = stringResource(R.string.floating_settings_text_size_value, state.style.textSizeSp.toInt()),
+                onValueChange = state::changeSize,
+                valueRange = 10f..32f,
+                steps = 10,
+                hapticEffect = SliderDefaults.SliderHapticEffect.Step
+            )
+            SuperDropdown(
+                title = stringResource(R.string.settings_floating_text_weight),
+                items = FloatingLyricsTextWeight.entries.map { stringResource(it.label) },
+                selectedIndex = state.style.textWeight.ordinal,
+                renderInRootScaffold = false,
+                onSelectedIndexChange = { state.changeWeight(FloatingLyricsTextWeight.entries[it]) }
+            )
+        }
     }
     FloatingColorSheet(state)
 }
@@ -309,37 +311,39 @@ private fun FloatingColorSheet(state: FloatingLyricsSettingsState) {
         title = stringResource(R.string.settings_floating_text_color),
         onDismissRequest = dismiss
     ) {
-        MiuixSegments(
-            labels = state.colorOptions(),
-            selected = if (state.followCover) 0 else 1,
-            onSelect = { state.followCover = it == 0 }
-        )
-        if (state.followCover) {
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
-                    text = stringResource(R.string.dialog_btn_cancel),
-                    onClick = dismiss,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    text = stringResource(R.string.apply),
-                    onClick = state::applyColor,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f)
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
+            MiuixSegments(
+                labels = state.colorOptions(),
+                selected = if (state.followCover) 0 else 1,
+                onSelect = { state.followCover = it == 0 }
+            )
+            if (state.followCover) {
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(
+                        text = stringResource(R.string.dialog_btn_cancel),
+                        onClick = dismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = stringResource(R.string.apply),
+                        onClick = state::applyColor,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                MiuixEditableColorSection(
+                    title = state.colorCode,
+                    color = state.color,
+                    isEditing = true,
+                    defaultActionText = stringResource(R.string.settings_color_default),
+                    onStartEditing = state::editColor,
+                    onColorChanged = { state.color = it },
+                    onApply = state::applyColor,
+                    onCancel = dismiss,
+                    onUseDefault = state::useDefaultColor
                 )
             }
-        } else {
-            MiuixEditableColorSection(
-                title = state.colorCode,
-                color = state.color,
-                isEditing = true,
-                defaultActionText = stringResource(R.string.settings_color_default),
-                onStartEditing = state::editColor,
-                onColorChanged = { state.color = it },
-                onApply = state::applyColor,
-                onCancel = dismiss,
-                onUseDefault = state::useDefaultColor
-            )
         }
     }
 }

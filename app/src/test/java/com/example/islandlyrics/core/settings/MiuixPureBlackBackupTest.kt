@@ -36,6 +36,28 @@ class MiuixPureBlackBackupTest {
         for (value in invalid) {
             assertNull("Unexpected boolean for $value", SettingsBackupManager.unwrapBooleanValue(value))
         }
+        for (badString in listOf(
+            "",
+            123,
+            JSONObject("""{"type":"string","value":""}"""),
+            JSONObject("""{"type":"string","value":123}"""),
+            JSONObject("""{"type":"string","value":true}"""),
+            JSONObject("""{"type":"int","value":"liquid"}"""),
+        )) {
+            assertNull("Unexpected string for $badString", SettingsBackupManager.unwrapStringValue(badString))
+        }
+        assertEquals("liquid", SettingsBackupManager.unwrapStringValue(JSONObject("""{"type":"string","value":"liquid"}""")))
+    }
+
+    @Test
+    fun invalidNavigationStyleFallsBackToTheLegacyFlagOrDefault() {
+        val values = mutableMapOf<String, Any>(AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE to 1)
+        val prefs = floatingPreferences(values)
+        assertEquals(MiuixNavigationBarStyle.NORMAL, AppPreferences.miuixNavigationBarStyle(prefs))
+        values[AppPreferences.Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED] = true
+        assertEquals(MiuixNavigationBarStyle.FLOATING, AppPreferences.miuixNavigationBarStyle(prefs))
+        assertFalse(values.containsKey(AppPreferences.Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED))
+        assertEquals("floating", values[AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE])
     }
 
     @Test

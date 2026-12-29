@@ -97,18 +97,17 @@ fun OverlaySheetHost(
     NavigationBackHandler(
         state = navEventState,
         isBackEnabled = visible,
+        onBackCancelled = {
+            latestGestureProgress = 0f
+            latestGestureDirection = 1f
+        },
         onBackCompleted = {
             completedBackProgress = if (predictiveBackEnabled) {
                 latestGestureProgress.coerceIn(0f, 1f)
             } else {
                 0f
             }
-            val completedGestureEdge =
-                (navEventState.transitionState as? NavigationEventTransitionState.InProgress)
-                    ?.latestEvent
-                    ?.swipeEdge
-                    ?: EDGE_LEFT
-            latestGestureDirection = predictiveBackExitDirection(completedGestureEdge == EDGE_LEFT)
+            // Transition state is already Idle on completion; reuse the edge captured in progress.
             closingFromBackGesture = true
             currentOnDismissRequest()
         }
@@ -125,13 +124,16 @@ fun OverlaySheetHost(
     val gestureEdge = progressInProgress?.latestEvent?.swipeEdge ?: EDGE_LEFT
     val activeGestureDirection = predictiveBackExitDirection(gestureEdge == EDGE_LEFT)
     val gestureDirection = if (isGestureActive) activeGestureDirection else latestGestureDirection
-    LaunchedEffect(isGestureActive, gestureProgress) {
+    LaunchedEffect(isGestureActive, gestureProgress, activeGestureDirection) {
         if (isGestureActive) {
             latestGestureProgress = gestureProgress.coerceIn(0f, 1f)
+            latestGestureDirection = activeGestureDirection
         }
     }
     LaunchedEffect(visible) {
         if (visible) {
+            latestGestureProgress = 0f
+            latestGestureDirection = 1f
             completedBackProgress = 0f
             closingFromBackGesture = false
         }

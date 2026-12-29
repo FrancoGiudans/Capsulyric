@@ -59,6 +59,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -211,6 +212,13 @@ internal fun MaterialLocalPlaybackProgressRow(state: ListeningSyncSettingsState)
                 onValueChange = editor::preview,
                 onValueChangeFinished = editor::finish,
                 enabled = editor.enabled,
+                track = {
+                    SliderDefaults.Track(
+                        sliderState = it,
+                        enabled = editor.enabled,
+                        drawTick = { _, _ -> },
+                    )
+                },
                 modifier = editor.sliderModifier(label).weight(1f),
             )
             IconButton(

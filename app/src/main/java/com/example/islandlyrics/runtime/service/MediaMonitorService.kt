@@ -187,6 +187,9 @@ class MediaMonitorService : NotificationListenerService() {
         floatingLyricsScope.launch {
             FloatingLyricsVisibility.session.collect { syncPausedWindowBinding() }
         }
+        floatingLyricsScope.launch {
+            FloatingLyricsVisibility.permissionChanged.collect { syncPausedWindowBinding() }
+        }
 
         // Register refresh receiver
         val filter = IntentFilter(LyricRepository.ACTION_REFRESH_DIAGNOSTICS)

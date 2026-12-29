@@ -76,14 +76,17 @@ internal class ListeningSyncManager private constructor(private val context: Con
         when (key) {
             null, AppPreferences.Keys.LISTENING_SYNC_ENABLED, AppPreferences.Keys.LASTFM_ENABLED,
             AppPreferences.Keys.LISTENBRAINZ_ENABLED, AppPreferences.Keys.FULLY_OFFLINE_MODE,
-            AppPreferences.Keys.PARSER_RULES_JSON, "service_enabled" -> synchronized(this) {
-                epoch++
-                activePlays.forEach { active ->
-                    val rule = ParserRuleHelper.getRuleForPackage(context, active.play.packageName)
-                    for (destination in ListeningDestination.entries) {
-                        if (!networkAllowed() || !isSelected(rule, destination)) {
-                            active.play.revoke(destination)
-                        }
+            AppPreferences.Keys.PARSER_RULES_JSON, "service_enabled" -> {
+                if (synchronized(this) { sessions.isEmpty() }) return@OnSharedPreferenceChangeListener
+                val rules = currentCloudRules()
+                synchronized(this) {
+                    epoch++
+                    activePlays.forEach { active ->
+                        val rule = rules[active.play.packageName]
+                        active.bindCloud(
+                            active.lastFm?.takeIf { isSelected(rule, ListeningDestination.LAST_FM) },
+                            active.listenBrainz?.takeIf { isSelected(rule, ListeningDestination.LISTENBRAINZ) }
+                        )
                     }
                 }
             }
@@ -161,7 +164,10 @@ internal class ListeningSyncManager private constructor(private val context: Con
                 if (!currentPoll() || policy != local.policyVersion || generation != local.captureGeneration) return@launch
                 if (previous != null && sample.sampledAtMs <= previous.play.sample.sampledAtMs) return@launch
                 // An extra read may confirm only the original track. Leave transitions to normal polls.
-                if (extra != null && (!localAllowed || !extra.accepts(sample))) return@launch
+                if (extra != null && (!localAllowed || !extra.accepts(sample))) {
+                    if (localAllowed && schedule != null) extra.retryOnLag(sample)?.let(schedule)
+                    return@launch
+                }
                 if (fm == null) allowed.remove(ListeningDestination.LAST_FM)
                 if (brainz == null) allowed.remove(ListeningDestination.LISTENBRAINZ)
                 val play = resolveListeningPlay(previous?.play, sample, wallTimeMs, generation)
@@ -223,6 +229,13 @@ internal class ListeningSyncManager private constructor(private val context: Con
 
     private fun shouldSampleCloud(): Boolean = networkAllowed() &&
         (AppPreferences.isLastFmEnabled(prefs) || AppPreferences.isListenBrainzEnabled(prefs))
+
+    // saveRules can notify us before invalidating its cache. Read once outside the session
+    // lock, without re-creating default rules when preferences have been cleared.
+    internal fun currentCloudRules(): Map<String, ParserRule> {
+        if (!shouldSampleCloud() || !prefs.contains(AppPreferences.Keys.PARSER_RULES_JSON)) return emptyMap()
+        return ParserRuleHelper.loadRules(context).associateBy { it.packageName }.filterValues { it.enabled }
+    }
 
     @Synchronized
     fun interrupt() {
@@ -583,7 +596,7 @@ internal fun extrapolatePlaybackPositionMs(
         playbackSpeed !in VALID_SPEED
     ) return null
     val elapsed = nowMs - lastPositionUpdateTimeMs
-    val extrapolated = positionMs + (elapsed * playbackSpeed).toLong()
+    val extrapolated = positionMs + (elapsed * playbackSpeed.toDouble()).toLong()
     if (extrapolated < 0L) return null
     if (durationMs > 0L) {
         if (extrapolated > durationMs + 5_000L) return null
@@ -597,7 +610,7 @@ private fun isTrackText(value: String): Boolean = value.isNotBlank() && !value.e
 // Match only a complete ad counter in the artist field. Titles can contain lyrics or brand names.
 private const val AD_COUNTER_SEPARATOR = """(?:\s*[•·‧・:–—-]\s*|\s+)"""
 private val chineseAdCounter = Regex(
-    """[广廣]告${AD_COUNTER_SEPARATOR}第\s*([0-9]{1,3})\s*[个個]\s*[,、]\s*共\s*([0-9]{1,3})\s*[个個]"""
+    """[广廣]告${AD_COUNTER_SEPARATOR}第\s*([0-9]{1,3})\s*[个個则則]\s*[,、]\s*共\s*([0-9]{1,3})\s*[个個则則]"""
 )
 private val englishAdCounter = Regex(
     """Ad(?:vertisement)?${AD_COUNTER_SEPARATOR}([0-9]{1,3})\s+of\s+([0-9]{1,3})""", RegexOption.IGNORE_CASE
@@ -802,9 +815,9 @@ internal class LocalThresholdPoll(
     private val play: ListeningPlay,
     private val percent: Int,
     private val thresholdMs: Long,
+    private val retriesRemaining: Int = 1,
+    private val source: ListeningSample = play.sample,
 ) {
-    private val source = play.sample
-
     fun isCurrent(current: ListeningPlay?, generation: Long, currentPercent: Int, currentEpoch: Long, currentPolicy: Long) =
         current === play && play.sample === source && play.generation == generation && percent == currentPercent &&
             epoch == currentEpoch && policy == currentPolicy && play.localThresholdMs(percent) == thresholdMs &&
@@ -813,6 +826,25 @@ internal class LocalThresholdPoll(
     fun accepts(next: ListeningSample): Boolean =
         next.sampledAtMs - source.sampledAtMs in 1..MAX_SAMPLE_GAP_MS &&
             play.matches(next) && next.durationMs == source.durationMs && next.positionMs in thresholdMs..source.durationMs
+
+    fun retryOnLag(next: ListeningSample): LocalThresholdPoll? {
+        if (retriesRemaining <= 0 || next.sampledAtMs - source.sampledAtMs !in 1..MAX_SAMPLE_GAP_MS) return null
+        if (!play.matches(next) || next.durationMs != source.durationMs || next.speed !in VALID_SPEED) return null
+        if (next.positionMs !in (source.positionMs + 1)..<thresholdMs) return null
+        val delayMs = ceil((thresholdMs - next.positionMs) / next.speed.toDouble()).toLong().coerceAtLeast(1L)
+        if (next.sampledAtMs + delayMs - source.sampledAtMs > MAX_SAMPLE_GAP_MS) return null
+        if (next.positionMs + ceil(delayMs * next.speed.toDouble()).toLong() > next.durationMs) return null
+        return LocalThresholdPoll(
+            atMs = next.sampledAtMs + delayMs,
+            epoch = epoch,
+            policy = policy,
+            play = play,
+            percent = percent,
+            thresholdMs = thresholdMs,
+            retriesRemaining = retriesRemaining - 1,
+            source = source,
+        )
+    }
 }
 
 /** Called only for successive polls of the same MediaSession.Token. */
@@ -849,9 +881,11 @@ internal class ListeningPlay(
             if (next.positionUpdatedAtMs != start.positionUpdatedAtMs || next.speed != start.speed ||
                 next.sampledAtMs <= last.sampledAtMs || last.positionUpdatedAtMs != start.positionUpdatedAtMs
             ) return false
-            return next.positionMs == extrapolatePlaybackPositionMs(
+            val projected = extrapolatePlaybackPositionMs(
                 start.positionMs, start.sampledAtMs, start.speed, next.sampledAtMs, next.durationMs
-            )
+            ) ?: return false
+            // Truncating fractional-speed elapsed time twice can under-project by at most 1 ms.
+            return next.positionMs in projected..(projected + 1L)
         }
     }
 
@@ -1028,7 +1062,9 @@ internal class ListeningPlay(
         val localContinuous = local && localMeter.authorized
         val gap = next.sampledAtMs - sample.sampledAtMs
         val tail = ((sample.durationMs - sample.positionMs) / sample.speed.toDouble()).toLong().coerceAtMost(gap)
-        val head = (next.positionMs / next.speed.toDouble()).toLong().coerceAtMost(gap - tail)
+        // Keep the repeated play's elapsed start distinct from the original play when attached at durationMs.
+        val maxHead = (next.sampledAtMs - startedElapsedMs - 1L).coerceAtLeast(0L)
+        val head = (next.positionMs / next.speed.toDouble()).toLong().coerceAtMost(minOf(gap - tail, maxHead))
         val previous = sample
         if (tail > 0) advance(sample.copy(positionMs = sample.durationMs, sampledAtMs = sample.sampledAtMs + tail),
             continuous, localContinuous)

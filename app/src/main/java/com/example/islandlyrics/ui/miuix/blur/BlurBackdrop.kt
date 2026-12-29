@@ -54,7 +54,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun rememberMiuixOverlayBackdrop(backdrop: Backdrop?): Backdrop? {
-    val backgroundColor = MiuixTheme.colorScheme.background
+    // Miuix pages paint their root canvas with surface (including OLED pure black).
+    val backgroundColor = MiuixTheme.colorScheme.surface
     return remember(backdrop, backgroundColor) {
         backdrop?.let { OverlayBackdrop(it, backgroundColor) }
     }

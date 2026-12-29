@@ -49,14 +49,14 @@ class AppWindowLayoutTest {
     @Test
     fun resizingOnTheSameTabPreservesThePathAndBackOrder() {
         val nav = MainNavigationViewModel()
-        nav.onTabSettled(TopLevelDestination.SETTINGS)
+        nav.activateTab(TopLevelDestination.SETTINGS)
         val parent = AppPage.LastFm(targetItemKey = "account")
         nav.selectSettingsDetail(parent)
         nav.navigateSettingsDetail(permissions)
         nav.navigateSettingsDetail(permissions)
         repeat(2) {
             assertTrue(nav.visiblePages(singlePaneSettings = false).isEmpty())
-            nav.onTabSettled(TopLevelDestination.SETTINGS)
+            nav.activateTab(TopLevelDestination.SETTINGS)
             assertEquals(listOf(parent, AppPage.ParserRules), nav.visiblePages(singlePaneSettings = true))
         }
         nav.popPage(singlePaneSettings = true)
@@ -71,22 +71,51 @@ class AppWindowLayoutTest {
     fun changingTabsClearsBothVisibleAndHiddenDetailsBeforeReturningInAnotherLayout() {
         for (singlePane in listOf(true, false)) {
             val nav = MainNavigationViewModel()
-            nav.onTabSettled(TopLevelDestination.SETTINGS)
+            nav.activateTab(TopLevelDestination.SETTINGS)
             nav.selectSettingsDetail(AppPage.LastFm())
             nav.navigateSettingsDetail(permissions)
             nav.permissionsEditor.open(ParserRule("player"), isNewRule = false)
             assertEquals(singlePane, nav.visiblePages(singlePane).isNotEmpty())
-            nav.onTabSettled(TopLevelDestination.HOME)
+            nav.activateTab(TopLevelDestination.HOME)
             assertNull(nav.permissionsEditor.entry)
             assertFalse(nav.permissionsEditor.visible)
             nav.pushPage(AppPage.CustomSettings(), singlePaneSettings = false)
-            nav.onTabSettled(TopLevelDestination.SETTINGS)
+            nav.activateTab(TopLevelDestination.SETTINGS)
             assertNull(nav.selectedSettingsDetail)
             assertFalse(nav.hasSettingsParent)
             assertTrue(nav.activeSettingsDetail is AppPage.CapsuleNotification)
             assertTrue(nav.visiblePages(!singlePane).isEmpty())
             assertTrue(nav.visiblePages(singlePane).isEmpty())
         }
+    }
+
+    @Test
+    fun openingAnIncomingTabBeforeThePagerSettlesKeepsItsOwnNavigation() {
+        val nav = MainNavigationViewModel()
+        val settings = TopLevelDestination.SETTINGS
+        val rules = TopLevelDestination.PARSER_RULES
+        nav.activateTab(TopLevelDestination.HOME)
+        nav.openFromTab(settings, AppPage.About, useMasterDetail = false)
+        nav.activateTab(settings)
+        assertEquals(listOf(AppPage.About), nav.visiblePages(true))
+        assertTrue(nav.visiblePages(false).isEmpty())
+        assertSame(AppPage.About, nav.selectedSettingsDetail)
+
+        nav.selectParserRule("player")
+        nav.activateTab(rules)
+        assertNull(nav.selectedSettingsDetail)
+        assertEquals("player", nav.selectedParserRuleKey)
+
+        nav.selectSettingsDetail(AppPage.LastFm())
+        nav.activateTab(settings)
+        assertNull(nav.selectedParserRuleKey)
+        assertEquals(AppPage.LastFm(), nav.activeSettingsDetail)
+
+        val editor = AppPage.ParserRuleEditor("player", "Player")
+        nav.openFromTab(rules, editor, useMasterDetail = false)
+        nav.activateTab(rules)
+        assertNull(nav.selectedSettingsDetail)
+        assertEquals(listOf(editor), nav.visiblePages(false))
     }
 
     @Test
@@ -197,7 +226,7 @@ class AppWindowLayoutTest {
     @Test
     fun fullPageRuleDraftSurvivesFaqAndResizeButNotPopOrTabChange() {
         val nav = MainNavigationViewModel()
-        nav.onTabSettled(TopLevelDestination.PARSER_RULES)
+        nav.activateTab(TopLevelDestination.PARSER_RULES)
         val page = AppPage.ParserRuleEditor("player", "Player")
         val rule = ParserRule("player")
         nav.pushPage(page, singlePaneSettings = false)
@@ -211,10 +240,10 @@ class AppWindowLayoutTest {
         nav.pushPage(page, singlePaneSettings = false)
         val reopened = nav.editorDraft(page, rule)
         assertNotSame(draft, reopened)
-        nav.selectedParserRuleKey = "player"
-        nav.onTabSettled(TopLevelDestination.HOME)
+        nav.selectParserRule("player")
+        nav.activateTab(TopLevelDestination.HOME)
         assertNull(nav.selectedParserRuleKey)
-        nav.onTabSettled(TopLevelDestination.PARSER_RULES)
+        nav.activateTab(TopLevelDestination.PARSER_RULES)
         nav.pushPage(page, singlePaneSettings = false)
         assertNotSame(reopened, nav.editorDraft(page, rule))
     }
@@ -334,5 +363,63 @@ class AppWindowLayoutTest {
         assertEquals(WindowSizeTier.CompactPortrait, info.tier)
         assertFalse(info.useNavigationRail)
         assertFalse(info.useMasterDetail)
+    }
+
+    @Test
+    fun relatedLinksDeduplicateDefaultCapsuleImplicitPreviewAndNonSettingsStack() {
+        val nav = MainNavigationViewModel()
+        // CapsuleNotification(null) matches CapsuleNotification(CAPSULE)
+        nav.selectSettingsDetail(AppPage.CapsuleNotification())
+        nav.pushSettingsDetail(AppPage.CustomSettings())
+        nav.pushSettingsDetail(AppPage.CapsuleNotification(CustomSettingsTab.CAPSULE))
+        assertFalse(nav.hasSettingsParent)
+        assertEquals(AppPage.CapsuleNotification(), nav.activeSettingsDetail)
+
+        // Two-pane implicit Capsule preview -> App UI -> Capsule returns to implicit root without cycling
+        nav.clearPages()
+        nav.pushSettingsDetail(AppPage.CustomSettings())
+        assertEquals(listOf(AppPage.CustomSettings()), nav.visiblePages(singlePaneSettings = true))
+        nav.pushSettingsDetail(AppPage.CapsuleNotification(CustomSettingsTab.CAPSULE))
+        assertFalse(nav.hasSettingsParent)
+        assertEquals(AppPage.CapsuleNotification(), nav.activeSettingsDetail)
+
+        // Single-pane after resize from implicit two-pane detail still pushes Capsule instead of popping to list
+        nav.clearPages()
+        nav.pushSettingsDetail(AppPage.CustomSettings())
+        nav.pushPage(AppPage.CapsuleNotification(CustomSettingsTab.CAPSULE), singlePaneSettings = true)
+        assertEquals(
+            listOf(AppPage.CustomSettings(), AppPage.CapsuleNotification(CustomSettingsTab.CAPSULE)),
+            nav.visiblePages(singlePaneSettings = true)
+        )
+
+        // Non-settings tab related links deduplicate inside pageStack
+        nav.clearPages()
+        nav.activateTab(TopLevelDestination.HOME)
+        nav.pushPage(AppPage.CustomSettings(), singlePaneSettings = false)
+        nav.pushPage(AppPage.DesktopLyrics(), singlePaneSettings = false)
+        nav.pushPage(AppPage.CustomSettings(), singlePaneSettings = false)
+        assertEquals(listOf(AppPage.CustomSettings()), nav.visiblePages(singlePaneSettings = false))
+    }
+
+    @Test
+    fun twoPaneParserRuleDraftSurvivesRuleRefreshAndClearsOnSwitchOrSave() {
+        val nav = MainNavigationViewModel()
+        nav.selectParserRule("player.a")
+        val initial = ParserRule("player.a", customName = "Original")
+        val draft = nav.parserRuleDraft("player.a", initial)
+        draft.value = draft.value.copy(customName = "Edited")
+
+        // Re-reading with a refreshed rule (e.g. after toggling a source switch) keeps the draft
+        val refreshed = initial.copy(useOnlineLyrics = true)
+        assertSame(draft, nav.parserRuleDraft("player.a", refreshed))
+        assertEquals("Edited", nav.parserRuleDraft("player.a", refreshed).value.customName)
+
+        // Selecting another rule or clearing removes the old draft
+        nav.selectParserRule("player.b")
+        val reopened = nav.parserRuleDraft("player.a", refreshed)
+        assertNotSame(draft, reopened)
+        assertEquals("Original", reopened.value.customName)
+        nav.clearParserRuleDraft("player.a")
+        assertNotSame(reopened, nav.parserRuleDraft("player.a", refreshed))
     }
 }

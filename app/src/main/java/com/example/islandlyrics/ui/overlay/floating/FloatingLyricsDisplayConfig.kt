@@ -194,6 +194,7 @@ internal data class FloatingLyricsDisplayConfig(
             // format wrote "translation," or a singleton set for translation alone (likewise for romanization).
             val tokens = when (value) {
                 is Set<*> -> value.filterIsInstance<String>().map { it.trim() }
+                "" -> listOf(LyricTextDisplayMode.LYRIC)
                 is String -> when (val mode = value.trim()) {
                     LyricTextDisplayMode.TRANSLATION, LyricTextDisplayMode.ROMANIZATION ->
                         listOf(LyricTextDisplayMode.LYRIC, mode)

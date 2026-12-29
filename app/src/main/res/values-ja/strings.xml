@@ -139,6 +139,7 @@
     <string name="settings_theme_dark_mode">ダークモード</string>
     <string name="settings_theme_pure_black">ピュアブラック (OLED)</string>
     <string name="settings_theme_pure_black_desc">ダークモードで完全な黒背景を使用</string>
+    <string name="settings_theme_pure_black_miuix_default_desc">標準のダークモードはすでに純黒です。ダイナミックカラーまたは全体着色時に切り替えられます</string>
     <string name="settings_theme_dynamic_color">ダイナミックカラー</string>
     <string name="settings_theme_dynamic_color_desc">壁紙の色を使用 (Material You)</string>
     <string name="settings_theme_custom_color">カスタムテーマカラー</string>

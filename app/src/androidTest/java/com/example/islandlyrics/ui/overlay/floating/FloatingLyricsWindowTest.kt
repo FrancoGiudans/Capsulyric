@@ -38,6 +38,7 @@ import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
+import com.example.islandlyrics.runtime.service.LyricService
 import com.example.islandlyrics.runtime.service.MediaMonitorService
 import com.example.islandlyrics.ui.overlay.model.LyricPresentation
 import com.example.islandlyrics.ui.overlay.model.UIState
@@ -648,8 +649,12 @@ class FloatingLyricsWindowTest {
     @Test
     fun mediaSessionKeepsThePausedWindowAndReopensOnTheNextTrack() {
         val notifications = context.getSystemService(NotificationManager::class.java)
-        assumeTrue(Settings.canDrawOverlays(context))
+        // Opt in only on a disposable emulator that starts without overlay permission.
+        val grantDuringPlayback = InstrumentationRegistry.getArguments().getString("grantOverlayDuringPlayback") == "true"
+        assumeTrue(Settings.canDrawOverlays(context) || grantDuringPlayback)
         assumeTrue(notifications.isNotificationListenerAccessGranted(ComponentName(context, MediaMonitorService::class.java)))
+        // Instrumentation restarts the process. Android may take 10 s to rebind the listener.
+        waitUntil("Media listener did not reconnect", timeoutMs = 20_000) { MediaMonitorService.isConnected }
         val keys = listOf(
             AppPreferences.Keys.PARSER_RULES_JSON, AppPreferences.Keys.UI_USE_MIUIX,
             AppPreferences.Keys.FULLY_OFFLINE_MODE, LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED,
@@ -686,6 +691,28 @@ class FloatingLyricsWindowTest {
             val pause = context.getString(R.string.action_pause)
             val play = context.getString(R.string.action_play)
             val close = context.getString(R.string.floating_window_close)
+            if (grantDuringPlayback) {
+                assertFalse(Settings.canDrawOverlays(context))
+                waitUntil("Playback service did not start") {
+                    LyricService.isAlive && FloatingLyricsVisibility.session.value.playback == FloatingLyricsPlayback.PLAYING
+                }
+                assertFalse(FloatingLyricsVisibility.session.value.isHidden)
+                assertFalse(FloatingLyricsRenderer.windowAttached)
+                val activity = instrumentation.startActivitySync(
+                    Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                try {
+                    tap(boundsOf(context.getString(R.string.settings_floating_lyrics)))
+                    tap(boundsOf(context.getString(R.string.floating_lyrics_grant_perm)))
+                    waitUntil { automation.rootInActiveWindow?.packageName?.toString() == "com.android.settings" }
+                    runInput("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+                    runInput("input keyevent KEYCODE_BACK")
+                    boundsOf(context.getString(R.string.settings_floating_visible))
+                    assertTrue(FloatingLyricsRenderer.windowAttached)
+                } finally {
+                    onMain { activity.finish() }
+                }
+            }
             tap(boundsOf(expand))
             tap(boundsOf(pause))
             waitUntil("The paused window should remain visible after the lyric notification is removed") {
@@ -693,9 +720,12 @@ class FloatingLyricsWindowTest {
                     findBounds(play) != null &&
                     notifications.activeNotifications.none { it.id == 1001 }
             }
-            tap(boundsOf(play))
-            boundsOf(pause)
-            tap(boundsOf(close))
+            // Waiting for the entire UI to idle can outlast the expanded controls' timeout.
+            click(play)
+            waitUntil("Playback did not resume") {
+                FloatingLyricsVisibility.session.value.playback == FloatingLyricsPlayback.PLAYING && findBounds(pause) != null
+            }
+            click(close)
             waitUntil { FloatingLyricsVisibility.session.value.isHidden && findBounds(expand) == null }
 
             onMain { media.setMetadata(metadata("one", "First track")) }
@@ -914,8 +944,12 @@ class FloatingLyricsWindowTest {
         return null
     }
 
-    private fun waitUntil(message: String = "Window did not reach the expected state", predicate: () -> Boolean) {
-        val deadline = SystemClock.uptimeMillis() + 8_000
+    private fun waitUntil(
+        message: String = "Window did not reach the expected state",
+        timeoutMs: Long = 8_000,
+        predicate: () -> Boolean
+    ) {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
         while (SystemClock.uptimeMillis() < deadline) {
             if (predicate()) return
             SystemClock.sleep(80)

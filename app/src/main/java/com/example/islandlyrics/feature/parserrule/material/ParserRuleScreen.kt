@@ -45,6 +45,8 @@ import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.feature.parserrule.InlineParserRuleEditorState
 import com.example.islandlyrics.feature.parserrule.ParserRuleEditorOverlay
+import com.example.islandlyrics.feature.parserrule.ParserRuleEditorState
+import com.example.islandlyrics.feature.parserrule.toEditorState
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
@@ -101,6 +103,8 @@ fun ParserRuleScreen(
     selectedDetailKey: String? = null,
     onSelectDetailKey: ((String?) -> Unit)? = null,
     inlineEditor: ParserRuleEditorOverlay = remember { ParserRuleEditorOverlay() },
+    detailDraftProvider: ((String, ParserRule) -> MutableState<ParserRuleEditorState>)? = null,
+    onClearDetailDraft: ((String) -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val layoutInfo = LocalAppWindowLayout.current
@@ -498,12 +502,17 @@ fun ParserRuleScreen(
                             }
                         }
                     }
-                    if (detailEditorState != null) {
+                    if (detailEditorState != null && detailKey != null) {
                         key(detailKey) {
+                            val detailDraft = remember(detailKey) {
+                                detailDraftProvider?.invoke(detailKey, detailEditorState.initialRule)
+                                    ?: mutableStateOf(detailEditorState.initialRule.toEditorState())
+                            }
                             ParserRuleEditorScreen(
                                 initialRule = detailEditorState.initialRule,
                                 isNewRule = detailEditorState.isNewRule,
                                 isTemplate = detailEditorState.isTemplate,
+                                draft = detailDraft,
                                 showBackButton = false,
                                 onBack = { onSelectDetailKey(null) },
                                 onDelete = { rule ->
@@ -514,12 +523,14 @@ fun ParserRuleScreen(
                                         updatedRules.removeAll { it.packageName == rule.packageName }
                                         ParserRuleHelper.saveRules(context, updatedRules)
                                     }
+                                    onClearDetailDraft?.invoke(detailKey)
                                     refreshRules()
                                     onSelectDetailKey(null)
                                 },
                                 onSaved = { rule ->
                                     if (detailEditorState.isTemplate) {
                                         ParserRuleHelper.saveDefaultTemplate(context, rule)
+                                        onClearDetailDraft?.invoke(detailKey)
                                         refreshRules()
                                         onSelectDetailKey(TEMPLATE_DETAIL_KEY)
                                     } else {
@@ -532,6 +543,7 @@ fun ParserRuleScreen(
                                         }
                                         updatedRules.sort()
                                         ParserRuleHelper.saveRules(context, updatedRules)
+                                        onClearDetailDraft?.invoke(detailKey)
                                         refreshRules()
                                         onSelectDetailKey(rule.packageName)
                                     }
@@ -625,7 +637,6 @@ fun ParserRuleScreen(
                             closeRuleEditor()
                         },
                         onOpenFaq = {
-                            closeRuleEditor()
                             onOpenFaq?.invoke()
                                 ?: context.startActivity(android.content.Intent(context, com.example.islandlyrics.feature.faq.FAQActivity::class.java))
                         }

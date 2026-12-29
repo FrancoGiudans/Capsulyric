@@ -13,6 +13,7 @@ import androidx.core.content.edit
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.feature.main.AppPage
 import com.example.islandlyrics.feature.main.MainNavigationViewModel
 import com.example.islandlyrics.integration.lastfm.LastFmCredentials
@@ -63,7 +64,9 @@ import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.runtime.media.ProgressSyncController
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsDisplayConfig
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRecovery
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsWindowPositionStore
 import java.io.File
 import java.util.UUID
@@ -182,6 +185,12 @@ class ListeningSyncBackupTest {
         assertEquals(originalAndTranslation, FloatingLyricsDisplayConfig.from(prefs))
 
         local.saveLines(prefs)
+        file.writeText("""{"floating_display_mode":""}""")
+        assertEquals(1, SettingsBackupManager.importSelected(context, uri, selected).importedCount)
+        assertFalse(prefs.contains(FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE))
+        assertEquals(FloatingLyricsDisplayConfig(), FloatingLyricsDisplayConfig.from(prefs))
+
+        local.saveLines(prefs)
         file.writeText("""
             {"schema_version":2,"categories":{"notifications":{"preferences":{
                 "floating_secondary_text_modes":{"type":"string","value":"translation,next_lyric"},
@@ -200,6 +209,40 @@ class ListeningSyncBackupTest {
         assertEquals(local.copy(wordHighlight = false), FloatingLyricsDisplayConfig.from(prefs))
     }
 
+    @Test fun legacyFloatingSwitchAndCurrentZipRestoreOnAnAlreadyMigratedDevice() = runBlocking {
+        val file = File(files, "legacy.json")
+        val selected = setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
+        val legacy = AppPreferences.Keys.FLOATING_LYRICS_ENABLED
+        val current = LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED
+        LabFeatureManager.ensureInitialized(prefs)
+        suspend fun restore(json: String, expected: Boolean) {
+            file.writeText(json)
+            val result = SettingsBackupManager.importSelected(context, Uri.fromFile(file), selected)
+            assertTrue(result.error, result.success)
+            assertEquals(expected, LabFeatureManager.isFloatingLyricsEnabled(prefs))
+        }
+        restore("""{"$legacy":true}""", true)
+        restore("""{"$legacy":false}""", false)
+        restore("""{"$current":true,"$legacy":false}""", true)
+        restore("""{"$legacy":true,"$current":false}""", false)
+        restore("""{"$legacy":true,"$current":1}""", false)
+
+        val config = FloatingLyricsDisplayConfig(FloatingLyricsTextMode.ROMANIZATION, FloatingLyricsTextMode.TRANSLATION)
+        config.saveLines(prefs)
+        prefs.edit { putInt(AppPreferences.Keys.FLOATING_TEXT_WEIGHT, 600) }
+        val zip = Uri.fromFile(File(files, "floating.zip"))
+        assertTrue(SettingsBackupManager.exportToZip(context, zip, selected, false).success)
+        FloatingLyricsDisplayConfig().saveLines(prefs)
+        prefs.edit {
+            putBoolean(current, true)
+            putInt(AppPreferences.Keys.FLOATING_TEXT_WEIGHT, 400)
+        }
+        assertTrue(SettingsBackupManager.importFromZip(context, zip, selected).success)
+        assertFalse(LabFeatureManager.isFloatingLyricsEnabled(prefs))
+        assertEquals(config, FloatingLyricsDisplayConfig.from(prefs))
+        assertEquals(600, prefs.getInt(AppPreferences.Keys.FLOATING_TEXT_WEIGHT, 0))
+    }
+
     @Test fun malformedFloatingValuesCannotEraseLineChoicesOrCountAsImported() = runBlocking {
         val file = File(files, "floating.json")
         val selected = setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
@@ -214,6 +257,9 @@ class ListeningSyncBackupTest {
 
         restore("""{"floating_show_neighbor_line":"false"}""", 0)
         assertEquals(local, FloatingLyricsDisplayConfig.from(prefs))
+        restore("""{"floating_show_neighbor_line":false,"floating_primary_text_mode":"invalid","floating_text_weight":999}""", 0)
+        assertEquals(local, FloatingLyricsDisplayConfig.from(prefs))
+        assertFalse(prefs.contains(AppPreferences.Keys.FLOATING_TEXT_WEIGHT))
         restore("""{"floating_primary_text_mode":3,"floating_word_highlight":"false","floating_text_size_sp":"bad"}""", 0)
         assertFalse(prefs.contains(AppPreferences.Keys.FLOATING_TEXT_SIZE_SP))
         assertEquals(local, FloatingLyricsDisplayConfig.from(prefs))
@@ -226,14 +272,19 @@ class ListeningSyncBackupTest {
                 "floating_text_size_sp":{"type":"float","value":9},
                 "floating_primary_text_mode":{"type":"string","value":3},
                 "floating_secondary_text_modes":{"type":"string_set","value":["translation"]},
-                "floating_show_neighbor_line":{"type":"boolean","value":true},
+                "floating_show_neighbor_line":{"type":"boolean","value":false},
                 "floating_neighbor_alignment":{"type":"boolean","value":false},
                 "floating_word_highlight":{"type":"boolean","value":false}
             }}}}
-        """.trimIndent(), 2)
+        """.trimIndent(), 1)
         assertEquals(18f, prefs.getFloat(AppPreferences.Keys.FLOATING_TEXT_SIZE_SP, 0f))
         assertEquals(local.copy(wordHighlight = false), FloatingLyricsDisplayConfig.from(prefs))
         assertEquals("lyric", prefs.getString(FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES, null))
+
+        restore("""{"floating_show_neighbor_line":false}""", 1)
+        assertEquals(FloatingLyricsTextMode.NONE, FloatingLyricsDisplayConfig.from(prefs).secondary)
+        restore("""{"floating_secondary_text_modes":"bad","floating_show_neighbor_line":true}""", 0)
+        assertEquals(FloatingLyricsTextMode.NONE, FloatingLyricsDisplayConfig.from(prefs).secondary)
 
         restore("""{"floating_display_mode":{"type":"string_set","value":["romanization"]}}""", 1)
         assertEquals(FloatingLyricsDisplayConfig(FloatingLyricsTextMode.ROMANIZATION, wordHighlight = false),
@@ -266,6 +317,69 @@ class ListeningSyncBackupTest {
         assertTrue(navigation.visiblePages(singlePaneSettings = false).isEmpty())
         navigation.popSettingsDetail()
         assertEquals(listening, navigation.activeSettingsDetail)
+    }
+
+    @Test fun invalidStartupPreferencesAreSkippedAndOldBadTypesAreSafeToRead() = runBlocking {
+        val file = File(files, "startup.json")
+        val selection = setOf("appearance_theme", "appearance_ui_style", BackupCategories.LAB_LEAF_ID)
+        val material = AppPreferences.Keys.MATERIAL_THEME_PURE_BLACK
+        val legacy = AppPreferences.Keys.THEME_PURE_BLACK
+        val navigation = AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE
+        prefs.edit {
+            putBoolean(material, false)
+            putBoolean(legacy, true)
+            putString(navigation, "liquid")
+            putBoolean(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)
+            putBoolean(AppPreferences.Keys.UI_USE_MIUIX, true)
+            putString(FloatingLyricsVisibility.RECOVERY, FloatingLyricsRecovery.ON_RESUME.value)
+        }
+        LabFeatureManager.ensureInitialized(prefs)
+        file.writeText("""
+            {"$material":"true","$legacy":{"type":"int","value":1},
+             "$navigation":{"type":"string","value":123},
+             "theme_follow_system":"false","ui_use_miuix":0,"card_blur_enabled":"true",
+             "lab_super_island_advanced_style_migrated":1,"lab_experiment_updates_migrated":"true"}
+        """.trimIndent())
+        val result = SettingsBackupManager.importSelected(context, Uri.fromFile(file), selection)
+        assertTrue(result.error, result.success)
+        assertEquals(0, result.importedCount)
+        assertFalse(ThemeHelper.getMaterialPureBlack(context))
+        assertTrue(prefs.getBoolean(legacy, false))
+        assertTrue(ThemeHelper.getFollowSystem(context))
+        assertEquals(MiuixNavigationBarStyle.LIQUID, AppPreferences.miuixNavigationBarStyle(prefs))
+
+        // Malformed modern recovery keeps local recovery; clean legacy floating_resume_next_track clears stale recovery.
+        file.writeText("""{"floating_hidden_recovery":"bad","floating_resume_next_track":true}""")
+        val badRecovery = SettingsBackupManager.importSelected(
+            context, Uri.fromFile(file), setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
+        )
+        assertTrue(badRecovery.error, badRecovery.success)
+        assertEquals(FloatingLyricsRecovery.ON_RESUME, FloatingLyricsVisibility.readRecovery(prefs))
+
+        file.writeText("""{"floating_resume_next_track":true}""")
+        val legacyRecovery = SettingsBackupManager.importSelected(
+            context, Uri.fromFile(file), setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
+        )
+        assertTrue(legacyRecovery.error, legacyRecovery.success)
+        assertEquals(1, legacyRecovery.importedCount)
+        assertEquals(FloatingLyricsRecovery.NEXT_TRACK, FloatingLyricsVisibility.readRecovery(prefs))
+
+        prefs.edit {
+            putInt(material, 1)
+            putInt(navigation, 1)
+            putString(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, "bad")
+            putString(AppPreferences.Keys.THEME_DARK_MODE, "bad")
+            putString(AppPreferences.Keys.UI_USE_MIUIX, "bad")
+            LabFeatureManager.migrationKeys.forEach { putString(it, "true") }
+        }
+        assertTrue(ThemeHelper.getMaterialPureBlack(context))
+        assertTrue(ThemeHelper.getFollowSystem(context))
+        assertFalse(ThemeHelper.getDarkMode(context))
+        prefs.edit { putString(legacy, "false") }
+        assertFalse(ThemeHelper.getMaterialPureBlack(context))
+        assertEquals(MiuixNavigationBarStyle.NORMAL, AppPreferences.miuixNavigationBarStyle(prefs))
+        LabFeatureManager.ensureInitialized(prefs)
+        for (key in LabFeatureManager.migrationKeys) assertTrue(prefs.getBoolean(key, false))
     }
 
     @Test fun materialStyleImportSkipsInvalidValuesAndRestoresValidStyles() = runBlocking {
@@ -673,6 +787,36 @@ class ListeningSyncBackupTest {
         assertEquals(2, rejected)
     }
 
+    @Test fun cloudPolicyReadsTheSavedRulesInsideTheSynchronousPreferenceCallback() {
+        val rule = ParserRule(firstPlayer, useLastFmScrobble = true, useListenBrainzScrobble = true)
+        val cloud = ListeningSyncManager.of(context)
+        val snapshots = mutableListOf<ParserRule?>()
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == AppPreferences.Keys.PARSER_RULES_JSON) snapshots.add(cloud.currentCloudRules()[firstPlayer])
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            prefs.edit {
+                putBoolean(AppPreferences.Keys.LISTENING_SYNC_ENABLED, true)
+                putBoolean(AppPreferences.Keys.LASTFM_ENABLED, true)
+                putBoolean(AppPreferences.Keys.LISTENBRAINZ_ENABLED, true)
+            }
+            ParserRuleHelper.saveRules(context, listOf(rule))
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            try {
+                for (next in listOf(rule.copy(useLastFmScrobble = false), rule.copy(enabled = false), rule)) {
+                    ParserRuleHelper.getRuleForPackage(context, firstPlayer)
+                    ParserRuleHelper.saveRules(context, listOf(next))
+                }
+                prefs.edit { remove(AppPreferences.Keys.PARSER_RULES_JSON) }
+                assertFalse(prefs.contains(AppPreferences.Keys.PARSER_RULES_JSON))
+            } finally {
+                prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            }
+        }
+        assertEquals(listOf(false, null, true, null), snapshots.map { it?.useLastFmScrobble })
+        assertEquals(listOf(true, null, true, null), snapshots.map { it?.useListenBrainzScrobble })
+    }
+
     @Test fun revocationBetweenPollsEndsTheGrantEvenWhenTheRuleCacheIsWarm() {
         val device = LocalListeningHistoryRepository.of(context)
         val rule = ParserRule(firstPlayer, useLocalListening = true)
@@ -932,6 +1076,79 @@ class ListeningSyncBackupTest {
         assertFalse(SettingsBackupManager.previewImportFile(context, uri).success)
         assertFalse(SettingsBackupManager.importFromZip(context, uri, emptySet()).success)
         assertFalse(File(files.parentFile, "escaped-by-backup.json").exists())
+    }
+
+    @Test fun legacyFlatAndModernZipBackupsRestoreAllMigratedAndCurrentPreferences() = runBlocking {
+        val allLeaves = setOf(
+            "appearance_theme", "appearance_blur", "appearance_ui_style",
+            BackupCategories.FLOATING_LYRICS_LEAF_ID, "general_lastfm",
+        )
+        // 1. Legacy v1 flat backup on an already-migrated device
+        LabFeatureManager.ensureInitialized(prefs)
+        prefs.edit {
+            putString(FloatingLyricsVisibility.RECOVERY, FloatingLyricsRecovery.ON_RESUME.value)
+        }
+        val legacyFile = File(files, "legacy-v1.json")
+        legacyFile.writeText("""
+            {
+              "theme_pure_black": true,
+              "miuix_floating_bottom_bar_enabled": true,
+              "floating_lyrics_enabled": true,
+              "floating_display_mode": "translation",
+              "floating_resume_next_track": true,
+              "lastfm_enabled": true
+            }
+        """.trimIndent())
+        val legacyResult = SettingsBackupManager.importSelected(context, Uri.fromFile(legacyFile), allLeaves)
+        assertTrue(legacyResult.error, legacyResult.success)
+        assertTrue(ThemeHelper.getMaterialPureBlack(context))
+        assertFalse(ThemeHelper.getMiuixPureBlack(prefs))
+        assertEquals(MiuixNavigationBarStyle.FLOATING, AppPreferences.miuixNavigationBarStyle(prefs))
+        assertTrue(LabFeatureManager.isFloatingLyricsEnabled(prefs))
+        assertEquals(
+            FloatingLyricsDisplayConfig(FloatingLyricsTextMode.ORIGINAL, FloatingLyricsTextMode.TRANSLATION),
+            FloatingLyricsDisplayConfig.from(prefs)
+        )
+        assertEquals(FloatingLyricsRecovery.NEXT_TRACK, FloatingLyricsVisibility.readRecovery(prefs))
+        assertTrue(AppPreferences.isListeningSyncEnabled(prefs))
+
+        // 2. Modern v2 ZIP backup round-trip
+        prefs.edit {
+            putBoolean(AppPreferences.Keys.MIUIX_THEME_PURE_BLACK, true)
+            putBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, true)
+            putString(AppPreferences.Keys.MIUIX_MATERIAL_STYLE, MiuixMaterialStyle.SOFT_GLASS.preferenceValue)
+            putString(AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE, MiuixNavigationBarStyle.LIQUID.preferenceValue)
+            putInt(AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT, 80)
+            putString(FloatingLyricsVisibility.RECOVERY, FloatingLyricsRecovery.ON_RESUME.value)
+            putInt(AppPreferences.Keys.FLOATING_TEXT_WEIGHT, 600)
+            putBoolean(FloatingLyricsDisplayConfig.KEY_WORD_HIGHLIGHT, false)
+        }
+        val modernLines = FloatingLyricsDisplayConfig(
+            primary = FloatingLyricsTextMode.ROMANIZATION,
+            secondary = FloatingLyricsTextMode.TRANSLATION,
+            wordHighlight = false,
+        )
+        modernLines.saveLines(prefs)
+        val zipUri = Uri.fromFile(File(files, "modern-v2.zip"))
+        val exportResult = SettingsBackupManager.exportToZip(context, zipUri, allLeaves, false)
+        assertTrue(exportResult.error, exportResult.success)
+
+        // Reset local prefs and restore from modern v2 ZIP
+        prefs.edit { clear() }
+        LabFeatureManager.ensureInitialized(prefs)
+        val preview = SettingsBackupManager.previewImportFile(context, zipUri)
+        assertTrue(preview.error, preview.success)
+        assertTrue(preview.isZip)
+        val importResult = SettingsBackupManager.importFromZip(context, zipUri, allLeaves)
+        assertTrue(importResult.error, importResult.success)
+        assertTrue(ThemeHelper.getMiuixPureBlack(prefs))
+        assertEquals(MiuixMaterialStyle.SOFT_GLASS, AppPreferences.miuixMaterialStyle(prefs))
+        assertEquals(MiuixNavigationBarStyle.LIQUID, AppPreferences.miuixNavigationBarStyle(prefs))
+        assertEquals(80, AppPreferences.localListeningProgressPercent(prefs))
+        assertTrue(LabFeatureManager.isFloatingLyricsEnabled(prefs))
+        assertEquals(modernLines, FloatingLyricsDisplayConfig.from(prefs))
+        assertEquals(FloatingLyricsRecovery.ON_RESUME, FloatingLyricsVisibility.readRecovery(prefs))
+        assertEquals(600, prefs.getInt(AppPreferences.Keys.FLOATING_TEXT_WEIGHT, 0))
     }
 
     private fun appendListen(history: ListeningFootprintStore, track: ListeningTrack, id: Byte) {

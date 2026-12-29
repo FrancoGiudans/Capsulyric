@@ -139,6 +139,7 @@
     <string name="settings_theme_dark_mode">深色模式</string>
     <string name="settings_theme_pure_black">纯黑模式 (OLED)</string>
     <string name="settings_theme_pure_black_desc">在深色模式下使用纯黑背景</string>
+    <string name="settings_theme_pure_black_miuix_default_desc">默认深色模式已为纯黑背景，开启动态取色或全局着色后可切换</string>
     <string name="settings_theme_dynamic_color">动态取色</string>
     <string name="settings_theme_dynamic_color_desc">使用壁纸颜色 (Material You)</string>
     <string name="settings_theme_custom_color">自选主题色</string>

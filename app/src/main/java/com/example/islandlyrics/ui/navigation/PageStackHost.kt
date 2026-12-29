@@ -39,7 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -54,7 +53,6 @@ import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.example.islandlyrics.core.settings.AppPreferences
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -78,11 +76,11 @@ fun <T> PageStackHost(
     val transitionProgress = remember { Animatable(1f) }
     val targetKeys = target.map(key)
     val currentOnPop by rememberUpdatedState(onPop)
-    val scope = rememberCoroutineScope()
     val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
     var latestGestureProgress by remember { mutableFloatStateOf(0f) }
     var latestGestureDirection by remember { mutableFloatStateOf(1f) }
-    var completingBackPop by remember { mutableStateOf(false) }
+    var backStartProgress by remember { mutableStateOf<Float?>(null) }
+    val completingBackPop = backStartProgress != null
     val predictiveBackEnabled = rememberPredictiveBackEnabledState(prefs)
     val animationMode = rememberPredictiveBackAnimationModeState(prefs)
     val animationStyle = rememberPredictiveBackAnimationStyleState(prefs)
@@ -117,13 +115,13 @@ fun <T> PageStackHost(
     val gestureProgress = gestureState?.latestEvent?.progress ?: 0f
     val gestureEdge = gestureState?.latestEvent?.swipeEdge ?: 0
 
-    LaunchedEffect(targetKeys) {
+    // Only this effect drives the animation. A second back must not cancel a running pop.
+    LaunchedEffect(targetKeys, backStartProgress) {
         // A layout change can replace the pages underneath the top page.
         // Only a shared prefix represents a push or a pop.
         val commonSize = minOf(target.size, displayedStack.size)
         val samePrefix = (0 until commonSize).all { key(displayedStack[it]) == targetKeys[it] }
         if (samePrefix && target.size > displayedStack.size) {
-            completingBackPop = false
             displayedStack = target
             transitionProgress.snapTo(0f)
             transitionProgress.animateTo(
@@ -132,6 +130,7 @@ fun <T> PageStackHost(
             )
         } else {
             if (samePrefix && target.size < displayedStack.size) {
+                backStartProgress?.let { transitionProgress.snapTo(it) }
                 transitionProgress.animateTo(
                     targetValue = 0f,
                     animationSpec = spatialMotionSpec ?: pageStackTween(durationMillis = 380)
@@ -140,8 +139,9 @@ fun <T> PageStackHost(
             // Replace the entire stack, also finishing a cancelled pop back to the same keys.
             displayedStack = target
             transitionProgress.snapTo(1f)
-            completingBackPop = false
         }
+        backStartProgress = null
+        latestGestureDirection = 1f
     }
     LaunchedEffect(gestureProgress) {
         latestGestureProgress = gestureProgress
@@ -154,16 +154,18 @@ fun <T> PageStackHost(
 
     NavigationBackHandler(
         state = navEventState,
-        isBackEnabled = displayedStack.isNotEmpty(),
+        isBackEnabled = target.isNotEmpty(),
+        onBackCancelled = {
+            latestGestureProgress = 0f
+            latestGestureDirection = 1f
+        },
         onBackCompleted = {
-            scope.launch {
-                completingBackPop = true
-                val startProgress = if (predictiveBackEnabled) {
+            if (backStartProgress == null && displayedStack.size <= target.size) {
+                backStartProgress = if (predictiveBackEnabled) {
                     (1f - latestGestureProgress).coerceIn(0f, 1f)
                 } else {
                     1f
                 }
-                transitionProgress.snapTo(startProgress)
                 currentOnPop()
             }
         }
