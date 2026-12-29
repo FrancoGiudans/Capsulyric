@@ -79,10 +79,17 @@ object ThemeHelper {
 
     fun isPureBlackEnabled(context: Context): Boolean {
         return if (isMiuixEnabled(context)) {
-            prefs(context).getBoolean(KEY_MIUIX_PURE_BLACK, false)
+            getMiuixPureBlack(prefs(context))
         } else {
             getMaterialPureBlack(context)
         }
+    }
+
+    internal fun getMiuixPureBlack(prefs: SharedPreferences): Boolean = try {
+        prefs.getBoolean(KEY_MIUIX_PURE_BLACK, false)
+    } catch (_: ClassCastException) {
+        // Older backups could store this preference as a string or number.
+        false
     }
 
     // Setters

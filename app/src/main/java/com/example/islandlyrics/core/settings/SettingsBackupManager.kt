@@ -44,8 +44,12 @@ import com.example.islandlyrics.integration.scrobble.readListeningManifest
 import com.example.islandlyrics.lyrics.cache.OnlineLyricCacheStore
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsDisplayConfig
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsNeighborAlignment
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRecovery
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsStyleStore
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
+import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.ui.overlay.superisland.config.SuperIslandPreferenceMigration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -797,7 +801,7 @@ object SettingsBackupManager {
         var ordinaryPreferenceWritten = false
         var restoredLastFmEnabled: Boolean? = null
         var hasListeningSyncEnabled = false
-        val restoredLineKeys = mutableSetOf<String>()
+        val restoredLines = mutableMapOf<String, Any?>()
         var invalidLineValue = false
         var availableParserJson: String? = null
         var importedParserJson: String? = null
@@ -820,7 +824,7 @@ object SettingsBackupManager {
                 }
             } else if (applyValue(editor, key, value)) {
                 count += 1
-                if (key in floatingLineKeys) restoredLineKeys += key
+                if (key in floatingLineKeys) restoredLines[key] = value
                 if (key != PREF_PARSER_RULE_TEMPLATE) ordinaryPreferenceWritten = true
                 if (key == AppPreferences.Keys.LISTENING_SYNC_ENABLED) {
                     hasListeningSyncEnabled = true
@@ -894,13 +898,9 @@ object SettingsBackupManager {
         if (restoredLastFmEnabled == true && !hasListeningSyncEnabled) {
             editor.putBoolean(AppPreferences.Keys.LISTENING_SYNC_ENABLED, true)
         }
-        // Let the normal preference reader migrate the backup in isolation. A newer local primary
-        // or priority list would otherwise override the imported choices before duplicate removal.
-        // A malformed modern backup must not be mistaken for a legacy line selection.
-        if (!invalidLineValue && restoredLineKeys.isNotEmpty() &&
-            FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE !in restoredLineKeys
-        ) {
-            (floatingLineKeys - restoredLineKeys).forEach { editor.remove(it) }
+        // A malformed modern selection must not trigger legacy migration.
+        if (!invalidLineValue) {
+            obsoleteFloatingLineKeys(restoredLines).forEach { editor.remove(it) }
         }
         editor.apply()
 
@@ -1194,6 +1194,20 @@ object SettingsBackupManager {
         prefsJson.put(AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE, wrapValue(style.preferenceValue))
     }
 
+    // Only successfully restored choices can supersede local lines. A switch alone cannot.
+    internal fun obsoleteFloatingLineKeys(restored: Map<String, Any?>): Set<String> {
+        if (FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE in restored) return emptySet()
+        val secondary = restored[FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES]
+        if (secondary != null) {
+            // Original and None are modern second-line choices, never legacy priorities.
+            val mode = FloatingLyricsTextMode.parseSecondary(unwrapStringValue(secondary))
+            if (SecondaryTextMode.from(mode?.value) == null) return emptySet()
+        } else if (FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE !in restored) {
+            return emptySet()
+        }
+        return floatingLineKeys - restored.keys
+    }
+
     // Validate both the wrapper and its payload before the generic importer can coerce either.
     internal fun validatedFloatingValue(key: String, raw: Any?): Any? {
         val wrapper = raw as? JSONObject
@@ -1217,10 +1231,20 @@ object SettingsBackupManager {
             "boolean" -> value as? Boolean
             "int" -> value as? Int
             "float" -> (value as? Number)?.toFloat()?.takeIf { it in FloatingLyricsStyleStore.TEXT_SIZE_RANGE }
-            "string" -> value as? String
+            "string" -> (value as? String)?.takeIf { text ->
+                when (key) {
+                    FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE -> FloatingLyricsDisplayConfig.parseLegacyLines(text) != null
+                    FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE -> FloatingLyricsTextMode.parsePrimary(text) != null
+                    FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES -> FloatingLyricsTextMode.parseSecondary(text) != null
+                    FloatingLyricsDisplayConfig.KEY_NEIGHBOR_ALIGNMENT -> FloatingLyricsNeighborAlignment.entries.any { it.value == text }
+                    FloatingLyricsVisibility.RECOVERY -> FloatingLyricsRecovery.entries.any { it.value == text }
+                    else -> false
+                }
+            }
             "string_set" -> {
                 val array = value as? JSONArray ?: return null
-                if ((0 until array.length()).any { array.opt(it) !is String }) return null
+                val modes = (0 until array.length()).mapTo(mutableSetOf()) { array.opt(it) as? String ?: return null }
+                if (FloatingLyricsDisplayConfig.parseLegacyLines(modes) == null) return null
                 wrapper ?: JSONObject().put("type", type).put("value", array)
             }
             else -> null
@@ -1259,6 +1283,10 @@ object SettingsBackupManager {
                 else -> return false
             }
             editor.putBoolean(key, enabled)
+            return true
+        }
+        if (key == AppPreferences.Keys.MIUIX_THEME_PURE_BLACK) {
+            editor.putBoolean(key, unwrapBooleanValue(rawValue) ?: return false)
             return true
         }
         if (key == AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE) {
@@ -1561,6 +1589,12 @@ object SettingsBackupManager {
         return obj.optString("name", fallback)
             .takeUnless { it.isBlank() || it == "null" }
             ?: fallback
+    }
+
+    internal fun unwrapBooleanValue(rawValue: Any?): Boolean? {
+        if (rawValue !is JSONObject) return rawValue as? Boolean
+        if (rawValue.opt("type") != "boolean") return null
+        return rawValue.opt("value") as? Boolean
     }
 
     /**

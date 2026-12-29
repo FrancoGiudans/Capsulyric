@@ -351,6 +351,62 @@ class FloatingLyricsDisplayConfigTest {
     }
 
     @Test
+    fun floatingBackupRejectsUnknownModesInFlatAndWrappedValues() {
+        val invalid = listOf(
+            FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE to "invalid_mode",
+            FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE to " , + ",
+            FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE to NONE.value,
+            FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE to NEXT_LYRIC.value,
+            FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES to "unknown,invalid",
+            FloatingLyricsDisplayConfig.KEY_NEIGHBOR_ALIGNMENT to "left",
+            FloatingLyricsVisibility.RECOVERY to "broken"
+        )
+        for ((key, value) in invalid) {
+            assertNull(SettingsBackupManager.validatedFloatingValue(key, value))
+            val wrapped = JSONObject().put("type", "string").put("value", value)
+            assertNull(SettingsBackupManager.validatedFloatingValue(key, wrapped))
+        }
+        val legacy = FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE
+        for (array in listOf(JSONArray(), JSONArray().put("invalid_mode"))) {
+            assertNull(SettingsBackupManager.validatedFloatingValue(legacy, array))
+            val wrapped = JSONObject().put("type", "string_set").put("value", array)
+            assertNull(SettingsBackupManager.validatedFloatingValue(legacy, wrapped))
+        }
+    }
+
+    @Test
+    fun floatingBackupKeepsCurrentChoicesAndParsableLegacyFormats() {
+        fun accepts(key: String, value: String) {
+            assertEquals(value, SettingsBackupManager.validatedFloatingValue(key, value))
+        }
+        FloatingLyricsTextMode.primaryOptions.forEach { accepts(FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE, it.value) }
+        FloatingLyricsTextMode.entries.forEach { accepts(FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES, it.value) }
+        FloatingLyricsNeighborAlignment.entries.forEach { accepts(FloatingLyricsDisplayConfig.KEY_NEIGHBOR_ALIGNMENT, it.value) }
+        FloatingLyricsRecovery.entries.forEach { accepts(FloatingLyricsVisibility.RECOVERY, it.value) }
+        for (value in listOf("single_line", "neighbor_line", "translation", "translation,", "translation+romanization")) {
+            accepts(FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE, value)
+        }
+        accepts(FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES, "unknown,romanization,translation")
+    }
+
+    @Test
+    fun onlyLegacyLineSelectionsClearSupersededLocalChoices() {
+        val primary = FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE
+        val secondary = FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES
+        val legacy = FloatingLyricsDisplayConfig.KEY_DISPLAY_MODE
+        val show = FloatingLyricsDisplayConfig.KEY_SHOW_NEIGHBOR_LINE
+        fun cleared(vararg fields: Pair<String, Any>) = SettingsBackupManager.obsoleteFloatingLineKeys(mapOf(*fields))
+
+        assertTrue(cleared(show to true).isEmpty())
+        assertTrue(cleared(secondary to ORIGINAL.value).isEmpty())
+        assertTrue(cleared(secondary to NONE.value).isEmpty())
+        assertTrue(cleared(primary to ROMANIZATION.value, secondary to TRANSLATION.value).isEmpty())
+        assertEquals(setOf(primary, secondary, show), cleared(legacy to "translation,"))
+        val priorities = JSONObject().put("type", "string").put("value", "unknown,translation,next_lyric")
+        assertEquals(setOf(primary, legacy), cleared(secondary to priorities, show to false))
+    }
+
+    @Test
     fun textSizeUsesTheSameBoundsForBackupsStoredStylesAndAdjustments() {
         val key = FloatingLyricsStyleStore.KEY_TEXT_SIZE
         val values = mutableMapOf<String, Any>()
@@ -388,7 +444,7 @@ internal fun floatingPreferences(values: MutableMap<String, Any>): SharedPrefere
     val loader = SharedPreferences::class.java.classLoader
     val editor = Proxy.newProxyInstance(loader, arrayOf(SharedPreferences.Editor::class.java)) { proxy, method, args ->
         when (method.name) {
-            "putString", "putBoolean", "putFloat", "putInt" -> { values[args!![0] as String] = args[1]; proxy }
+            "putString", "putStringSet", "putBoolean", "putFloat", "putInt" -> { values[args!![0] as String] = args[1]; proxy }
             "remove" -> { values.remove(args!![0]); proxy }
             "apply" -> null
             else -> error(method.name)

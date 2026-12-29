@@ -97,7 +97,7 @@ fun MiuixAppTheme(
     var isDynamicColor by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_DYNAMIC_COLOR, false)) }
     var followSystem by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)) }
     var forceDark by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_DARK_MODE, false)) }
-    var pureBlack by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.MIUIX_THEME_PURE_BLACK, false)) }
+    var pureBlack by remember { mutableStateOf(ThemeHelper.getMiuixPureBlack(prefs)) }
     var cardBlurEnabled by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)) }
     var miuixMaterialStyle by remember { mutableStateOf(AppPreferences.miuixMaterialStyle(prefs)) }
     var blurEdgeHighlightEnabled by remember {
@@ -125,7 +125,7 @@ fun MiuixAppTheme(
                 AppPreferences.Keys.THEME_DYNAMIC_COLOR -> isDynamicColor = prefs.getBoolean(AppPreferences.Keys.THEME_DYNAMIC_COLOR, false)
                 AppPreferences.Keys.THEME_FOLLOW_SYSTEM -> followSystem = prefs.getBoolean(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)
                 AppPreferences.Keys.THEME_DARK_MODE -> forceDark = prefs.getBoolean(AppPreferences.Keys.THEME_DARK_MODE, false)
-                AppPreferences.Keys.MIUIX_THEME_PURE_BLACK -> pureBlack = prefs.getBoolean(AppPreferences.Keys.MIUIX_THEME_PURE_BLACK, false)
+                AppPreferences.Keys.MIUIX_THEME_PURE_BLACK -> pureBlack = ThemeHelper.getMiuixPureBlack(prefs)
                 AppPreferences.Keys.CARD_BLUR_ENABLED -> cardBlurEnabled = prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)
                 AppPreferences.Keys.MIUIX_MATERIAL_STYLE -> miuixMaterialStyle = AppPreferences.miuixMaterialStyle(prefs)
                 LabFeatureManager.KEY_MIUIX_BLUR_EDGE_HIGHLIGHT_ENABLED -> {
