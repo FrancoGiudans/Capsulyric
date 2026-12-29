@@ -11,6 +11,48 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class OnlineLyricPresentationProcessorTest {
+    private fun track(vararg texts: String) = OnlineLyricFetcher.LyricResult(
+        api = "QQMusic",
+        lyrics = texts.joinToString("\n"),
+        parsedLines = texts.mapIndexed { i, text -> LyricLine(i * 1000L, (i + 1) * 1000L, text) },
+        hasSyllable = false,
+        provider = OnlineLyricProvider.QQMusic
+    )
+
+    @Test
+    fun detectionIsOptionalAndIndependentOfCreditVisibility() {
+        val result = track("作曲：张三", "制作人：李四", "純音樂，請欣賞！", "纯音乐, 请您欣赏")
+        val rule = ParserRule(packageName = "test.pkg")
+        for (filter in listOf(true, false)) {
+            val detected = OnlineLyricPresentationProcessor.prepare(
+                result, rule, filterInfoLines = filter, detectInstrumental = true
+            )
+            assertEquals(true, detected.instrumental)
+            assertEquals(emptyList<LyricLine>(), detected.lines)
+            assertEquals(listOf("作曲：张三", "制作人：李四"), detected.productionCredits)
+            assertEquals(listOf("张三"), detected.writers)
+        }
+        val restored = OnlineLyricPresentationProcessor.prepare(result, rule, filterInfoLines = false)
+        assertEquals(false, restored.instrumental)
+        assertEquals(4, restored.lines.size)
+    }
+
+    @Test
+    fun requireExplicitNoticesAndRejectMixedLyrics() {
+        fun detect(vararg texts: String) = OnlineLyricPresentationProcessor.prepare(
+            track(*texts), ParserRule(packageName = "test.pkg"), detectInstrumental = true
+        ).instrumental
+        assertEquals(true, detect("纯音乐，请欣赏"))
+        assertEquals(true, detect("此歌曲为没有填词的纯音乐，请您欣赏"))
+        assertEquals(true, detect("[INSTRUMENTAL]"))
+        assertEquals(true, detect("インストゥルメンタル"))
+        assertEquals(false, detect("纯音乐，请欣赏", "山间的风"))
+        assertEquals(false, detect("我喜欢纯音乐"))
+        assertEquals(false, detect("No lyrics"))
+        assertEquals(false, detect("作曲：张三"))
+        assertEquals(false, detect("♪♪"))
+        assertEquals(false, detect())
+    }
 
     @Test
     fun runsSidecarFilterInfoFilterAndDuetAlignerInOrderWithoutMutatingInput() {

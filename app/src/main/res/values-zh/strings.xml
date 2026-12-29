@@ -77,6 +77,8 @@
     <string name="settings_home_progress_color_desc">为首页播放卡片中的进度条应用自定义着色。</string>
     <string name="settings_filter_online_lyric_info_lines">过滤在线歌词多余信息</string>
     <string name="settings_filter_online_lyric_info_lines_desc">自动隐藏开头或结尾的歌名、作词作曲、制作人员及版权声明，并提取词曲作者</string>
+    <string name="settings_detect_instrumental">自动识别纯音乐</string>
+    <string name="settings_detect_instrumental_desc">在线歌词正文只有“纯音乐，请欣赏”等提示时，按无歌词处理。不会修改手动标记。</string>
     <string name="lyrics_playback_show_controls">显示播放控件</string>
     <string name="lyrics_playback_volume">媒体音量</string>
     <string name="lyrics_playback_toggle_orientation">切换横竖屏</string>
@@ -100,6 +102,7 @@
     <string name="oled_clock_secondary_text_both">翻译与拼音歌词</string>
     <string name="oled_clock_secondary_text_none">不显示</string>
     <string name="main_instrumental_marked">已标记为纯音乐</string>
+    <string name="main_instrumental_detected">已识别为纯音乐</string>
     <string name="online_lyric_rematch_entry">重新匹配在线歌词</string>
     <string name="online_lyric_rematch_entry_short">重新匹配</string>
     <string name="main_waiting_for_lyrics">正在等待歌词同步...</string>
@@ -219,7 +222,7 @@
     <string name="settings_link_parser_rules_scrobble">播放器解析规则（配置 Scrobble 打卡）</string>
     <string name="settings_core_header">核心</string>
     <string name="settings_display_appearance_header">显示与外观</string>
-    <string name="settings_lyrics_sources_header">歌词与音源</string>
+    <string name="settings_lyrics_sources_header">歌词源</string>
     <string name="settings_players_services_header">播放器</string>
     <string name="settings_data_backup_header">数据与备份</string>
     <string name="settings_permissions_header">权限</string>
@@ -846,7 +849,7 @@
     <string name="faq_q_add_rule">Q：如何为我的音乐软件添加解析规则？</string>
     <string name="faq_a_add_rule">A：打开<b>解析规则 → 添加音乐应用</b>，核对包名，启用需要的歌词源并保存。若使用媒体通知歌词，还要在播放器中开启通知栏或车载蓝牙歌词，按通知里歌名和歌手的排列设置分隔符与顺序。</string>
     <string name="faq_q_local">Q：如何使用本地 LRC 歌词？</string>
-    <string name="faq_a_local">A：在<b>设置 → 歌词与音源 → 本地歌词 → 添加目录</b>中选择存放 .lrc 文件的文件夹并授权。然后打开该播放器的解析规则，启用<b>本地 LRC 文件</b>。</string>
+    <string name="faq_a_local">A：在<b>设置 → 歌词源 → 本地歌词 → 添加目录</b>中选择存放 .lrc 文件的文件夹并授权。然后打开该播放器的解析规则，启用<b>本地 LRC 文件</b>。</string>
     <string name="faq_q_privacy">Q：在哪里可以再看首次启动时的隐私声明？</string>
     <string name="faq_a_privacy">A：打开<b>设置 → 关于 Capsulyric → 隐私声明</b>。摘要可离线阅读，底部的完整隐私政策链接会在浏览器中打开。</string>
     <string name="faq_q_island_modes">Q：目前支持的歌词岛方案及其环境要求？</string>
@@ -854,13 +857,13 @@
     <string name="faq_q_config_online_lyrics">Q：如何配置在线歌词？</string>
     <string name="faq_a_config_online_lyrics">A：关闭<b>完全离线模式</b>，在播放器的解析规则中开启<b>使用在线歌词 API</b>。若提示冲突，选择<b>关闭媒体通知歌词</b>，选择“保持现有设置”会取消开启在线歌词。点击歌词源右侧箭头可配置“智能获取”，关闭后可调整来源优先级。</string>
     <string name="faq_q_online_match_wrong">Q：为什么在线歌词搜索到的结果不对？</string>
-    <string name="faq_a_online_match_wrong">A：歌手缺失或 Live、Remix 等版本信息都可能影响匹配。播放这首歌，进入<b>设置 → 歌词与音源 → 在线歌词重匹配</b>，修正歌名或歌手后点<b>重新匹配</b>。使用 Miuix 界面时，直接点当前播放卡片上的歌名或歌手即可编辑。</string>
+    <string name="faq_a_online_match_wrong">A：歌手缺失或 Live、Remix 等版本信息都可能影响匹配。播放这首歌，进入<b>设置 → 歌词源 → 在线歌词重匹配</b>，修正歌名或歌手后点<b>重新匹配</b>。使用 Miuix 界面时，直接点当前播放卡片上的歌名或歌手即可编辑。</string>
     <string name="faq_q_online_match_no_change">Q：为什么我修改了自定义匹配信息后，歌词还是没变化？</string>
     <string name="faq_a_online_match_no_change">A：编辑后要点<b>重新匹配</b>才会重新联网搜索。结果仍不对时，可查看其他来源的歌词。若原文正确，只需补充翻译或拼音，点<b>匹配翻译/拼音歌词</b>。</string>
     <string name="faq_q_clear_online_cache">Q：如何清理在线歌词缓存？</string>
     <string name="faq_a_clear_online_cache">A：打开<b>设置 → 数据与备份 → 缓存管理</b>。长按一首歌进入多选，可删除或导出选中的歌词。要移除全部歌词缓存，点<b>清空歌词缓存</b>。图片缓存可单独清理。</string>
     <string name="faq_q_access_diagnostics">Q：在哪里重新匹配歌词或管理缓存？</string>
-    <string name="faq_a_access_diagnostics">A：<b>设置 → 歌词与音源 → 在线歌词重匹配</b>，开启“完全离线模式”后该入口会隐藏。\n\n<b>设置 → 数据与备份 → 缓存管理</b>，离线时也可使用。</string>
+    <string name="faq_a_access_diagnostics">A：<b>设置 → 歌词源 → 在线歌词重匹配</b>，开启“完全离线模式”后该入口会隐藏。\n\n<b>设置 → 数据与备份 → 缓存管理</b>，离线时也可使用。</string>
     <string name="faq_q_offline_mode_online_lyrics">Q：完全离线模式会影响在线歌词吗？</string>
     <string name="faq_a_offline_mode_online_lyrics">A：会。开启<b>“完全离线模式”</b>后，所有在线歌词请求都会被禁用，同时也不会检查更新或加载其他需要联网的内容。\n\n
 如果你需要使用在线歌词，请先关闭“完全离线模式”。\n\n开启本机记录并完成播放器授权后，完全离线模式下仍可记录和查看本机听歌记录。</string>

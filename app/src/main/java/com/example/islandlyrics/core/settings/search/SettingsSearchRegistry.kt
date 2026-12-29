@@ -226,6 +226,17 @@ object SettingsSearchRegistry {
             )
         ),
         SettingsSearchItem(
+            id = "pref_detect_instrumental",
+            titleRes = R.string.settings_detect_instrumental,
+            summaryRes = R.string.settings_detect_instrumental_desc,
+            breadcrumbResList = listOf(R.string.settings_lyrics_sources_header),
+            keywords = listOf("纯音乐", "純音樂", "请欣赏", "instrumental"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.MAIN_SETTINGS,
+                targetItemKey = "key_detect_instrumental"
+            )
+        ),
+        SettingsSearchItem(
             id = "page_online_rematch",
             titleRes = R.string.online_lyric_rematch_title,
             summaryRes = R.string.online_lyric_rematch_settings_desc,

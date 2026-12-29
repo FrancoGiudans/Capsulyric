@@ -246,7 +246,7 @@ internal fun MiuixSettingsScreen(
         val key = mainSettingHighlightKey
         if (key != null) {
             val cardIndex = when (key) {
-                "key_filter_online_lyric_info_lines" -> 4
+                "key_filter_online_lyric_info_lines", "key_detect_instrumental" -> 4
                 "key_recommend_media_app", "key_new_playing_app_alert" -> 6
                 "key_language", "key_hide_recents", "key_hide_launcher" -> 12
                 else -> null
@@ -1075,6 +1075,19 @@ internal fun MiuixSettingsScreen(
                         onCheckedChange = {
                             filterOnlineLyricInfoLines = it
                             prefs.edit { putBoolean(AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES, it) }
+                        }
+                    )
+                    var detectInstrumental by remember {
+                        mutableStateOf(AppPreferences.isInstrumentalDetectionEnabled(prefs))
+                    }
+                    SuperSwitch(
+                        title = stringResource(R.string.settings_detect_instrumental),
+                        summary = stringResource(R.string.settings_detect_instrumental_desc),
+                        checked = detectInstrumental,
+                        modifier = mainSettingModifier("key_detect_instrumental"),
+                        onCheckedChange = {
+                            detectInstrumental = it
+                            prefs.edit { putBoolean(AppPreferences.Keys.DETECT_INSTRUMENTAL, it) }
                         }
                     )
                 }

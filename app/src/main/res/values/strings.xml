@@ -77,6 +77,8 @@
     <string name="settings_home_progress_color_desc">Customize the color of the progress bar on the home playback card.</string>
     <string name="settings_filter_online_lyric_info_lines">Filter extra info in online lyrics</string>
     <string name="settings_filter_online_lyric_info_lines_desc">Hide leading or trailing credits, titles, and copyright lines while extracting songwriter info.</string>
+    <string name="settings_detect_instrumental">Detect instrumental tracks</string>
+    <string name="settings_detect_instrumental_desc">Treat online lyrics containing only an instrumental notice as missing lyrics. Manual tags stay unchanged.</string>
     <string name="lyrics_playback_show_controls">Show playback controls</string>
     <string name="lyrics_playback_volume">Media volume</string>
     <string name="lyrics_playback_toggle_orientation">Switch orientation</string>
@@ -100,6 +102,7 @@
     <string name="oled_clock_secondary_text_both">Translation &amp; Romanization</string>
     <string name="oled_clock_secondary_text_none">Hidden</string>
     <string name="main_instrumental_marked">Marked as instrumental</string>
+    <string name="main_instrumental_detected">Detected as instrumental</string>
     <string name="online_lyric_rematch_entry">Rematch Online Lyrics</string>
     <string name="online_lyric_rematch_entry_short">Rematch Lyrics</string>
     <string name="main_waiting_for_lyrics">Waiting for lyrics...</string>
@@ -207,7 +210,7 @@
     <string name="settings_link_parser_rules_scrobble">Music Player Rules (Scrobble setup)</string>
     <string name="settings_core_header">Core</string>
     <string name="settings_display_appearance_header">Display &amp; Appearance</string>
-    <string name="settings_lyrics_sources_header">Lyrics &amp; Sources</string>
+    <string name="settings_lyrics_sources_header">Lyrics Sources</string>
     <string name="settings_players_services_header">Players</string>
     <string name="settings_data_backup_header">Data &amp; Backup</string>
     <string name="settings_permissions_header">Permissions</string>
@@ -923,7 +926,7 @@
     <string name="faq_q_add_rule">Q: How to add parser rules for my music app?</string>
     <string name="faq_a_add_rule">A: Open <b>Rules → Add Music App</b>. Check the package name, enable the source your player uses and save. For notification lyrics, also enable them in the player and match the separator and field order to its notification.</string>
     <string name="faq_q_local">Q: How do I use local LRC files?</string>
-    <string name="faq_a_local">A: Go to <b>Settings → Lyrics &amp; Sources → Local Lyrics → Add Directory</b> and allow access to the folder containing your .lrc files. Enable <b>Local LRC Files</b> in the player rule.</string>
+    <string name="faq_a_local">A: Go to <b>Settings → Lyrics Sources → Local Lyrics → Add Directory</b> and allow access to the folder containing your .lrc files. Enable <b>Local LRC Files</b> in the player rule.</string>
     <string name="faq_q_privacy">Q: Where can I read the privacy notice again?</string>
     <string name="faq_a_privacy">A: Open <b>Settings → About Capsulyric → Privacy notice</b>. The summary works offline. The full policy opens in your browser.</string>
     <string name="faq_q_island_modes">Q: Supported Dynamic Island Solutions and Requirements?</string>
@@ -931,13 +934,13 @@
     <string name="faq_q_config_online_lyrics">Q: How do I configure online lyrics?</string>
     <string name="faq_a_config_online_lyrics">A: Disable <b>Full Offline Mode</b>. In the player rule, turn on <b>Use Online Lyrics API</b>. If prompted, choose <b>Turn off notification lyrics</b>. Choosing Keep current setting cancels the change. Open the arrow next to the source to configure Smart lyric selection or provider order.</string>
     <string name="faq_q_online_match_wrong">Q: Why are the online lyric search results incorrect?</string>
-    <string name="faq_a_online_match_wrong">A: Check for missing artist names or version labels such as Live or Remix. While the song plays, open <b>Settings → Lyrics &amp; Sources → Online Lyrics Rematch</b>. Edit the title or artist and tap <b>Rematch</b>. In Miuix, tap the title or artist on the current track card to edit it.</string>
+    <string name="faq_a_online_match_wrong">A: Check for missing artist names or version labels such as Live or Remix. While the song plays, open <b>Settings → Lyrics Sources → Online Lyrics Rematch</b>. Edit the title or artist and tap <b>Rematch</b>. In Miuix, tap the title or artist on the current track card to edit it.</string>
     <string name="faq_q_online_match_no_change">Q: Why did the lyrics not change after I edited the custom match info?</string>
     <string name="faq_a_online_match_no_change">A: Editing alone does not start a search. Tap <b>Rematch</b> to search online again. Check other sources if the result is still wrong. For translation or romanization only, use <b>Match Translation/Romanization</b>.</string>
     <string name="faq_q_clear_online_cache">Q: How do I clear the online lyric cache?</string>
     <string name="faq_a_clear_online_cache">A: Open <b>Settings → Data &amp; Backup → Cache Management</b>. Long-press a song, select any others and tap delete or export. Use <b>Clear Lyric Cache</b> to remove all cached lyrics. Images are managed separately.</string>
     <string name="faq_q_access_diagnostics">Q: Where are rematching and cache management?</string>
-    <string name="faq_a_access_diagnostics">A: <b>Settings → Lyrics &amp; Sources → Online Lyrics Rematch</b> is hidden in Full Offline Mode.\n\n<b>Settings → Data &amp; Backup → Cache Management</b> is also available offline.</string>
+    <string name="faq_a_access_diagnostics">A: <b>Settings → Lyrics Sources → Online Lyrics Rematch</b> is hidden in Full Offline Mode.\n\n<b>Settings → Data &amp; Backup → Cache Management</b> is also available offline.</string>
     <string name="faq_q_offline_mode_online_lyrics">Q: Does Full Offline Mode affect online lyrics?</string>
     <string name="faq_a_offline_mode_online_lyrics">A: Yes. After <b>"Full Offline Mode"</b> is enabled, all online lyric requests are disabled. Update checks and other network-dependent content are also blocked.\n\n
 If you want to use online lyrics, please turn off Full Offline Mode first.\n\nOn-device listening history can still record and be viewed in Full Offline Mode after you enable it and allow a player.</string>

@@ -77,6 +77,8 @@
     <string name="settings_home_progress_color_desc">ホーム画面の再生カードの進捗バーにカスタムカラーを適用します。</string>
     <string name="settings_filter_online_lyric_info_lines">オンライン歌詞の余分な情報を除外</string>
     <string name="settings_filter_online_lyric_info_lines_desc">先頭や末尾の曲名・クレジット・著作権表示を自動的に隠し、作詞作曲者を抽出します</string>
+    <string name="settings_detect_instrumental">インスト曲を自動判定</string>
+    <string name="settings_detect_instrumental_desc">オンライン歌詞の本文がインスト曲の案内だけの場合、歌詞なしとして扱います。手動の設定は変更しません。</string>
     <string name="lyrics_playback_show_controls">再生コントロールを表示</string>
     <string name="lyrics_playback_volume">メディアの音量</string>
     <string name="lyrics_playback_toggle_orientation">画面の向きを切り替え</string>
@@ -100,6 +102,7 @@
     <string name="oled_clock_secondary_text_both">翻訳とローマ字</string>
     <string name="oled_clock_secondary_text_none">表示しない</string>
     <string name="main_instrumental_marked">インストゥルメンタルとしてマーク済み</string>
+    <string name="main_instrumental_detected">インストゥルメンタルとして検出済み</string>
     <string name="online_lyric_rematch_entry">オンライン歌詞を再検索</string>
     <string name="online_lyric_rematch_entry_short">再検索</string>
     <string name="main_waiting_for_lyrics">歌詞の同期を待機中...</string>
@@ -219,7 +222,7 @@
     <string name="settings_link_parser_rules_scrobble">プレイヤー解析ルール（Scrobble設定）</string>
     <string name="settings_core_header">コア</string>
     <string name="settings_display_appearance_header">表示と外観</string>
-    <string name="settings_lyrics_sources_header">歌詞とソース</string>
+    <string name="settings_lyrics_sources_header">歌詞ソース</string>
     <string name="settings_players_services_header">プレーヤー</string>
     <string name="settings_data_backup_header">データとバックアップ</string>
     <string name="settings_permissions_header">権限</string>
@@ -846,7 +849,7 @@
     <string name="faq_q_add_rule">Q：音楽アプリのパーサールールを追加するには？</string>
     <string name="faq_a_add_rule">A：<b>ルール → 音楽アプリを追加</b>でパッケージ名を確認し、使う歌詞ソースを有効にして保存します。通知から取得する場合はプレイヤー側でも通知や車載 Bluetooth の歌詞を有効にし、通知に合わせて曲名とアーティストの順序や区切り文字を設定します。</string>
     <string name="faq_q_local">Q：端末内の LRC ファイルを使うには？</string>
-    <string name="faq_a_local">A：<b>設定 → 歌詞とソース → ローカル歌詞 → ディレクトリを追加</b>で .lrc ファイルがあるフォルダへのアクセスを許可し、プレイヤーの解析ルールで<b>ローカルLRCファイル</b>を有効にします。</string>
+    <string name="faq_a_local">A：<b>設定 → 歌詞ソース → ローカル歌詞 → ディレクトリを追加</b>で .lrc ファイルがあるフォルダへのアクセスを許可し、プレイヤーの解析ルールで<b>ローカルLRCファイル</b>を有効にします。</string>
     <string name="faq_q_privacy">Q：初回起動時のプライバシー説明をもう一度読むには？</string>
     <string name="faq_a_privacy">A：<b>設定 → Capsulyric について → プライバシーについて</b>で概要をオフラインでも読めます。末尾のリンクからブラウザで全文を開けます。</string>
     <string name="faq_q_island_modes">Q：対応している歌詞アイランド方式と動作環境は？</string>
@@ -854,13 +857,13 @@
     <string name="faq_q_config_online_lyrics">Q：オンライン歌詞を設定するには？</string>
     <string name="faq_a_config_online_lyrics">A：<b>完全オフラインモード</b>をオフにし、プレイヤーの解析ルールで<b>オンライン歌詞APIを使用</b>をオンにします。競合した場合は<b>通知歌詞をオフにする</b>を選びます。「現在の設定を保持」では変更が取り消されます。ソース右側の矢印から「スマート歌詞選択」をオフにすると優先順位を変更できます。</string>
     <string name="faq_q_online_match_wrong">Q：オンライン歌詞の検索結果が一致しない場合は？</string>
-    <string name="faq_a_online_match_wrong">A：アーティスト名の欠落や Live、Remix などの表記が原因になることがあります。曲を再生し、<b>設定 → 歌詞とソース → オンライン歌詞の再検索</b>で曲名かアーティスト名を修正して<b>再検索</b>を押します。Miuix では再生中のカードの曲名やアーティスト名をタップして編集します。</string>
+    <string name="faq_a_online_match_wrong">A：アーティスト名の欠落や Live、Remix などの表記が原因になることがあります。曲を再生し、<b>設定 → 歌詞ソース → オンライン歌詞の再検索</b>で曲名かアーティスト名を修正して<b>再検索</b>を押します。Miuix では再生中のカードの曲名やアーティスト名をタップして編集します。</string>
     <string name="faq_q_online_match_no_change">Q：カスタム照合情報を変更したのに歌詞が変わらない場合は？</string>
     <string name="faq_a_online_match_no_change">A：編集後に<b>再検索</b>を押すとオンラインで検索し直します。結果が違う場合は他のソースも確認してください。翻訳や読みだけを取得するには<b>翻訳/ローマ字歌詞を照合</b>を使います。</string>
     <string name="faq_q_clear_online_cache">Q：オンライン歌詞キャッシュを削除するには？</string>
     <string name="faq_a_clear_online_cache">A：<b>設定 → データとバックアップ → キャッシュ管理</b>を開きます。曲を長押しすると複数の歌詞を選んで削除またはエクスポートできます。すべて削除するには<b>歌詞キャッシュを消去</b>を押します。画像キャッシュは個別に消去できます。</string>
     <string name="faq_q_access_diagnostics">Q：歌詞の再検索とキャッシュ管理はどこにありますか？</string>
-    <string name="faq_a_access_diagnostics">A：<b>設定 → 歌詞とソース → オンライン歌詞の再検索</b>は「完全オフラインモード」では非表示になります。\n\n<b>設定 → データとバックアップ → キャッシュ管理</b>はオフラインでも利用できます。</string>
+    <string name="faq_a_access_diagnostics">A：<b>設定 → 歌詞ソース → オンライン歌詞の再検索</b>は「完全オフラインモード」では非表示になります。\n\n<b>設定 → データとバックアップ → キャッシュ管理</b>はオフラインでも利用できます。</string>
     <string name="faq_q_offline_mode_online_lyrics">Q：完全オフラインモードはオンライン歌詞に影響しますか？</string>
     <string name="faq_a_offline_mode_online_lyrics">A：はい。<b>「完全オフラインモード」</b>を有効にすると、すべてのオンライン歌詞リクエストが無効化され、アップデート確認や通信を伴う機能もブロックされます。\n\n
 オンライン歌詞を使用したい場合は、まず完全オフラインモードを無効にしてください。\n\n端末への記録を有効にしてプレーヤーを許可すれば、完全オフラインモードでも再生履歴の記録と閲覧ができます。</string>

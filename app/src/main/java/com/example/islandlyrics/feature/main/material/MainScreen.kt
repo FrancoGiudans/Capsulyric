@@ -218,6 +218,8 @@ internal fun MainScreen(
     val repoPlaying by repo.isPlaying.observeAsState(false)
     val repoMetadata by repo.liveMetadata.observeAsState()
     val repoLyric by repo.liveLyric.observeAsState()
+    val isDetectedInstrumental = repoLyric?.apiPath == LyricRepository.API_PATH_DETECTED_INSTRUMENTAL &&
+        repoLyric?.sourceApp == repoMetadata?.packageName
     val repoAlbumArt by repo.liveAlbumArt.observeAsState()
     val repoProgress by repo.liveProgress.observeAsState()
     val repoParsedLyrics by repo.liveParsedLyrics.observeAsState()
@@ -545,6 +547,8 @@ internal fun MainScreen(
                                     primarySidecarTimings = previewSidecarTimings,
                                     primaryLyricSource = primaryLyricSourceText,
                                     primaryIsInstrumental = isCurrentTrackInstrumental,
+                                    primaryIsDetectedInstrumental = isDetectedInstrumental,
+                                    primaryProductionCredits = HomeLyricPreviewDisplay.productionCredits(repoParsedLyrics),
                                     primaryHasTimeline = repoParsedLyrics?.lines?.isNotEmpty() == true,
                                     primaryLyricResolveState = repoLyricResolveState,
                                     primaryAlbumArt = repoAlbumArt,
@@ -608,6 +612,8 @@ internal fun MainScreen(
                                 primarySidecarTimings = previewSidecarTimings,
                                 primaryLyricSource = primaryLyricSourceText,
                                 primaryIsInstrumental = isCurrentTrackInstrumental,
+                                primaryIsDetectedInstrumental = isDetectedInstrumental,
+                                primaryProductionCredits = HomeLyricPreviewDisplay.productionCredits(repoParsedLyrics),
                                 primaryHasTimeline = repoParsedLyrics?.lines?.isNotEmpty() == true,
                                 primaryLyricResolveState = repoLyricResolveState,
                                 primaryAlbumArt = repoAlbumArt,
@@ -638,6 +644,8 @@ private fun MaterialSessionPagerSection(
     primarySidecarTimings: LineSidecarTimings?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
+    primaryIsDetectedInstrumental: Boolean,
+    primaryProductionCredits: String,
     primaryHasTimeline: Boolean,
     primaryLyricResolveState: LyricRepository.LyricResolveState,
     primaryAlbumArt: Bitmap?,
@@ -675,6 +683,8 @@ private fun MaterialSessionPagerSection(
                 primarySidecarTimings = if (isPrimary) primarySidecarTimings else null,
                 primaryLyricSource = if (isPrimary) primaryLyricSource else null,
                 primaryIsInstrumental = isPrimary && primaryIsInstrumental,
+                primaryIsDetectedInstrumental = primaryIsDetectedInstrumental,
+                primaryProductionCredits = primaryProductionCredits,
                 primaryHasTimeline = isPrimary && primaryHasTimeline,
                 primaryLyricResolveState = primaryLyricResolveState,
                 primaryAlbumArt = if (isPrimary) primaryAlbumArt else null,
@@ -901,6 +911,8 @@ private fun MediaSessionCard(
     primarySidecarTimings: LineSidecarTimings?,
     primaryLyricSource: String?,
     primaryIsInstrumental: Boolean,
+    primaryIsDetectedInstrumental: Boolean,
+    primaryProductionCredits: String,
     primaryHasTimeline: Boolean,
     primaryLyricResolveState: LyricRepository.LyricResolveState,
     primaryAlbumArt: Bitmap?,
@@ -1169,6 +1181,7 @@ private fun MediaSessionCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         val primaryStatus = when {
+                            isPrimary && primaryIsDetectedInstrumental -> stringResource(R.string.main_instrumental_detected)
                             isPrimary && primaryIsInstrumental -> stringResource(R.string.main_instrumental_marked)
                             isPrimary && !primaryLyricSource.isNullOrBlank() -> {
                                 stringResource(R.string.main_lyric_source_fmt, primaryLyricSource)
@@ -1200,6 +1213,7 @@ private fun MediaSessionCard(
                     modifier = Modifier.onGloballyPositioned { lyricCoordinates = it },
                     emptyText = if (isPrimary) {
                         when {
+                            primaryIsDetectedInstrumental -> primaryProductionCredits
                             primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
                             primaryHasTimeline -> ""
                             primaryLyricResolveState == LyricRepository.LyricResolveState.NOT_FOUND ->

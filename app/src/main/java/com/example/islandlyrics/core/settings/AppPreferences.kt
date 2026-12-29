@@ -131,6 +131,7 @@ object AppPreferences {
         const val MEDIA_CONTROL_PROGRESS_COLOR_SOURCE = "media_control_progress_color_source"
         const val MEDIA_CONTROL_PROGRESS_CUSTOM_COLOR = "media_control_progress_custom_color"
         const val FILTER_ONLINE_LYRIC_INFO_LINES = "filter_online_lyric_info_lines"
+        const val DETECT_INSTRUMENTAL = "detect_instrumental"
         const val THEME_FOLLOW_SYSTEM = "theme_follow_system"
         const val THEME_DARK_MODE = "theme_dark_mode"
         const val THEME_PURE_BLACK = "theme_pure_black"
@@ -415,6 +416,9 @@ object AppPreferences {
 
     fun isOnlineLyricInfoFilterEnabled(prefs: SharedPreferences): Boolean =
         prefs.getBoolean(Keys.FILTER_ONLINE_LYRIC_INFO_LINES, true)
+
+    fun isInstrumentalDetectionEnabled(prefs: SharedPreferences): Boolean =
+        prefs.getBoolean(Keys.DETECT_INSTRUMENTAL, false)
 
     fun isFullscreenPlaybackShowWritersEnabled(prefs: SharedPreferences): Boolean =
         prefs.getBoolean(Keys.FULLSCREEN_PLAYBACK_SHOW_WRITERS, true)

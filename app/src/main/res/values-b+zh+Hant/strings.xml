@@ -77,6 +77,8 @@
     <string name="settings_home_progress_color_desc">為首頁播放卡片中的進度條套用自訂著色。</string>
     <string name="settings_filter_online_lyric_info_lines">過濾線上歌詞多餘資訊</string>
     <string name="settings_filter_online_lyric_info_lines_desc">自動隱藏開頭或結尾的歌名、作詞作曲、製作人員及版權聲明，並提取詞曲作者</string>
+    <string name="settings_detect_instrumental">自動辨識純音樂</string>
+    <string name="settings_detect_instrumental_desc">線上歌詞正文只有「純音樂，請欣賞」等提示時，視為無歌詞。不會變更手動標記。</string>
     <string name="lyrics_playback_show_controls">顯示播放控制項</string>
     <string name="lyrics_playback_volume">媒體音量</string>
     <string name="lyrics_playback_toggle_orientation">切換橫豎螢幕</string>
@@ -100,6 +102,7 @@
     <string name="oled_clock_secondary_text_both">翻譯與羅馬音</string>
     <string name="oled_clock_secondary_text_none">不顯示</string>
     <string name="main_instrumental_marked">已標記為純音樂</string>
+    <string name="main_instrumental_detected">已辨識為純音樂</string>
     <string name="online_lyric_rematch_entry">重新比對線上歌詞</string>
     <string name="online_lyric_rematch_entry_short">重新比對</string>
     <string name="main_waiting_for_lyrics">正在等待歌詞同步...</string>
@@ -219,7 +222,7 @@
     <string name="settings_link_parser_rules_scrobble">播放器解析規則（設定 Scrobble 記錄）</string>
     <string name="settings_core_header">核心</string>
     <string name="settings_display_appearance_header">顯示與外觀</string>
-    <string name="settings_lyrics_sources_header">歌詞與音源</string>
+    <string name="settings_lyrics_sources_header">歌詞源</string>
     <string name="settings_players_services_header">播放器</string>
     <string name="settings_data_backup_header">資料與備份</string>
     <string name="settings_permissions_header">權限</string>
@@ -846,7 +849,7 @@
     <string name="faq_q_add_rule">Q：如何為我的音樂軟體新增解析規則？</string>
     <string name="faq_a_add_rule">A：開啟<b>解析規則 → 新增音樂應用程式</b>，確認套件名稱，啟用所需的歌詞來源並儲存。若使用媒體通知歌詞，也要在播放器開啟通知列或車載藍牙歌詞，依通知中歌名和歌手的排列設定分隔符號與順序。</string>
     <string name="faq_q_local">Q：如何使用本機 LRC 歌詞？</string>
-    <string name="faq_a_local">A：在<b>設定 → 歌詞與音源 → 本機歌詞 → 新增目錄</b>選取存放 .lrc 檔案的資料夾並授權。接著在播放器的解析規則中啟用<b>本機 LRC 檔案</b>。</string>
+    <string name="faq_a_local">A：在<b>設定 → 歌詞源 → 本機歌詞 → 新增目錄</b>選取存放 .lrc 檔案的資料夾並授權。接著在播放器的解析規則中啟用<b>本機 LRC 檔案</b>。</string>
     <string name="faq_q_privacy">Q：在哪裡可以再次查看首次啟動時的隱私聲明？</string>
     <string name="faq_a_privacy">A：開啟<b>設定 → 關於 Capsulyric → 隱私聲明</b>。摘要可離線閱讀，底部的完整隱私政策連結會在瀏覽器中開啟。</string>
     <string name="faq_q_island_modes">Q：目前支援的歌詞島方案及其環境需求？</string>
@@ -854,13 +857,13 @@
     <string name="faq_q_config_online_lyrics">Q：如何設定線上歌詞？</string>
     <string name="faq_a_config_online_lyrics">A：關閉<b>完全離線模式</b>，在播放器的解析規則中開啟<b>使用線上歌詞 API</b>。若提示衝突，請選<b>關閉通知歌詞</b>，選「保留目前設定」會取消啟用線上歌詞。點選來源右側箭頭可設定「智慧歌詞選取」，關閉後可調整來源優先順序。</string>
     <string name="faq_q_online_match_wrong">Q：為什麼線上歌詞搜尋到的結果不對？</string>
-    <string name="faq_a_online_match_wrong">A：歌手缺漏或 Live、Remix 等版本資訊都可能影響比對。播放這首歌，前往<b>設定 → 歌詞與音源 → 重新比對線上歌詞</b>，修正歌名或歌手後點選<b>重新比對</b>。使用 Miuix 介面時，直接點選目前播放卡片上的歌名或歌手即可編輯。</string>
+    <string name="faq_a_online_match_wrong">A：歌手缺漏或 Live、Remix 等版本資訊都可能影響比對。播放這首歌，前往<b>設定 → 歌詞源 → 重新比對線上歌詞</b>，修正歌名或歌手後點選<b>重新比對</b>。使用 Miuix 介面時，直接點選目前播放卡片上的歌名或歌手即可編輯。</string>
     <string name="faq_q_online_match_no_change">Q：為什麼我修改了自訂比對資訊後，歌詞還是沒變化？</string>
     <string name="faq_a_online_match_no_change">A：編輯後要點選<b>重新比對</b>才會重新連線搜尋。結果仍不對時，可查看其他來源的歌詞。若只需補充翻譯或拼音，請點選<b>比對翻譯/拼音歌詞</b>。</string>
     <string name="faq_q_clear_online_cache">Q：如何清理線上歌詞快取？</string>
     <string name="faq_a_clear_online_cache">A：開啟<b>設定 → 資料與備份 → 快取管理</b>。長按一首歌進入多選，可刪除或匯出選取的歌詞。若要移除全部歌詞快取，點選<b>清空歌詞快取</b>。圖片快取可單獨清理。</string>
     <string name="faq_q_access_diagnostics">Q：在哪裡重新比對歌詞或管理快取？</string>
-    <string name="faq_a_access_diagnostics">A：<b>設定 → 歌詞與音源 → 重新比對線上歌詞</b>，開啟「完全離線模式」後會隱藏此入口。\n\n<b>設定 → 資料與備份 → 快取管理</b>，離線時也能使用。</string>
+    <string name="faq_a_access_diagnostics">A：<b>設定 → 歌詞源 → 重新比對線上歌詞</b>，開啟「完全離線模式」後會隱藏此入口。\n\n<b>設定 → 資料與備份 → 快取管理</b>，離線時也能使用。</string>
     <string name="faq_q_offline_mode_online_lyrics">Q：完全離線模式會影響線上歌詞嗎？</string>
     <string name="faq_a_offline_mode_online_lyrics">A：會。開啟<b>「完全離線模式」</b>後，所有線上歌詞請求都會被停用，同時也不會檢查更新或載入其他需要聯網的內容。\n\n
 如果您需要使用線上歌詞，請先關閉「完全離線模式」。\n\n開啟本機記錄並完成播放器授權後，完全離線模式下仍可記錄與查看本機聽歌記錄。</string>

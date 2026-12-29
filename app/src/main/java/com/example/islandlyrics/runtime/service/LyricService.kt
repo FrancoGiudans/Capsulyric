@@ -292,6 +292,7 @@ class LyricService : Service() {
         } else if (key == AppPreferences.Keys.NOTIFICATION_LOCK_SCREEN_HIDDEN) {
             refreshLockScreenVisibility()
         } else if (
+            key == AppPreferences.Keys.DETECT_INSTRUMENTAL ||
             key == AppPreferences.Keys.FILTER_ONLINE_LYRIC_INFO_LINES ||
             key == AppPreferences.Keys.FULLSCREEN_PLAYBACK_DUET_ALIGNMENT
         ) {
