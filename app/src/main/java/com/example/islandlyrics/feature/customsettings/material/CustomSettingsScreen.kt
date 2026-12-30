@@ -1794,54 +1794,6 @@ fun CustomSettingsScreen(
                                 marginTop = 8.dp
                             )
                             SettingsCard {
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    val uiStyleDisplay = when (miuixEnabled) {
-                                        true -> stringResource(R.string.ui_style_miuix)
-                                        else -> stringResource(R.string.ui_style_material)
-                                    }
-                                    SettingsTextItem(
-                                        title = stringResource(R.string.settings_app_ui_style),
-                                        value = uiStyleDisplay,
-                                        modifier = settingModifier("key_app_ui_style"),
-                                        onClick = { showUiStyleDropdown = true }
-                                    )
-                                    Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.Center)) {
-                                        MaterialBlurDropdownMenu(
-                                            expanded = showUiStyleDropdown,
-                                            onDismissRequest = { showUiStyleDropdown = false }
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.ui_style_material)) },
-                                                onClick = {
-                                                    showUiStyleDropdown = false
-                                                    if (miuixEnabled) {
-                                                        miuixEnabled = false
-                                                        viewModel.dispatch(CustomSettingsAction.SetMiuixEnabled(false))
-                                                        val restartIntent = Intent(context, MainActivity::class.java)
-                                                        restartIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                                        context.startActivity(restartIntent)
-                                                        (context as? Activity)?.finish()
-                                                    }
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.ui_style_miuix)) },
-                                                onClick = {
-                                                    showUiStyleDropdown = false
-                                                    if (!miuixEnabled) {
-                                                        miuixEnabled = true
-                                                        viewModel.dispatch(CustomSettingsAction.SetMiuixEnabled(true))
-                                                        val restartIntent = Intent(context, MainActivity::class.java)
-                                                        restartIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                                        context.startActivity(restartIntent)
-                                                        (context as? Activity)?.finish()
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                                SettingsCardDivider()
                                 val otherScheme = materialAppColorScheme(
                                     darkTheme = !useDarkTheme,
                                     dynamicColor = dynamicColor,
@@ -1952,6 +1904,54 @@ fun CustomSettingsScreen(
                                                 materialThemeColorEditing = false
                                             }
                                         )
+                                    }
+                                }
+                                SettingsCardDivider()
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    val uiStyleDisplay = when (miuixEnabled) {
+                                        true -> stringResource(R.string.ui_style_miuix)
+                                        else -> stringResource(R.string.ui_style_material)
+                                    }
+                                    SettingsTextItem(
+                                        title = stringResource(R.string.settings_app_ui_style),
+                                        value = uiStyleDisplay,
+                                        modifier = settingModifier("key_app_ui_style"),
+                                        onClick = { showUiStyleDropdown = true }
+                                    )
+                                    Box(modifier = Modifier.matchParentSize().wrapContentSize(Alignment.Center)) {
+                                        MaterialBlurDropdownMenu(
+                                            expanded = showUiStyleDropdown,
+                                            onDismissRequest = { showUiStyleDropdown = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.ui_style_material)) },
+                                                onClick = {
+                                                    showUiStyleDropdown = false
+                                                    if (miuixEnabled) {
+                                                        miuixEnabled = false
+                                                        viewModel.dispatch(CustomSettingsAction.SetMiuixEnabled(false))
+                                                        val restartIntent = Intent(context, MainActivity::class.java)
+                                                        restartIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                                        context.startActivity(restartIntent)
+                                                        (context as? Activity)?.finish()
+                                                    }
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.ui_style_miuix)) },
+                                                onClick = {
+                                                    showUiStyleDropdown = false
+                                                    if (!miuixEnabled) {
+                                                        miuixEnabled = true
+                                                        viewModel.dispatch(CustomSettingsAction.SetMiuixEnabled(true))
+                                                        val restartIntent = Intent(context, MainActivity::class.java)
+                                                        restartIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                                        context.startActivity(restartIntent)
+                                                        (context as? Activity)?.finish()
+                                                    }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
