@@ -677,7 +677,6 @@ object SettingsSearchRegistry {
                 R.string.lyrics_playback_oled_clock
             ),
             keywords = listOf("OLED", "桌面时钟", "亮度", "防烧屏", "brightness"),
-            supportedVariants = setOf(SettingsUiVariant.MIUIX),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
                 targetItemKey = "key_fullscreen_playback_oled_brightness"
@@ -692,7 +691,6 @@ object SettingsSearchRegistry {
                 R.string.lyrics_playback_oled_clock
             ),
             keywords = listOf("OLED", "桌面时钟", "时钟样式", "双行数字", "指针表盘", "StandBy", "clock style"),
-            supportedVariants = setOf(SettingsUiVariant.MIUIX),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
                 targetItemKey = "key_fullscreen_playback_oled_clock_style"
@@ -707,7 +705,6 @@ object SettingsSearchRegistry {
                 R.string.lyrics_playback_oled_clock
             ),
             keywords = listOf("OLED", "桌面时钟", "主题色", "夜间护眼红", "自定义颜色", "theme color", "night red"),
-            supportedVariants = setOf(SettingsUiVariant.MIUIX),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
                 targetItemKey = "key_fullscreen_playback_oled_theme_color"
@@ -722,7 +719,6 @@ object SettingsSearchRegistry {
                 R.string.lyrics_playback_oled_clock
             ),
             keywords = listOf("OLED", "桌面时钟", "次要歌词", "翻译", "拼音歌词", "secondary lyric"),
-            supportedVariants = setOf(SettingsUiVariant.MIUIX),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
                 targetItemKey = "key_fullscreen_playback_oled_secondary_text"

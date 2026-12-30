@@ -6,6 +6,7 @@
 package com.example.islandlyrics.feature.main.miuix
 
 import android.content.SharedPreferences
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -13,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextWeight
 
@@ -94,10 +96,14 @@ internal data class LyricsPlaybackTypography(val size: Int, val weight: Floating
     }
 }
 
-internal enum class OledClockThemeColorMode(val preferenceValue: String) {
-    DEFAULT("default"),
-    NIGHT_RED("red"),
-    CUSTOM("custom");
+internal enum class OledClockThemeColorMode(
+    val preferenceValue: String,
+    @param:StringRes val label: Int,
+    @param:StringRes val description: Int,
+) {
+    DEFAULT("default", R.string.oled_clock_theme_color_default, R.string.oled_clock_theme_color_default_desc),
+    NIGHT_RED("red", R.string.oled_clock_theme_color_red, R.string.oled_clock_theme_color_red_desc),
+    CUSTOM("custom", R.string.oled_clock_theme_color_custom, R.string.oled_clock_theme_color_custom_desc);
 
     companion object {
         fun from(value: String?): OledClockThemeColorMode =
@@ -105,12 +111,12 @@ internal enum class OledClockThemeColorMode(val preferenceValue: String) {
     }
 }
 
-internal enum class OledClockSecondaryTextMode(val preferenceValue: String) {
-    FOLLOW_PLAYBACK("follow_playback"),
-    TRANSLATION("translation"),
-    ROMANIZATION("romanization"),
-    BOTH("both"),
-    NONE("none");
+internal enum class OledClockSecondaryTextMode(val preferenceValue: String, @param:StringRes val label: Int) {
+    FOLLOW_PLAYBACK("follow_playback", R.string.oled_clock_secondary_text_follow),
+    TRANSLATION("translation", R.string.lyric_text_display_mode_translation),
+    ROMANIZATION("romanization", R.string.lyrics_playback_romanization),
+    BOTH("both", R.string.oled_clock_secondary_text_both),
+    NONE("none", R.string.oled_clock_secondary_text_none);
 
     companion object {
         fun from(value: String?): OledClockSecondaryTextMode =
@@ -129,6 +135,7 @@ internal data class OledClockConfig(
 internal object LyricsPlaybackOledClockPreferences {
     const val BrightnessSettingKey = "key_fullscreen_playback_oled_brightness"
     val brightnessRange = 10..100
+    val brightnessSteps = (brightnessRange.last - brightnessRange.first) / 5 - 1
 
     fun setBrightness(prefs: SharedPreferences, percent: Int) {
         prefs.edit { putInt(AppPreferences.Keys.FULLSCREEN_PLAYBACK_OLED_BRIGHTNESS, percent.coerceIn(brightnessRange)) }

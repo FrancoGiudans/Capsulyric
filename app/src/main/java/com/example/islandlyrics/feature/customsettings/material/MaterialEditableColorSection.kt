@@ -82,7 +82,8 @@ internal fun MaterialEditableColorSection(
     onApply: () -> Unit,
     onCancel: () -> Unit,
     onUseDefault: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showAlphaSlider: Boolean = true
 ) {
     Column(
         modifier = modifier
@@ -105,6 +106,7 @@ internal fun MaterialEditableColorSection(
         if (isEditing) {
             MaterialLiteralColorPalette(
                 color = color,
+                showAlphaSlider = showAlphaSlider,
                 onColorChanged = onColorChanged
             )
             Row(
@@ -150,6 +152,7 @@ internal fun MaterialEditableColorSection(
 @Composable
 private fun MaterialLiteralColorPalette(
     color: Color,
+    showAlphaSlider: Boolean,
     onColorChanged: (Color) -> Unit
 ) {
     var paletteState by remember(color) { mutableStateOf(MaterialPaletteState.fromColor(color)) }
@@ -177,16 +180,18 @@ private fun MaterialLiteralColorPalette(
             }
         )
 
-        MaterialAlphaSlider(
-            hue = paletteState.hue,
-            saturation = paletteState.saturation,
-            brightness = paletteState.brightness,
-            alpha = paletteState.alpha,
-            onAlphaChange = { alpha ->
-                paletteState = paletteState.copy(alpha = alpha)
-                onColorChanged(paletteState.color)
-            }
-        )
+        if (showAlphaSlider) {
+            MaterialAlphaSlider(
+                hue = paletteState.hue,
+                saturation = paletteState.saturation,
+                brightness = paletteState.brightness,
+                alpha = paletteState.alpha,
+                onAlphaChange = { alpha ->
+                    paletteState = paletteState.copy(alpha = alpha)
+                    onColorChanged(paletteState.color)
+                }
+            )
+        }
     }
 }
 

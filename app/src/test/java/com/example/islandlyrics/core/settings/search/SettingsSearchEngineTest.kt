@@ -25,6 +25,7 @@ package com.example.islandlyrics.core.settings.search
 import android.content.Context
 import com.example.islandlyrics.R
 import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
+import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackOledClockPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -200,6 +201,26 @@ class SettingsSearchEngineTest {
                 assertEquals(SettingsNavigationTarget.APP_UI, action.target)
                 assertEquals(CustomSettingsTab.APP_UI, action.tab)
                 assertEquals("key_theme_pure_black", action.targetItemKey)
+            }
+        }
+    }
+
+    @Test
+    fun oledClockSearchTargetsEachFullscreenSettingInBothThemes() {
+        val targets = mapOf(
+            "pref_oled_clock_brightness" to LyricsPlaybackOledClockPreferences.BrightnessSettingKey,
+            "pref_oled_clock_style" to LyricsPlaybackOledClockPreferences.ClockStyleSettingKey,
+            "pref_oled_clock_theme_color" to LyricsPlaybackOledClockPreferences.ThemeColorSettingKey,
+            "pref_oled_clock_secondary_text" to LyricsPlaybackOledClockPreferences.SecondaryTextSettingKey,
+        )
+        for (variant in SettingsUiVariant.entries) {
+            val results = SettingsSearchEngine.search(stringResolver = { "" }, query = "OLED", variant = variant)
+            for ((id, key) in targets) {
+                assertEquals(
+                    "$variant / $id",
+                    SettingsSearchAction.Navigate(SettingsNavigationTarget.FULLSCREEN_PLAYBACK, targetItemKey = key),
+                    results.singleOrNull { it.item.id == id }?.item?.action,
+                )
             }
         }
     }
