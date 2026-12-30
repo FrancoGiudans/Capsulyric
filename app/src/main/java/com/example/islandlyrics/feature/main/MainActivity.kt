@@ -465,12 +465,14 @@ class MainActivity : BaseActivity() {
         val singlePaneSettings = pagerState.currentPage == TopLevelDestination.SETTINGS.ordinal && !layoutInfo.useMasterDetail
         val navigateTab = topLevelNavigation(pagerState, navViewModel, singlePaneSettings)
         val pageStack = navViewModel.visiblePages(singlePaneSettings)
-        fun pushPage(page: AppPage) = navViewModel.openFromTab(
-            TopLevelDestination.entries[pagerState.currentPage], page, layoutInfo.useMasterDetail
-        )
-        fun popPage() = navViewModel.popPage(singlePaneSettings)
-        fun handleNavigate(action: SettingsSearchAction.Navigate) {
-            action.toAppPage()?.let(::pushPage)
+        val popPage = remember(singlePaneSettings) { navViewModel.materialPageBackAction(singlePaneSettings) }
+        val pushPage: (AppPage) -> Unit = { page ->
+            navViewModel.openFromTab(
+                TopLevelDestination.entries[pagerState.currentPage], page, layoutInfo.useMasterDetail
+            )
+        }
+        val handleNavigate: (SettingsSearchAction.Navigate) -> Unit = { action ->
+            action.toAppPage()?.let(pushPage)
         }
 
         androidx.compose.runtime.LaunchedEffect(pagerState.currentPage) {
@@ -498,7 +500,7 @@ class MainActivity : BaseActivity() {
         val showBottomBar = hasBottomBar && targetBottomBarVisible
         var navigationBounds by remember { mutableStateOf(Rect.Zero) }
 
-        CompositionLocalProvider(LocalMaterialRelatedSettingsNavigator provides ::handleNavigate) {
+        CompositionLocalProvider(LocalMaterialRelatedSettingsNavigator provides handleNavigate) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -521,7 +523,7 @@ class MainActivity : BaseActivity() {
                 ) {
                     PageStackHost(
                         stack = pageStack,
-                        onPop = ::popPage,
+                        onPop = popPage,
                         backdropColor = MaterialTheme.colorScheme.background,
                         modifier = Modifier
                             .fillMaxSize()
@@ -669,7 +671,7 @@ class MainActivity : BaseActivity() {
                                                 onOpenLastFm = { pushPage(AppPage.LastFm()) },
                                                 onOpenCacheManagement = { pushPage(AppPage.CacheManagement) },
                                                 onOpenLab = { pushPage(AppPage.Lab()) },
-                                                onNavigateAction = ::handleNavigate,
+                                                onNavigateAction = handleNavigate,
                                                 showBackButton = false,
                                                 extraBottomPadding = bottomPadding
                                             )
@@ -695,9 +697,9 @@ class MainActivity : BaseActivity() {
                         pageContent = { page ->
                             MaterialAppPage(
                                 page = page,
-                                onBack = ::popPage,
-                                onPushPage = ::pushPage,
-                                onNavigate = ::handleNavigate
+                                onBack = popPage,
+                                onPushPage = pushPage,
+                                onNavigate = handleNavigate
                             )
                         }
                     )
@@ -1612,6 +1614,11 @@ class MainActivity : BaseActivity() {
         }
     }
 }
+
+// Local function references compare equal across pane changes, so rememberUpdatedState
+// in PageStackHost would keep the callback from the previous tab.
+internal fun MainNavigationViewModel.materialPageBackAction(singlePaneSettings: Boolean): () -> Unit =
+    { popPage(singlePaneSettings) }
 
 @Composable
 internal fun topLevelNavigation(

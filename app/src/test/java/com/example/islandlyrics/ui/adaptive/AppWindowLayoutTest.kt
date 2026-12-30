@@ -22,6 +22,7 @@
 
 package com.example.islandlyrics.ui.adaptive
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
@@ -29,6 +30,7 @@ import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
 import com.example.islandlyrics.feature.main.AppPage
 import com.example.islandlyrics.feature.main.MainNavigationViewModel
+import com.example.islandlyrics.feature.main.materialPageBackAction
 import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackStart
 import com.example.islandlyrics.feature.navigation.TopLevelDestination
 import com.example.islandlyrics.lyrics.state.LyricRepository
@@ -45,6 +47,40 @@ class AppWindowLayoutTest {
 
     private val permissions = SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES)
     private val listening = SettingsSearchAction.Navigate(SettingsNavigationTarget.LAST_FM)
+
+    @Test
+    fun materialBackAfterLeavingHomePopsSettingsDetailsOneAtATime() {
+        val nav = MainNavigationViewModel()
+        nav.activateTab(TopLevelDestination.HOME)
+        // Match the structural equality policy used by rememberUpdatedState in PageStackHost.
+        val back = mutableStateOf(nav.materialPageBackAction(singlePaneSettings = false))
+        val settings = TopLevelDestination.SETTINGS
+        val parent = AppPage.CustomSettings("key_theme_dark_mode")
+        nav.openFromTab(settings, parent, useMasterDetail = false)
+        back.value = nav.materialPageBackAction(singlePaneSettings = true)
+        nav.openFromTab(settings, AppPage.FullscreenPlayback(), useMasterDetail = false)
+
+        back.value()
+        assertEquals(listOf(parent), nav.visiblePages(true))
+        back.value()
+        assertTrue(nav.visiblePages(true).isEmpty())
+        assertNull(nav.selectedSettingsDetail)
+    }
+
+    @Test
+    fun materialBackAfterExpandingToTwoPanesPreservesTheSettingsDetail() {
+        val nav = MainNavigationViewModel()
+        val detail = AppPage.DesktopLyrics()
+        nav.selectSettingsDetail(detail)
+        val back = mutableStateOf(nav.materialPageBackAction(singlePaneSettings = true))
+        back.value = nav.materialPageBackAction(singlePaneSettings = false)
+        nav.openFromTab(TopLevelDestination.SETTINGS, AppPage.Faq, useMasterDetail = true)
+        back.value()
+        assertTrue(nav.visiblePages(false).isEmpty())
+        // A late full-page callback must not remove an underlying two-pane detail.
+        back.value()
+        assertSame(detail, nav.selectedSettingsDetail)
+    }
 
     @Test
     fun resizingOnTheSameTabPreservesThePathAndBackOrder() {

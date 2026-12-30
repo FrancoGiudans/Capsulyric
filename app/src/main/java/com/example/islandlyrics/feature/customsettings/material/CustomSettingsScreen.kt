@@ -196,7 +196,7 @@ fun CustomSettingsScreen(
         )
     }
 
-    fun handleNavigate(action: SettingsSearchAction.Navigate) {
+    val handleNavigate: (SettingsSearchAction.Navigate) -> Unit = { action ->
         if (action.tab != null && orderedTabs.contains(action.tab)) {
             pendingHighlightTab = action.tab
             activeHighlightKey = action.targetItemKey
@@ -2169,7 +2169,7 @@ fun CustomSettingsScreen(
                                 )
                             )
                         },
-                        onNavigate = ::handleNavigate,
+                        onNavigate = handleNavigate,
                         modifier = Modifier.padding(top = 8.dp)
                     )
                 }

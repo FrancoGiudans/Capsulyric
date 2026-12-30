@@ -2,6 +2,7 @@ package com.example.islandlyrics.ui.navigation
 
 import android.content.Intent
 import android.os.SystemClock
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -26,6 +28,7 @@ import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.faq.FAQActivity
 import com.example.islandlyrics.feature.main.AppPage
 import com.example.islandlyrics.feature.main.MainNavigationViewModel
+import com.example.islandlyrics.feature.main.materialPageBackAction
 import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackStart
 import com.example.islandlyrics.feature.main.topLevelNavigation
 import com.example.islandlyrics.feature.navigation.TopLevelDestination
@@ -78,6 +81,51 @@ class PageStackHostTest {
             onDispose { mounted.remove(page) }
         }
         Box(Modifier.fillMaxSize())
+    }
+
+    @Test fun materialPredictiveBackAfterSwitchingFromHomeDismissesPersonalization() {
+        prefs.edit().putBoolean(PREF_PREDICTIVE_BACK_ENABLED, true)
+            .putString(PREF_PREDICTIVE_BACK_ANIMATION_MODE, PredictiveBackAnimationMode.Consistent.prefValue)
+            .apply()
+        val nav = MainNavigationViewModel()
+        var tab by mutableStateOf(TopLevelDestination.HOME)
+        var renderedTab: TopLevelDestination? = null
+        val page = AppPage.CustomSettings()
+        onMain {
+            activity.setContent {
+                AppTheme {
+                    val singlePane = tab == TopLevelDestination.SETTINGS
+                    PageStackHost(
+                        stack = nav.visiblePages(singlePane),
+                        onPop = remember(singlePane) { nav.materialPageBackAction(singlePane) },
+                        backdropColor = Color.Black,
+                        backgroundContent = { SideEffect { renderedTab = tab } },
+                        pageContent = { MountedPage(it) },
+                    )
+                }
+            }
+        }
+        await("initial home callback") { renderedTab == TopLevelDestination.HOME }
+        onMain {
+            tab = TopLevelDestination.SETTINGS
+            nav.openFromTab(tab, page, useMasterDetail = false)
+        }
+        awaitPages(page)
+        val dispatcher = onMain { activity.onBackPressedDispatcher }
+        onMain {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(400f, 400f, 0f, BackEventCompat.EDGE_RIGHT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(300f, 400f, 0.25f, BackEventCompat.EDGE_RIGHT))
+            dispatcher.dispatchOnBackCancelled()
+            assertSame(page, nav.selectedSettingsDetail)
+        }
+        onMain {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(380f, 400f, 0.95f, BackEventCompat.EDGE_LEFT))
+        }
+        instrumentation.waitForIdleSync()
+        onMain { dispatcher.onBackPressed() }
+        awaitPages()
+        assertNull(onMain { nav.selectedSettingsDetail })
     }
 
     @Test fun closingLyricsDuringResizeReplacesTheRenderedStackAndBackReturnsToListening() {
