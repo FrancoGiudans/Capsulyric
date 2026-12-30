@@ -68,20 +68,19 @@ val MaterialPageSurfaceDark     = Color(0xFF111318)  // N6
 val MaterialPageSurfaceVariantLight = Color(0xFFDFE2EB)  // NV90
 val MaterialPageSurfaceVariantDark  = Color(0xFF43474E)  // NV30
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Resolve the same palette for a theme preview without applying window or system bar changes. */
 @Composable
-fun AppTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
-    pureBlack: Boolean = false,
-    customThemeColorArgb: Int = 0xFF3482FF.toInt(),
-    customThemeGlobalTintEnabled: Boolean = false,
-    content: @Composable () -> Unit
-) {
+internal fun materialAppColorScheme(
+    darkTheme: Boolean,
+    dynamicColor: Boolean,
+    pureBlack: Boolean,
+    customThemeColorArgb: Int,
+    customThemeGlobalTintEnabled: Boolean
+): ColorScheme {
     val customThemeColor = remember(customThemeColorArgb) {
         Color(customThemeColorArgb).copy(alpha = 1f)
     }
-    val colorScheme = when {
+    return when {
         // Fix: Respect Pure Black even in Dynamic Color mode (Dark Theme only)
         dynamicColor -> {
             val context = LocalContext.current
@@ -100,6 +99,21 @@ fun AppTheme(
         darkTheme -> if (pureBlack) PureBlackColorScheme else DarkColorScheme
         else -> LightColorScheme
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AppTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = false,
+    pureBlack: Boolean = false,
+    customThemeColorArgb: Int = 0xFF3482FF.toInt(),
+    customThemeGlobalTintEnabled: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val colorScheme = materialAppColorScheme(
+        darkTheme, dynamicColor, pureBlack, customThemeColorArgb, customThemeGlobalTintEnabled
+    )
 
     val view = LocalView.current
     if (!view.isInEditMode) {

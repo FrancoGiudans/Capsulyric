@@ -53,6 +53,7 @@ import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.core.platform.RomUtils
 import com.example.islandlyrics.runtime.service.LyricService
 import com.example.islandlyrics.ui.theme.material.AppTheme
+import com.example.islandlyrics.ui.theme.material.materialAppColorScheme
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import com.example.islandlyrics.feature.settings.material.LanguageSelectionDialog
 import com.example.islandlyrics.feature.settings.material.SettingsSwitchItem
@@ -210,8 +211,7 @@ fun CustomSettingsScreen(
     // --- State Duplication ---
 
     // Theme State
-    var followSystem by remember(uiState.followSystem) { mutableStateOf(uiState.followSystem) }
-    var darkMode by remember(uiState.darkMode) { mutableStateOf(uiState.darkMode) }
+    val themeMode = MaterialThemeMode.from(uiState.followSystem, uiState.darkMode)
     var pureBlack by remember(uiState.pureBlack) { mutableStateOf(uiState.pureBlack) }
     var dynamicColor by remember(uiState.dynamicColor) { mutableStateOf(uiState.dynamicColor) }
     var materialThemeColorSource by remember(uiState.materialThemeColorSource) {
@@ -479,7 +479,8 @@ fun CustomSettingsScreen(
 
     // Determine actual dark mode for AppTheme
     val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val useDarkTheme = if (followSystem) isSystemDark else darkMode
+    val useDarkTheme = themeMode.darkOverride ?: isSystemDark
+    val useCustomThemeColor = materialThemeColorSource == ThemeHelper.MATERIAL_THEME_COLOR_SOURCE_CUSTOM
     
      // Pure Black Background Logic
     LaunchedEffect(pureBlack, useDarkTheme) {
@@ -513,7 +514,7 @@ fun CustomSettingsScreen(
         dynamicColor = dynamicColor,
         pureBlack = pureBlack && useDarkTheme,
         customThemeColorArgb = customThemeColor.toArgb(),
-        customThemeGlobalTintEnabled = materialThemeColorSource == ThemeHelper.MATERIAL_THEME_COLOR_SOURCE_CUSTOM
+        customThemeGlobalTintEnabled = useCustomThemeColor
     ) {
         val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -1841,25 +1842,20 @@ fun CustomSettingsScreen(
                                     }
                                 }
                                 SettingsCardDivider()
-                                SettingsSwitchItem(
-                                    title = stringResource(R.string.settings_theme_follow_system),
-                                    checked = followSystem,
-                                    modifier = settingModifier("key_theme_follow_system"),
-                                    onCheckedChange = {
-                                        followSystem = it
-                                        viewModel.dispatch(CustomSettingsAction.SetFollowSystem(it))
-                                    }
+                                val otherScheme = materialAppColorScheme(
+                                    darkTheme = !useDarkTheme,
+                                    dynamicColor = dynamicColor,
+                                    pureBlack = pureBlack,
+                                    customThemeColorArgb = customThemeColor.toArgb(),
+                                    customThemeGlobalTintEnabled = useCustomThemeColor
                                 )
-                                SettingsCardDivider()
-                                SettingsSwitchItem(
-                                    title = stringResource(R.string.settings_theme_dark_mode),
-                                    checked = darkMode,
-                                    enabled = !followSystem,
-                                    modifier = settingModifier("key_theme_dark_mode"),
-                                    onCheckedChange = {
-                                        darkMode = it
-                                        viewModel.dispatch(CustomSettingsAction.SetDarkMode(it))
-                                    }
+                                MaterialThemeModeSelector(
+                                    selected = themeMode,
+                                    lightScheme = if (useDarkTheme) otherScheme else MaterialTheme.colorScheme,
+                                    darkScheme = if (useDarkTheme) MaterialTheme.colorScheme else otherScheme,
+                                    onSelect = { themeMode.switchTo(it, viewModel::dispatch) },
+                                    modifier = settingModifier("key_theme_follow_system")
+                                        .then(settingModifier("key_theme_dark_mode"))
                                 )
                                 SettingsCardDivider()
                                 SettingsSwitchItem(
