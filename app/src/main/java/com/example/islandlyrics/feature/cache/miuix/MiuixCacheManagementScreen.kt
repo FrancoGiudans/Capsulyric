@@ -120,7 +120,7 @@ import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
@@ -224,7 +224,7 @@ fun MiuixCacheManagementScreen(
                 navigationIcon = {
                     if (isSelectionMode) {
                         MiuixTopBarIconButton(onClick = { viewModel.exitSelectionMode() }, legacyModifier = Modifier.padding(start = 12.dp)) {
-                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Close1), contentDescription = stringResource(R.string.cache_management_deselect), tint = MiuixTheme.colorScheme.onBackground)
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Close), contentDescription = stringResource(R.string.cache_management_deselect), tint = MiuixTheme.colorScheme.onBackground)
                         }
                     } else if (showBackButton) {
                         MiuixTopBarIconButton(onClick = onBack, legacyModifier = Modifier.padding(start = 12.dp)) {

@@ -92,7 +92,7 @@ import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -431,7 +431,7 @@ fun MiuixParserRuleEditorScreen(
                         showOnlineProviderOrderSheet = false
                     }) {
                         Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
                             contentDescription = stringResource(R.string.backup_dialog_cancel),
                             tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                         )
@@ -915,7 +915,7 @@ private fun MiuixOnlineProviderOrderSheet(
         startAction = {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
                     contentDescription = stringResource(R.string.backup_dialog_cancel),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                 )

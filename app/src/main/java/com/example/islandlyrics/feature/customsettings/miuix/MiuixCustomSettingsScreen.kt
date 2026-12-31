@@ -111,7 +111,7 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
@@ -2165,7 +2165,7 @@ private fun MiuixHomeLyricSecondaryTextModeBottomSheet(
         startAction = {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
                     contentDescription = stringResource(R.string.backup_dialog_cancel),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                 )
@@ -2239,7 +2239,7 @@ private fun MiuixSecondaryTextModeBottomSheet(
         startAction = {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
                     contentDescription = stringResource(R.string.backup_dialog_cancel),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                 )
@@ -2312,7 +2312,7 @@ private fun MiuixTemplate18TextModeBottomSheet(
         startAction = {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
                     contentDescription = stringResource(R.string.backup_dialog_cancel),
                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions
                 )

@@ -175,7 +175,7 @@ import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.File
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.HomeFill
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
@@ -197,8 +197,8 @@ enum class TopLevelDestination(
 }
 
 private object MiuixNavIcons {
-    val HomeRegular by lazy { MiuixIcons.Symbol.HomeScreen.toImageVector(weight = SymbolWeights.Regular) }
-    val HomeDemibold by lazy { MiuixIcons.Symbol.HomeScreen.toImageVector(weight = SymbolWeights.Demibold) }
+    val HomeRegular by lazy { MiuixIcons.Symbol.HomeFill.toImageVector(weight = SymbolWeights.Regular) }
+    val HomeDemibold by lazy { MiuixIcons.Symbol.HomeFill.toImageVector(weight = SymbolWeights.Demibold) }
     val FileRegular by lazy { MiuixIcons.Symbol.File.toImageVector(weight = SymbolWeights.Regular) }
     val FileDemibold by lazy { MiuixIcons.Symbol.File.toImageVector(weight = SymbolWeights.Demibold) }
     val SettingsRegular by lazy { MiuixIcons.Symbol.Settings.toImageVector(weight = SymbolWeights.Regular) }

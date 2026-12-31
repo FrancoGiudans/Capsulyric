@@ -76,7 +76,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.OpenWithOtherApp
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -273,7 +273,7 @@ internal fun FloatingLyricsMiuixExpandedPanel(
             }
             FloatingIcon(rememberSymbolPainter(MiuixIcons.Symbol.Settings), R.string.settings_floating_lyrics, onClick = onOpenSettings)
             FloatingIcon(rememberSymbolPainter(MiuixIcons.Symbol.OpenWithOtherApp), R.string.floating_window_open_player, onClick = onOpenPlayer)
-            FloatingIcon(rememberSymbolPainter(MiuixIcons.Symbol.Close1), R.string.floating_window_close, onClick = onClose)
+            FloatingIcon(rememberSymbolPainter(MiuixIcons.Symbol.Close), R.string.floating_window_close, onClick = onClose)
         }
         lyrics(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp))
         HorizontalDivider(Modifier.padding(horizontal = 6.dp))

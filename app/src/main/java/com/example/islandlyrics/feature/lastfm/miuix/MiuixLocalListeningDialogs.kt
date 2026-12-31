@@ -76,7 +76,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.More
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
@@ -188,7 +188,7 @@ internal fun MiuixLocalListeningDialogs(state: ListeningSyncSettingsState) {
                                     maxLines = 1,
                                 )
                                 else -> Icon(
-                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Music),
                                     contentDescription = null,
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.size(18.dp),
@@ -376,7 +376,7 @@ internal fun MiuixLocalProfileSheet(state: ListeningSyncSettingsState) {
                         maxLines = 1,
                     )
                     else -> Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music),
                         contentDescription = null,
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.size(32.dp),

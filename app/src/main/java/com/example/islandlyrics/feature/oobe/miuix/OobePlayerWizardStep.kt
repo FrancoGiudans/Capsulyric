@@ -78,7 +78,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.preference.ArrowPreference as SuperArrow
 import top.yukonga.miuix.kmp.preference.CheckboxLocation
@@ -625,6 +625,6 @@ private fun PlayerAppIcon(
             contentScale = ContentScale.Crop
         )
     } else {
-        OobePreferenceIconBox(painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1))
+        OobePreferenceIconBox(painter = rememberSymbolPainter(MiuixIcons.Symbol.Music))
     }
 }
