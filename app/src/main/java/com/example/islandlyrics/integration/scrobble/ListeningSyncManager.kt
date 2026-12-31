@@ -162,7 +162,7 @@ internal class ListeningSyncManager private constructor(private val context: Con
             } else null
             synchronized(this@ListeningSyncManager) {
                 if (!currentPoll() || policy != local.policyVersion || generation != local.captureGeneration) return@launch
-                if (previous != null && sample.sampledAtMs <= previous.play.sample.sampledAtMs) return@launch
+                if (previous != null && sample.sampledAtMs <= previous.play.lastSampledAtMs) return@launch
                 // An extra read may confirm only the original track. Leave transitions to normal polls.
                 if (extra != null && (!localAllowed || !extra.accepts(sample))) {
                     if (localAllowed && schedule != null) extra.retryOnLag(sample)?.let(schedule)
@@ -185,14 +185,11 @@ internal class ListeningSyncManager private constructor(private val context: Con
                 val artwork by lazy(LazyThreadSafetyMode.NONE) { captureCover(sample, metadata) }
                 val percent = if (localAllowed) AppPreferences.localListeningProgressPercent(prefs) else null
                 val record = localAllowed && generation == active.play.generation
-                val current = if (active.play.isNaturalRepeat(sample)) {
-                    val next = active.play.repeatAt(sample, wallTimeMs, allowed, record, generation)
+                val next = play.advanceOrDefer(sample, wallTimeMs, allowed, record, generation) ?: return@launch
+                val current = if (next !== play) {
                     submitQualified(active, percent.takeIf { record }) { artwork?.takeIf { it.track == active.play.sample.toTrack() } }
                     ActivePlay(next, policy).also { it.bindCloud(fm, brainz) }
-                } else {
-                    active.play.advance(sample, allowed, record)
-                    active
-                }
+                } else active
                 selected = current
                 session.active = current
                 local.publishPlaying(
@@ -770,6 +767,7 @@ internal class ListeningMeter(val delivery: ListenDelivery = ListenDelivery()) {
 private val VALID_SPEED = 0.25f..4f
 private const val MAX_SAMPLE_GAP_MS = 2_500L
 private const val POSITION_JITTER_MS = 250L
+private const val REPEAT_CONFIRMATION_MS = 2_000L
 
 private fun ListeningSample.nearStart() =
     positionMs <= MAX_SAMPLE_GAP_MS * speed + POSITION_JITTER_MS && (durationMs <= 0 || positionMs < durationMs)
@@ -890,6 +888,21 @@ internal class ListeningPlay(
     }
 
     private var reset: PositionReset? = null
+
+    // Keep the trusted tail and its meters untouched until the metadata has had time to catch up.
+    private class PendingRepeat(
+        first: ListeningSample,
+        val wallTimeMs: Long,
+        val generation: Long,
+        val destinations: MutableSet<ListeningDestination>,
+        var local: Boolean,
+    ) {
+        val samples = mutableListOf(first)
+    }
+    private var pendingRepeat: PendingRepeat? = null
+    private val latest get() = pendingRepeat?.samples?.last() ?: sample
+    val lastSampledAtMs get() = latest.sampledAtMs
+
     // The first observation identifies the candidate. Only adjacent observations prove
     // movement, so waiting at the start doesn't permanently invalidate the candidate.
     private class Candidate(val first: ListeningSample) {
@@ -913,6 +926,7 @@ internal class ListeningPlay(
         sample.sameTrack(next) && (queueItem == -1L || next.queueItemId == -1L || queueItem == next.queueItemId)
 
     fun hasResidualPosition(next: ListeningSample): Boolean {
+        if (pendingRepeat != null) interrupt()
         val pending = candidate?.takeIf {
             it.first.sameTrack(next) && it.first.queueItemId == next.queueItemId
         }
@@ -950,16 +964,26 @@ internal class ListeningPlay(
 
     fun interrupt() {
         anchor = null
+        pendingRepeat?.let {
+            // A delayed title can still follow this reset, even with a single PlaybackState.
+            val first = it.samples.first()
+            reset = if (first.positionUpdatedAtMs > sample.sampledAtMs) PositionReset(sample, first) else null
+            sample = it.samples.last()
+            pendingRepeat = null
+        }
     }
 
     fun updateLocalAuthorization(previousPolicy: Long, authorizedSince: Long?) {
-        if (localMeter.authorized && (authorizedSince == null || authorizedSince > previousPolicy)) {
+        if ((localMeter.authorized || pendingRepeat?.local == true) &&
+            (authorizedSince == null || authorizedSince > previousPolicy)
+        ) {
             resetLocalListening()
         }
     }
 
     fun resetLocalListening() {
         // An in-flight transaction can still commit after permission changes.
+        pendingRepeat?.local = false
         localMeter = ListeningMeter(localMeter.delivery)
     }
 
@@ -971,6 +995,7 @@ internal class ListeningPlay(
     }
 
     fun changeAccount(destination: ListeningDestination) {
+        pendingRepeat?.destinations?.remove(destination)
         val delivery = meter(destination).delivery
         val account = boundAccounts.remove(destination)
         if (account != null && delivery.receipt != null) completed[destination to account] = delivery
@@ -980,7 +1005,10 @@ internal class ListeningPlay(
     fun revoke(destination: ListeningDestination) {
         val delivery = meter(destination).delivery
         if (delivery.receipt == null) changeAccount(destination)
-        else meter(destination).authorize(false, sample.sampledAtMs)
+        else {
+            pendingRepeat?.destinations?.remove(destination)
+            meter(destination).authorize(false, sample.sampledAtMs)
+        }
     }
 
     private fun startSegment(next: ListeningSample) {
@@ -1023,12 +1051,15 @@ internal class ListeningPlay(
         destinations: Set<ListeningDestination> = ListeningDestination.entries.toSet(),
         local: Boolean = false,
     ) {
-        if (next.sampledAtMs < sample.sampledAtMs || (next.sampledAtMs == sample.sampledAtMs && anchor != null)) return
+        if (next.sampledAtMs < lastSampledAtMs || (next.sampledAtMs == lastSampledAtMs && anchor != null)) return
         if (next.positionMs < 0 || next.speed !in VALID_SPEED) return interrupt()
+        // A rejected repeat breaks the meter, but a duration correction can precede the title.
+        val wasTracking = anchor != null
+        if (pendingRepeat != null) interrupt()
         candidate = null
         // Only the reset itself must be near zero. Metadata may lag for several more polls.
         reset = when {
-            anchor != null && reset?.continues(sample, next) == true -> reset
+            wasTracking && reset?.continues(sample, next) == true -> reset
             sample.resetsAt(next) -> PositionReset(sample, next)
             else -> null
         }
@@ -1039,27 +1070,64 @@ internal class ListeningPlay(
         sample = next
     }
 
-    fun isNaturalRepeat(next: ListeningSample): Boolean {
-        if (anchor == null || !matches(next) || sample.speed != next.speed) return false
-        val duration = sample.durationMs
-        val gap = next.sampledAtMs - sample.sampledAtMs
+    /** A wrap in the playback clock alone cannot distinguish a repeat from a track change. */
+    fun looksLikeRepeat(next: ListeningSample): Boolean {
+        val last = latest
+        if (anchor == null || !matches(next) || last.speed != next.speed) return false
+        val duration = last.durationMs
+        val gap = next.sampledAtMs - last.sampledAtMs
         if (gap !in 1..MAX_SAMPLE_GAP_MS || duration <= 0 || duration != next.durationMs ||
-            sample.positionMs > duration || next.positionMs !in 0 until sample.positionMs
+            last.positionMs > duration || next.positionMs !in 0 until last.positionMs
         ) return false
-        val wrapped = duration - sample.positionMs + next.positionMs
-        return wrapped > 0 && abs(wrapped / sample.speed.toDouble() - gap) <= POSITION_JITTER_MS
+        val wrapped = duration - last.positionMs + next.positionMs
+        return wrapped > 0 && abs(wrapped / last.speed.toDouble() - gap) <= POSITION_JITTER_MS
     }
 
-    /** Split a verified wrap at the end of the old track. No wall time is inferred across a gap. */
-    fun repeatAt(
+    /** Called after resolveListeningPlay. A null result keeps this play selected without submitting anything. */
+    fun advanceOrDefer(
         next: ListeningSample,
         wallTimeMs: Long,
         destinations: Set<ListeningDestination>,
         local: Boolean,
         generation: Long,
-    ): ListeningPlay {
-        val continuous = destinations.filterTo(mutableSetOf()) { meter(it).authorized }
-        val localContinuous = local && localMeter.authorized
+    ): ListeningPlay? {
+        val pending = pendingRepeat
+        val wrap = looksLikeRepeat(next)
+        var current = this
+        if (pending != null) {
+            // Replay only intervals that remained authorized throughout the wait.
+            pending.destinations.retainAll(destinations)
+            if (!local || generation != pending.generation) pending.local = false
+            val first = pending.samples.first()
+            val last = pending.samples.last()
+            val elapsed = next.sampledAtMs - first.sampledAtMs
+            val continuing = next.durationMs == first.durationMs && last.continuesAt(next)
+            if (continuing && elapsed < REPEAT_CONFIRMATION_MS) {
+                pending.samples += next
+                if (next.queueItemId != -1L) queueItem = next.queueItemId
+                return null
+            }
+            // Very short tracks may wrap again within the confirmation window.
+            if (wrap || (continuing && next.positionMs > last.positionMs)) {
+                current = confirmRepeat(pending)
+            }
+        }
+        if (wrap) {
+            current.pendingRepeat = PendingRepeat(next, wallTimeMs, generation, destinations.toMutableSet(), local)
+            if (next.queueItemId != -1L) current.queueItem = next.queueItemId
+            if (current === this) return null
+        } else {
+            current.advance(next, destinations, local)
+        }
+        return current
+    }
+
+    /** Split a verified wrap at the end of the old track. No wall time is inferred across a gap. */
+    private fun confirmRepeat(pending: PendingRepeat): ListeningPlay {
+        pendingRepeat = null
+        val next = pending.samples.first()
+        val continuous = pending.destinations.filterTo(mutableSetOf()) { meter(it).authorized }
+        val localContinuous = pending.local && localMeter.authorized
         val gap = next.sampledAtMs - sample.sampledAtMs
         val tail = ((sample.durationMs - sample.positionMs) / sample.speed.toDouble()).toLong().coerceAtMost(gap)
         // Keep the repeated play's elapsed start distinct from the original play when attached at durationMs.
@@ -1069,10 +1137,13 @@ internal class ListeningPlay(
         if (tail > 0) advance(sample.copy(positionMs = sample.durationMs, sampledAtMs = sample.sampledAtMs + tail),
             continuous, localContinuous)
         val boundary = next.copy(positionMs = 0, sampledAtMs = next.sampledAtMs - head)
-        return ListeningPlay(boundary, wallTimeMs - head, generation).also {
-            if (head > 0) it.advance(boundary, continuous, localContinuous)
-            it.advance(next, destinations, local)
-            if (next.positionUpdatedAtMs > previous.sampledAtMs) it.reset = PositionReset(previous, next)
+        return ListeningPlay(boundary, pending.wallTimeMs - head, pending.generation).also { repeated ->
+            if (head > 0) repeated.advance(boundary, continuous, localContinuous)
+            repeated.advance(next, pending.destinations, pending.local)
+            if (next.positionUpdatedAtMs > previous.sampledAtMs) repeated.reset = PositionReset(previous, next)
+            for (index in 1 until pending.samples.size) {
+                repeated.advance(pending.samples[index], pending.destinations, pending.local)
+            }
         }
     }
 
@@ -1083,7 +1154,7 @@ internal class ListeningPlay(
 
     fun localThresholdMs(percent: Int): Long? {
         val duration = sample.durationMs
-        if (anchor == null || !localMeter.authorized || duration < LOCAL_MIN_DURATION_MS ||
+        if (pendingRepeat != null || anchor == null || !localMeter.authorized || duration < LOCAL_MIN_DURATION_MS ||
             sample.positionMs !in 0..duration || percent !in 1..99
         ) return null
         // Divide before multiplying to keep ceil(duration * percent / 100) exact even for Long.MAX_VALUE.
