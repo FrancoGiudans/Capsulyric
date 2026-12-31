@@ -35,8 +35,8 @@ import com.example.islandlyrics.ui.theme.material.LocalMaterialExpressiveActive
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEvent.Companion.EDGE_LEFT
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigationevent.NavigationEventInfo
@@ -73,12 +74,10 @@ fun <T> PageStackHost(
     }
     val target = stack.toList()
     var displayedStack by remember { mutableStateOf(target) }
-    val transitionProgress = remember { Animatable(1f) }
     val targetKeys = target.map(key)
     val currentOnPop by rememberUpdatedState(onPop)
     val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
-    var latestGestureProgress by remember { mutableFloatStateOf(0f) }
-    var latestGestureDirection by remember { mutableFloatStateOf(1f) }
+    var latestGesture by remember { mutableStateOf<NavigationEvent?>(null) }
     var backStartProgress by remember { mutableStateOf<Float?>(null) }
     val completingBackPop = backStartProgress != null
     val predictiveBackEnabled = rememberPredictiveBackEnabledState(prefs)
@@ -107,13 +106,19 @@ fun <T> PageStackHost(
 
     val useConsistentAnimation = predictiveBackEnabled && animationMode == PredictiveBackAnimationMode.Consistent
     val transitionState = navEventState.transitionState
-    val gestureState = if (predictiveBackEnabled) {
+    val gestureState = if (predictiveBackEnabled && !completingBackPop && displayedStack.size <= target.size) {
         transitionState as? NavigationEventTransitionState.InProgress
     } else {
         null
     }
     val gestureProgress = gestureState?.latestEvent?.progress ?: 0f
-    val gestureEdge = gestureState?.latestEvent?.swipeEdge ?: 0
+    if (gestureState != null) {
+        // Keep the progress and edge from the same rendered frame, even when the dispatcher goes idle.
+        SideEffect { latestGesture = gestureState.latestEvent }
+    }
+
+    // The first frame after release is composed before the animation coroutine starts.
+    val transitionProgress = remember(backStartProgress) { Animatable(backStartProgress ?: 1f) }
 
     // Only this effect drives the animation. A second back must not cancel a running pop.
     LaunchedEffect(targetKeys, backStartProgress) {
@@ -130,7 +135,6 @@ fun <T> PageStackHost(
             )
         } else {
             if (samePrefix && target.size < displayedStack.size) {
-                backStartProgress?.let { transitionProgress.snapTo(it) }
                 transitionProgress.animateTo(
                     targetValue = 0f,
                     animationSpec = spatialMotionSpec ?: pageStackTween(durationMillis = 380)
@@ -140,15 +144,9 @@ fun <T> PageStackHost(
             displayedStack = target
             transitionProgress.snapTo(1f)
         }
-        backStartProgress = null
-        latestGestureDirection = 1f
-    }
-    LaunchedEffect(gestureProgress) {
-        latestGestureProgress = gestureProgress
-    }
-    LaunchedEffect(gestureState, gestureEdge) {
-        if (gestureState != null) {
-            latestGestureDirection = predictiveBackExitDirection(gestureEdge == EDGE_LEFT)
+        if (completingBackPop) {
+            backStartProgress = null
+            latestGesture = null
         }
     }
 
@@ -156,13 +154,12 @@ fun <T> PageStackHost(
         state = navEventState,
         isBackEnabled = target.isNotEmpty(),
         onBackCancelled = {
-            latestGestureProgress = 0f
-            latestGestureDirection = 1f
+            if (backStartProgress == null) latestGesture = null
         },
         onBackCompleted = {
             if (backStartProgress == null && displayedStack.size <= target.size) {
                 backStartProgress = if (predictiveBackEnabled) {
-                    (1f - latestGestureProgress).coerceIn(0f, 1f)
+                    (1f - (latestGesture?.progress ?: 0f)).coerceIn(0f, 1f)
                 } else {
                     1f
                 }
@@ -178,7 +175,8 @@ fun <T> PageStackHost(
     }.coerceIn(0f, 1f)
     val depth = displayedStack.size
     val topExpansion = displayedStack.lastOrNull()?.let(pageExpansion)
-    val transitionDirection = if (gestureState != null || completingBackPop) latestGestureDirection else 1f
+    val gestureEdge = gestureState?.latestEvent?.swipeEdge ?: latestGesture?.swipeEdge ?: EDGE_LEFT
+    val transitionDirection = predictiveBackExitDirection(gestureEdge == EDGE_LEFT)
     val pageStackDirection = 1f
 
     Box(

@@ -2,6 +2,7 @@ package com.example.islandlyrics.ui.navigation
 
 import android.content.Intent
 import android.os.SystemClock
+import android.view.ViewTreeObserver
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -20,7 +21,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
@@ -28,8 +32,8 @@ import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.faq.FAQActivity
 import com.example.islandlyrics.feature.main.AppPage
 import com.example.islandlyrics.feature.main.MainNavigationViewModel
-import com.example.islandlyrics.feature.main.materialPageBackAction
 import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackStart
+import com.example.islandlyrics.feature.main.pageBackAction
 import com.example.islandlyrics.feature.main.topLevelNavigation
 import com.example.islandlyrics.feature.navigation.TopLevelDestination
 import com.example.islandlyrics.feature.parserrule.ParserRuleEditorOverlay
@@ -54,6 +58,7 @@ class PageStackHostTest {
     private val prefs = AppPreferences.of(context)
     private val originalEnabled = prefs.all[PREF_PREDICTIVE_BACK_ENABLED] as? Boolean
     private val originalMode = prefs.getString(PREF_PREDICTIVE_BACK_ANIMATION_MODE, null)
+    private val originalStyle = prefs.getString(PREF_PREDICTIVE_BACK_ANIMATION_STYLE, null)
     private lateinit var activity: FAQActivity
     private val mounted = mutableListOf<AppPage>()
 
@@ -70,39 +75,71 @@ class PageStackHostTest {
             if (originalEnabled == null) remove(PREF_PREDICTIVE_BACK_ENABLED)
             else putBoolean(PREF_PREDICTIVE_BACK_ENABLED, originalEnabled)
             putString(PREF_PREDICTIVE_BACK_ANIMATION_MODE, originalMode)
+            putString(PREF_PREDICTIVE_BACK_ANIMATION_STYLE, originalStyle)
         }.apply()
     }
 
     // Observe the host's actual page compositions, including outgoing layers during a pop.
     @Composable
-    private fun MountedPage(page: AppPage) {
+    private fun MountedPage(page: AppPage, modifier: Modifier = Modifier) {
         DisposableEffect(page) {
             mounted.add(page)
             onDispose { mounted.remove(page) }
         }
-        Box(Modifier.fillMaxSize())
+        Box(modifier.fillMaxSize())
     }
 
-    @Test fun materialPredictiveBackAfterSwitchingFromHomeDismissesPersonalization() {
+    @Test fun materialPredictiveBackAfterSwitchingFromHomeDismissesPersonalization() =
+        backFromSettings(miuix = false, page = AppPage.CustomSettings())
+
+    @Test fun materialListeningExitsWithoutFlashingAfterRelease() = backFromSettings(miuix = false)
+
+    @Test fun miuixListeningExitsWithoutFlashingAfterRelease() = backFromSettings(miuix = true)
+
+    @Test fun miuixPageSpecificBackDismissesListeningAfterSwitchingFromHome() =
+        backFromSettings(miuix = true, mode = PredictiveBackAnimationMode.PageSpecific)
+
+    private fun backFromSettings(
+        miuix: Boolean,
+        page: AppPage = AppPage.LastFm(),
+        mode: PredictiveBackAnimationMode = PredictiveBackAnimationMode.Consistent,
+    ) {
         prefs.edit().putBoolean(PREF_PREDICTIVE_BACK_ENABLED, true)
-            .putString(PREF_PREDICTIVE_BACK_ANIMATION_MODE, PredictiveBackAnimationMode.Consistent.prefValue)
+            .putString(PREF_PREDICTIVE_BACK_ANIMATION_MODE, mode.prefValue)
+            .putString(PREF_PREDICTIVE_BACK_ANIMATION_STYLE, PredictiveBackAnimationStyle.ScaleSlide.prefValue)
             .apply()
         val nav = MainNavigationViewModel()
         var tab by mutableStateOf(TopLevelDestination.HOME)
         var renderedTab: TopLevelDestination? = null
-        val page = AppPage.CustomSettings()
+        var coordinates: LayoutCoordinates? = null
+        val offsets = mutableListOf<Float>()
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            coordinates?.takeIf { it.isAttached && it.size.width > 0 }?.let {
+                offsets.add(it.localToRoot(Offset.Zero).x / it.size.width)
+            }
+            true
+        }
         onMain {
             activity.setContent {
-                AppTheme {
+                DisposableEffect(Unit) {
+                    val observer = activity.window.decorView.viewTreeObserver
+                    observer.addOnPreDrawListener(listener)
+                    onDispose { if (observer.isAlive) observer.removeOnPreDrawListener(listener) }
+                }
+                val host: @Composable () -> Unit = {
                     val singlePane = tab == TopLevelDestination.SETTINGS
                     PageStackHost(
                         stack = nav.visiblePages(singlePane),
-                        onPop = remember(singlePane) { nav.materialPageBackAction(singlePane) },
+                        onPop = remember(singlePane) { nav.pageBackAction(singlePane) },
                         backdropColor = Color.Black,
+                        useMiuixNavForDefault = miuix,
                         backgroundContent = { SideEffect { renderedTab = tab } },
-                        pageContent = { MountedPage(it) },
+                        pageContent = { detail ->
+                            MountedPage(detail, Modifier.onGloballyPositioned { coordinates = it })
+                        },
                     )
                 }
+                if (miuix) MiuixAppTheme(content = host) else AppTheme(content = host)
             }
         }
         await("initial home callback") { renderedTab == TopLevelDestination.HOME }
@@ -111,21 +148,39 @@ class PageStackHostTest {
             nav.openFromTab(tab, page, useMasterDetail = false)
         }
         awaitPages(page)
+        await("page entered") { offsets.isNotEmpty() && offsets.last() in -0.01f..0.01f }
         val dispatcher = onMain { activity.onBackPressedDispatcher }
-        onMain {
-            dispatcher.dispatchOnBackStarted(BackEventCompat(400f, 400f, 0f, BackEventCompat.EDGE_RIGHT))
-            dispatcher.dispatchOnBackProgressed(BackEventCompat(300f, 400f, 0.25f, BackEventCompat.EDGE_RIGHT))
-            dispatcher.dispatchOnBackCancelled()
-            assertSame(page, nav.selectedSettingsDetail)
+        if (mode == PredictiveBackAnimationMode.PageSpecific) {
+            onMain { dispatcher.onBackPressed() }
+            awaitPages()
+            assertNull(onMain { nav.selectedSettingsDetail })
+            return
         }
         onMain {
             dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT))
-            dispatcher.dispatchOnBackProgressed(BackEventCompat(380f, 400f, 0.95f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(100f, 400f, 0.25f, BackEventCompat.EDGE_LEFT))
         }
-        instrumentation.waitForIdleSync()
-        onMain { dispatcher.onBackPressed() }
+        await("left edge preview") { offsets.last() > 0.2f }
+        onMain {
+            dispatcher.dispatchOnBackCancelled()
+            assertSame(page, nav.selectedSettingsDetail)
+        }
+        await("cancelled preview") { offsets.last() in -0.01f..0.01f }
+        onMain {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(400f, 400f, 0f, BackEventCompat.EDGE_RIGHT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(20f, 400f, 0.95f, BackEventCompat.EDGE_RIGHT))
+        }
+        await("right edge preview") { offsets.last() < -0.8f }
+        val release = onMain {
+            val index = offsets.lastIndex
+            dispatcher.onBackPressed()
+            index
+        }
         awaitPages()
         assertNull(onMain { nav.selectedSettingsDetail })
+        // The outgoing page must never return to the center between release and disposal.
+        val exit = onMain { offsets.drop(release) }
+        assertTrue("Page moved back on screen: $exit", exit.all { it <= exit.first() + 0.01f })
     }
 
     @Test fun closingLyricsDuringResizeReplacesTheRenderedStackAndBackReturnsToListening() {

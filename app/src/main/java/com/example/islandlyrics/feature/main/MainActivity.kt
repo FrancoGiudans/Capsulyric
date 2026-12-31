@@ -465,7 +465,7 @@ class MainActivity : BaseActivity() {
         val singlePaneSettings = pagerState.currentPage == TopLevelDestination.SETTINGS.ordinal && !layoutInfo.useMasterDetail
         val navigateTab = topLevelNavigation(pagerState, navViewModel, singlePaneSettings)
         val pageStack = navViewModel.visiblePages(singlePaneSettings)
-        val popPage = remember(singlePaneSettings) { navViewModel.materialPageBackAction(singlePaneSettings) }
+        val popPage = remember(singlePaneSettings) { navViewModel.pageBackAction(singlePaneSettings) }
         val pushPage: (AppPage) -> Unit = { page ->
             navViewModel.openFromTab(
                 TopLevelDestination.entries[pagerState.currentPage], page, layoutInfo.useMasterDetail
@@ -720,12 +720,14 @@ class MainActivity : BaseActivity() {
         val singlePaneSettings = pagerState.currentPage == TopLevelDestination.SETTINGS.ordinal && !layoutInfo.useMasterDetail
         val navigateTab = topLevelNavigation(pagerState, navViewModel, singlePaneSettings)
         val pageStack = navViewModel.visiblePages(singlePaneSettings)
-        fun pushPage(page: AppPage) = navViewModel.openFromTab(
-            TopLevelDestination.entries[pagerState.currentPage], page, layoutInfo.useMasterDetail
-        )
-        fun popPage() = navViewModel.popPage(singlePaneSettings)
-        fun handleNavigate(action: SettingsSearchAction.Navigate) {
-            action.toAppPage()?.let(::pushPage)
+        val popPage = remember(singlePaneSettings) { navViewModel.pageBackAction(singlePaneSettings) }
+        val pushPage: (AppPage) -> Unit = { page ->
+            navViewModel.openFromTab(
+                TopLevelDestination.entries[pagerState.currentPage], page, layoutInfo.useMasterDetail
+            )
+        }
+        val handleNavigate: (SettingsSearchAction.Navigate) -> Unit = { action ->
+            action.toAppPage()?.let(pushPage)
         }
         val snackbarHostState = remember { MiuixSnackbarHostState() }
         val backdropBackground = MiuixTheme.colorScheme.surface
@@ -804,7 +806,7 @@ class MainActivity : BaseActivity() {
             LocalMiuixBlurEnabled provides blurEnabled,
             LocalMiuixMaterialStyle provides materialStyle,
             LocalMiuixPopupHostAvailable provides true,
-            LocalRelatedSettingsNavigator provides ::handleNavigate
+            LocalRelatedSettingsNavigator provides handleNavigate
         ) {
             MiuixScaffold(
                 popupHost = { MiuixPopupHost() },
@@ -876,7 +878,7 @@ class MainActivity : BaseActivity() {
                             ) {
                             PageStackHost(
                                 stack = pageStack,
-                                onPop = ::popPage,
+                                onPop = popPage,
                                 backdropColor = MiuixTheme.colorScheme.surface,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1054,7 +1056,7 @@ class MainActivity : BaseActivity() {
                                                             onOpenLastFm = { pushPage(AppPage.LastFm()) },
                                                             onOpenCacheManagement = { pushPage(AppPage.CacheManagement) },
                                                             onOpenLab = { pushPage(AppPage.Lab()) },
-                                                            onNavigateAction = ::handleNavigate,
+                                                            onNavigateAction = handleNavigate,
                                                             showBackButton = false,
                                                             extraBottomPadding = if (hasBottomBar) 92.dp else 0.dp,
                                                             onBottomBarVisibilityChange = { bottomBarVisible = it }
@@ -1157,9 +1159,9 @@ class MainActivity : BaseActivity() {
                                 pageContent = { page ->
                                     MiuixAppPage(
                                         page = page,
-                                        onBack = ::popPage,
-                                        onPushPage = ::pushPage,
-                                        onNavigate = ::handleNavigate
+                                        onBack = popPage,
+                                        onPushPage = pushPage,
+                                        onNavigate = handleNavigate
                                     )
                                 }
                             )
@@ -1617,7 +1619,7 @@ class MainActivity : BaseActivity() {
 
 // Local function references compare equal across pane changes, so rememberUpdatedState
 // in PageStackHost would keep the callback from the previous tab.
-internal fun MainNavigationViewModel.materialPageBackAction(singlePaneSettings: Boolean): () -> Unit =
+internal fun MainNavigationViewModel.pageBackAction(singlePaneSettings: Boolean): () -> Unit =
     { popPage(singlePaneSettings) }
 
 @Composable
