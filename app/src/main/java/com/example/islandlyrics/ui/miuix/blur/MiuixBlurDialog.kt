@@ -110,6 +110,7 @@ import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.TextStyles
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.DialogLayout
 
 private val BlurDialogShape = RoundedCornerShape(28.dp)
@@ -518,7 +519,7 @@ private fun BlurDialogHostContent(
                     }
                 }
                 if (includeFallbackPopupHost) {
-                    MiuixBlurPopupHost()
+                    MiuixPopupHost()
                 }
             }
         }

@@ -264,39 +264,6 @@ fun MiuixBlurReorderablePanel(
     }
 }
 
-/**
- * Compatibility wrapper for callers using the original non-blurred name.
- * Prefer [MiuixBlurReorderablePanel] for new code.
- */
-@Deprecated(
-    message = "Use MiuixBlurReorderablePanel instead",
-    replaceWith = ReplaceWith("MiuixBlurReorderablePanel(items, onMove, onCheckedChange, modifier, rowHeight, itemCornerRadius, onReset, resetLabel, itemSpacing)"),
-)
-@Composable
-fun MiuixReorderableList(
-    items: List<MiuixReorderableListItem>,
-    onMove: (fromIndex: Int, toIndex: Int) -> Unit,
-    onCheckedChange: (itemId: String, checked: Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    rowHeight: Dp = 64.dp,
-    itemCornerRadius: Dp = 16.dp,
-    onReset: (() -> Unit)? = null,
-    resetLabel: String = "Reset",
-    itemSpacing: Dp = 12.dp,
-) {
-    MiuixBlurReorderablePanel(
-        items = items,
-        onMove = onMove,
-        onCheckedChange = onCheckedChange,
-        modifier = modifier,
-        rowHeight = rowHeight,
-        itemCornerRadius = itemCornerRadius,
-        onReset = onReset,
-        resetLabel = resetLabel,
-        itemSpacing = itemSpacing,
-    )
-}
-
 @Composable
 private fun MiuixBlurReorderableRow(
     item: MiuixReorderableListItem,

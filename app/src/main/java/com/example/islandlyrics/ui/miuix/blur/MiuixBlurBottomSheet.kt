@@ -143,6 +143,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.TextStyles
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.DialogLayout
 import kotlin.coroutines.cancellation.CancellationException
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 import kotlin.math.abs
 
 /**
@@ -514,7 +515,7 @@ private fun MiuixBlurBottomSheetContent(
                     )
                 }
                 if (includeFallbackPopupHost) {
-                    MiuixBlurPopupHost()
+                    MiuixPopupHost()
                 }
             }
         }
