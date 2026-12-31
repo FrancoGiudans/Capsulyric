@@ -72,7 +72,7 @@ import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurBackdrop
 import com.example.islandlyrics.ui.miuix.blur.LocalMiuixBlurEnabled
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurEdgeSize
 import com.example.islandlyrics.ui.miuix.blur.MiuixBlurStyleDefaults
-import com.example.islandlyrics.ui.miuix.blur.MiuixGlassPopupItem
+import com.example.islandlyrics.ui.miuix.blur.WrappingGlassPopupItem
 import com.example.islandlyrics.ui.miuix.blur.isMiuixBlurEdgeHighlightActive
 import com.example.islandlyrics.ui.miuix.blur.isMiuixSoftGlassEnabled
 import com.example.islandlyrics.ui.miuix.blur.miuixBlurColors
@@ -202,6 +202,29 @@ fun BlurOverlayDropdownPreference(
     val backdrop = LocalMiuixBlurBackdrop.current
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     if (isMiuixSoftGlassEnabled() && backdrop != null && isRuntimeShaderSupported()) {
+        // rc08 limits popup summaries to one line. Keep wrapping for explanatory text.
+        if (entry.items.none { !it.summary.isNullOrEmpty() }) {
+            GlassDropdownPreference(
+                entry = entry,
+                title = title,
+                backdrop = backdrop,
+                modifier = modifier,
+                titleColor = titleColor,
+                summary = summary,
+                summaryColor = summaryColor,
+                startAction = startAction,
+                bottomAction = bottomAction,
+                insideMargin = insideMargin,
+                sizing = maxHeight?.let { GlassPopupSizing(maxHeight = it) } ?: GlassPopupSizing(),
+                visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(isDark)),
+                enabled = enabled,
+                showValue = showValue,
+                renderInRootScaffold = renderInRootScaffold,
+                collapseOnSelection = collapseOnSelection,
+                onExpandedChange = onExpandedChange,
+            )
+            return
+        }
         SoftGlassEntryDropdownPreference(
             entry = entry,
             title = title,
@@ -428,10 +451,9 @@ private fun SoftGlassEntryDropdownPreference(
                 visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(isDark)),
             ) {
                 entry.items.forEach { item ->
-                    MiuixGlassPopupItem(
+                    WrappingGlassPopupItem(
                         item = item,
                         enabled = entry.enabled && item.enabled,
-                        selected = item.selected,
                         onClick = {
                             currentHapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                             item.onClick?.invoke()

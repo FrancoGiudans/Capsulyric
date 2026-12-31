@@ -118,13 +118,12 @@ import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
 
 /**
  * Shared option row for glass popups, preserving multi-line [DropdownItem.summary] wrapping and
- * optional composable [DropdownItem.icon] while delegating plain items to official [GlassPopupItem].
+ * optional composable [DropdownItem.icon] while delegating items without summaries to official [GlassPopupItem].
  */
 @Composable
-internal fun MiuixGlassPopupItem(
+internal fun WrappingGlassPopupItem(
     item: DropdownItem,
     enabled: Boolean,
-    selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentColor: Color = MiuixTheme.colorScheme.onSurfaceContainer,
@@ -132,13 +131,12 @@ internal fun MiuixGlassPopupItem(
     selectedContentColor: Color = MiuixTheme.colorScheme.primary,
     pressedColor: Color = GlassPopupDefaults.itemPressedColor(),
 ) {
-    if (item.summary.isNullOrEmpty() && item.icon == null) {
+    if (item.summary.isNullOrEmpty()) {
         GlassPopupItem(
-            text = item.text,
+            item = item,
             onClick = onClick,
             modifier = modifier,
             enabled = enabled,
-            selected = selected,
             contentColor = contentColor,
             summaryColor = summaryColor,
             selectedContentColor = selectedContentColor,
@@ -157,7 +155,7 @@ internal fun MiuixGlassPopupItem(
     }
     val resolvedContentColor = when {
         !enabled -> contentColor.copy(alpha = 0.4f)
-        selected -> selectedContentColor
+        item.selected -> selectedContentColor
         else -> contentColor
     }
     val resolvedSummaryColor = if (!enabled) summaryColor.copy(alpha = 0.4f) else summaryColor
@@ -169,7 +167,7 @@ internal fun MiuixGlassPopupItem(
             .padding(horizontal = GlassPopupDefaults.ItemPressInset)
             .clip(itemShape)
             .selectable(
-                selected = selected,
+                selected = item.selected,
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = itemIndication,
@@ -211,7 +209,7 @@ internal fun MiuixGlassPopupItem(
             modifier = Modifier
                 .padding(start = GlassPopupDefaults.ItemIconGap)
                 .size(GlassPopupDefaults.ItemTickSize),
-            tint = if (selected) selectedContentColor else Color.Transparent,
+            tint = if (item.selected) selectedContentColor else Color.Transparent,
         )
     }
 }
@@ -393,10 +391,9 @@ fun BlurOverlayIconDropdownMenu(
                 nonEmptyEntries.forEachIndexed { visibleGroupIdx, (entryIndex, entry) ->
                     entry.items.forEachIndexed { itemIndex, item ->
                         val customColors = itemColors[entryIndex to itemIndex] ?: entryColors[entryIndex]
-                        MiuixGlassPopupItem(
+                        WrappingGlassPopupItem(
                             item = item,
                             enabled = entry.enabled && item.enabled,
-                            selected = item.selected,
                             contentColor = customColors?.contentColor ?: MiuixTheme.colorScheme.onSurfaceContainer,
                             summaryColor = customColors?.summaryColor ?: MiuixTheme.colorScheme.onSurfaceContainerVariant,
                             onClick = {
