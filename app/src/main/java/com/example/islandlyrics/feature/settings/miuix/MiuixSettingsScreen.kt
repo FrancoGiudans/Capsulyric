@@ -114,7 +114,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference as SuperSwitch
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import com.example.islandlyrics.feature.update.miuix.MiuixUpdateDialog
@@ -978,7 +978,7 @@ internal fun MiuixSettingsScreen(
                                     )
                                 } else {
                                     Icon(
-                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music),
                                         contentDescription = null,
                                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                         modifier = Modifier.size(20.dp),

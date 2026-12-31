@@ -155,7 +155,7 @@ import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -456,7 +456,7 @@ private fun MiuixAccountCard(
                                 modifier = Modifier.semantics { contentDescription = profileDesc },
                             )
                             else -> Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Music),
                                 contentDescription = profileDesc,
                                 tint = colors.onSurfaceVariantSummary,
                                 modifier = Modifier.size(20.dp),
@@ -706,7 +706,7 @@ private fun MiuixTrackRow(
                         playingNow = row == null,
                         modifier = Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(colors.secondaryContainer),
                     ) {
-                        Icon(rememberSymbolPainter(MiuixIcons.Symbol.Music1), contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
+                        Icon(rememberSymbolPainter(MiuixIcons.Symbol.Music), contentDescription = null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
                     }
                 }
             },

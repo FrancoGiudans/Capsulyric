@@ -115,7 +115,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
@@ -790,7 +790,7 @@ internal fun OobeMiuixCapsulePreview(
                         )
                     } else {
                         Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Music),
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)

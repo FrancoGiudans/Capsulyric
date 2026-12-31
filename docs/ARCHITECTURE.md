@@ -263,7 +263,7 @@ hidden-api/                        # compileOnly module: hidden-system AIDL stub
   src/main/java/android/os/INetworkManagementService.java
 gradle/
   libs.versions.toml               # Version catalog (AGP 9.5.1, Kotlin 2.5.0-RC, Compose BOM 2026.09.00,
-                                   # Material 3 1.5.0, Miuix 0.9.5-rc06)
+                                   # Material 3 1.5.0, Miuix 0.9.5-rc08)
   scripts/versioning.gradle        # Version name/code derivation
   scripts/signing.gradle           # Signing configuration
   scripts/android-app.gradle       # Shared Android app options (default Java 26 source / Java 27 target;
@@ -444,11 +444,11 @@ Feature contract / ViewModel / shared state
 Guidelines:
 
 - Keep business decisions out of Material/Miuix component files when a shared ViewModel or contract can own them.
-- **Miuix 0.9.5-rc06 Conventions**:
+- **Miuix 0.9.5-rc08 Conventions**:
   - The optional `MiuixTopLevelLiquidGlassNavigationBar` uses the existing `liquid` navigation preference with either material. Its Miuix glass panel samples the page, and a sibling lens samples the panel and tabs only while pressed. Disabling advanced materials keeps drag navigation and removes sampling. Wide layouts keep their existing rails.
-  - Use `MiuixBlurScaffold`, `MiuixBlurTopAppBar`, `MiuixTopBarIconButton`, `MiuixBlurBottomSheet`, `MiuixBlurDialog`, `MiuixBlurPopupHost`, and `MiuixBlurNavigationBar` / `MiuixTopLevelGlassNavigationBar` / `MiuixTopLevelGlassNavigationRail` for blur and dual-material (`MiuixMaterialStyle`: Frosted glass vs Soft glass) consistency, with `MiuixVisualStyleSelector` for material preview selection.
+  - Use `MiuixBlurScaffold`, `MiuixBlurTopAppBar`, `MiuixTopBarIconButton`, `MiuixBlurBottomSheet`, `MiuixBlurDialog`, and `MiuixBlurNavigationBar` / `MiuixTopLevelGlassNavigationBar` / `MiuixTopLevelGlassNavigationRail` for blur and dual-material (`MiuixMaterialStyle`: Frosted glass vs Soft glass) consistency, with `MiuixVisualStyleSelector` for material preview selection.
   - Reuse shared controls `ui/miuix/HyperOsMediaSeekBar.kt` (collapsible media seekbar) and `ui/miuix/MiuixSecureTextField.kt` (secure token/password input); maintain soft-glass light/dark visibility consistency in `ui/miuix/blur/MiuixBlurSnackbar.kt`.
-  - Wrap dropdowns and popup menus in `BlurBackdrop` / `MiuixBlurPopupHost`.
+  - Use the official `MiuixPopupHost` provided by `MiuixBlurScaffold`. Dropdowns in blur dialogs use `renderInRootScaffold = false` to target the nearest host.
   - Delegate page stack transitions via `PageStackHost` / `MiuixNavPageStackHost` when predictive back gestures are enabled.
   - Present nested sheets using `OverlaySheetHost` / `MiuixNavOverlaySheetHost`.
 - **Material 3 Expressive Conventions**:
@@ -489,7 +489,7 @@ gradle/libs.versions.toml       # Version catalog
 Key build configuration highlights:
 - `compileSdk = 37.2` (`release(37) { minorApiLevel = 2 }`), `targetSdk = 37`, `minSdk = 35`.
 - `sourceCompatibility = JavaVersion.VERSION_26`, `targetCompatibility = JavaVersion.VERSION_27` (supporting Java 27 bytecode output). Optional `-PcomposePreviewJvmTarget` overrides source/target JVM versions in both `gradle/scripts/android-app.gradle` and `hidden-api/build.gradle.kts` for Compose Preview rendering compatibility.
-- Android Gradle Plugin (AGP) `9.5.1`, Kotlin `2.5.0-RC`, Compose BOM `2026.09.00`, Material 3 `1.5.0`, Miuix `0.9.5-rc06`.
+- Android Gradle Plugin (AGP) `9.5.1`, Kotlin `2.5.0-RC`, Compose BOM `2026.09.00`, Material 3 `1.5.0`, Miuix `0.9.5-rc08`.
 - CI PR checks (`.github/workflows/pr_check.yml`) execute `./gradlew testDebugUnitTest` when code files change.
 
 Keep versioning, signing, and Android app options separate. A future `build-logic` convention plugin can replace these scripts once the build shape stops changing frequently.

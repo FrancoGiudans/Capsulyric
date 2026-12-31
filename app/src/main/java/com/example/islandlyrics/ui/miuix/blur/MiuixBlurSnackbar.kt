@@ -81,7 +81,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
@@ -233,7 +233,7 @@ fun MiuixBlurSnackbar(
                 if (visuals.withDismissAction) {
                     val onDismiss by rememberUpdatedState(data::dismiss)
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Close),
                         contentDescription = stringResource(R.string.action_dismiss),
                         tint = resolvedColors.dismissActionContentColor,
                         modifier = Modifier

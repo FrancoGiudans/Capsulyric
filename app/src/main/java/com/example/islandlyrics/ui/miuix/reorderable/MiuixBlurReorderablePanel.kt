@@ -56,11 +56,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -161,10 +159,10 @@ fun MiuixBlurReorderablePanel(
     val currentItems = rememberUpdatedState(items)
     val currentOnMove = rememberUpdatedState(onMove)
     var draggedItemId by remember { mutableStateOf<String?>(null) }
-    var draggedItemOffset by remember { mutableFloatStateOf(0f) }
-    val rowHeightPx = with(LocalDensity.current) { rowHeight.toPx() }
-    val spacingPx = with(LocalDensity.current) { itemSpacing.toPx() }
-    val itemStepPx = rowHeightPx + spacingPx
+    // Column rounds each dimension separately when placing rows.
+    val itemStepPx = with(LocalDensity.current) {
+        (rowHeight.roundToPx() + itemSpacing.roundToPx()).coerceAtLeast(1).toFloat()
+    }
     val contentPadding = if (embeddedInBlurSurface) {
         // Embedded in a dialog: stay tight to the host's content area.
         PaddingValues(horizontal = 2.dp, vertical = 4.dp)
@@ -174,7 +172,6 @@ fun MiuixBlurReorderablePanel(
 
     fun finishDrag() {
         draggedItemId = null
-        draggedItemOffset = 0f
     }
 
     Box(
@@ -200,20 +197,33 @@ fun MiuixBlurReorderablePanel(
                 key(item.id) {
                     val isDragged = draggedItemId == item.id
 
+                    // Keep the visible position in panel coordinates, independent of when
+                    // the caller applies onMove. A slot change must never move the finger.
+                    val slotY = index * itemStepPx
+                    var positionY by remember(itemStepPx) { mutableFloatStateOf(slotY) }
+                    LaunchedEffect(slotY, isDragged, itemStepPx) {
+                        if (!isDragged && positionY != slotY) {
+                            animate(
+                                initialValue = positionY,
+                                targetValue = slotY,
+                                animationSpec = spring(stiffness = 380f, dampingRatio = 0.8f),
+                            ) { value, _ -> positionY = value }
+                        }
+                    }
+
                     MiuixBlurReorderableRow(
                         item = item,
                         itemColor = itemColor,
                         rowHeight = rowHeight,
                         itemCornerRadius = itemCornerRadius,
-                        index = index,
-                        itemStepPx = itemStepPx,
                         isDragged = isDragged,
-                        dragOffset = if (isDragged) draggedItemOffset else 0f,
-                        modifier = Modifier.pointerInput(item.id) {
+                        translationY = { positionY - slotY },
+                        modifier = Modifier.pointerInput(item.id, itemStepPx) {
+                            var requestedIndex = -1
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
                                     draggedItemId = item.id
-                                    draggedItemOffset = 0f
+                                    requestedIndex = -1
                                 },
                                 onDragCancel = ::finishDrag,
                                 onDragEnd = ::finishDrag,
@@ -221,17 +231,21 @@ fun MiuixBlurReorderablePanel(
                                     change.consume()
                                     if (draggedItemId != item.id) return@detectDragGesturesAfterLongPress
 
-                                    draggedItemOffset += dragAmount.y
+                                    positionY += dragAmount.y
                                     val latestItems = currentItems.value
                                     val currentIndex = latestItems.indexOfFirst { it.id == item.id }
                                     if (currentIndex < 0) return@detectDragGesturesAfterLongPress
 
-                                    val targetIndex = (currentIndex + (draggedItemOffset / itemStepPx).roundToInt())
+                                    // Avoid applying the same move twice before recomposition.
+                                    if (requestedIndex != -1 && currentIndex != requestedIndex) {
+                                        return@detectDragGesturesAfterLongPress
+                                    }
+                                    requestedIndex = -1
+                                    val targetIndex = (positionY / itemStepPx).roundToInt()
                                         .coerceIn(0, latestItems.lastIndex)
 
                                     if (targetIndex != currentIndex) {
-                                        val delta = targetIndex - currentIndex
-                                        draggedItemOffset -= delta * itemStepPx
+                                        requestedIndex = targetIndex
                                         currentOnMove.value(currentIndex, targetIndex)
                                     }
                                 },
@@ -264,83 +278,17 @@ fun MiuixBlurReorderablePanel(
     }
 }
 
-/**
- * Compatibility wrapper for callers using the original non-blurred name.
- * Prefer [MiuixBlurReorderablePanel] for new code.
- */
-@Deprecated(
-    message = "Use MiuixBlurReorderablePanel instead",
-    replaceWith = ReplaceWith("MiuixBlurReorderablePanel(items, onMove, onCheckedChange, modifier, rowHeight, itemCornerRadius, onReset, resetLabel, itemSpacing)"),
-)
-@Composable
-fun MiuixReorderableList(
-    items: List<MiuixReorderableListItem>,
-    onMove: (fromIndex: Int, toIndex: Int) -> Unit,
-    onCheckedChange: (itemId: String, checked: Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    rowHeight: Dp = 64.dp,
-    itemCornerRadius: Dp = 16.dp,
-    onReset: (() -> Unit)? = null,
-    resetLabel: String = "Reset",
-    itemSpacing: Dp = 12.dp,
-) {
-    MiuixBlurReorderablePanel(
-        items = items,
-        onMove = onMove,
-        onCheckedChange = onCheckedChange,
-        modifier = modifier,
-        rowHeight = rowHeight,
-        itemCornerRadius = itemCornerRadius,
-        onReset = onReset,
-        resetLabel = resetLabel,
-        itemSpacing = itemSpacing,
-    )
-}
-
 @Composable
 private fun MiuixBlurReorderableRow(
     item: MiuixReorderableListItem,
     itemColor: Color,
     rowHeight: Dp,
     itemCornerRadius: Dp,
-    index: Int,
-    itemStepPx: Float,
     isDragged: Boolean,
-    dragOffset: Float,
+    translationY: () -> Float,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Smoothly glides this row to its new slot when the order changes.
-    var offsetY by remember(item.id) { mutableFloatStateOf(0f) }
-    val previousIndex = remember(item.id) { mutableIntStateOf(index) }
-
-    // Apply the slot displacement BEFORE the first frame with the new index is
-    // drawn. Doing this in LaunchedEffect alone would render one frame at the
-    // new slot first (a visible "flash") and only then start the animation.
-    SideEffect {
-        if (isDragged) {
-            previousIndex.intValue = index
-            offsetY = 0f
-            return@SideEffect
-        }
-        if (previousIndex.intValue != index) {
-            offsetY += (previousIndex.intValue - index) * itemStepPx
-            previousIndex.intValue = index
-        }
-    }
-
-    LaunchedEffect(index) {
-        if (!isDragged) {
-            animate(
-                initialValue = offsetY,
-                targetValue = 0f,
-                animationSpec = spring(stiffness = 380f, dampingRatio = 0.8f),
-            ) { value, _ ->
-                offsetY = value
-            }
-        }
-    }
-
     val scale by animateFloatAsState(
         targetValue = if (isDragged) 1.02f else 1f,
         animationSpec = spring(stiffness = 420f, dampingRatio = 0.8f),
@@ -352,7 +300,7 @@ private fun MiuixBlurReorderableRow(
             .fillMaxWidth()
             .zIndex(if (isDragged) 1f else 0f)
             .graphicsLayer {
-                translationY = if (isDragged) dragOffset else offsetY
+                this.translationY = translationY()
                 scaleX = scale
                 scaleY = scale
             }

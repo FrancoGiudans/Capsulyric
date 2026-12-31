@@ -92,7 +92,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.RotateLeft
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -642,7 +642,7 @@ internal fun LyricsPlaybackOledClockScreen(
                 ) {
                     Icon(
                         painter = rememberSymbolPainter(
-                            symbol = MiuixIcons.Symbol.Close1,
+                            symbol = MiuixIcons.Symbol.Close,
                             weight = SymbolWeights.Medium,
                             defaultSize = 20.dp,
                         ),

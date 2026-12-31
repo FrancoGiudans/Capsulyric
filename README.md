@@ -246,7 +246,7 @@ Build configuration is split between `app/build.gradle` and reusable scripts und
 
 For package boundaries and runtime data flow, see [Architecture](docs/ARCHITECTURE.md). / 更详细的包边界与运行时数据流见 [Architecture](docs/ARCHITECTURE.md)。
 
-When working on Miuix UI, start with the [Miuix UI skill](.agents/skills/miuix-ui/SKILL.md). Follow the [reference setup](.agents/skills/miuix-ui/references/source-lookup.md#prepare-local-reference-sources) to prepare the upstream version needed in a fresh clone. / 维护 Miuix UI 时先阅读技能说明，新工作区可按参考源码指南准备当前任务所需的上游版本。
+See the [official Miuix skill](.agents/skills/miuix/SKILL.md) for general guidance and [IslandLyrics wrappers](.agents/skills/miuix-ui/SKILL.md) for app-specific components. / 通用用法见官方 Miuix 技能，项目自封装组件见 IslandLyrics 封装指南。
 
 ---
 

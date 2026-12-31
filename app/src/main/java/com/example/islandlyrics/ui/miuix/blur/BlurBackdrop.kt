@@ -99,7 +99,7 @@ val LocalMiuixBlurBackdrop = compositionLocalOf<Backdrop?> { null }
 val LocalMiuixRootBackdrop = compositionLocalOf<Backdrop?> { null }
 
 /**
- * CompositionLocal indicating whether an enclosing Miuix `Scaffold` with [MiuixBlurPopupHost]
+ * CompositionLocal indicating whether an enclosing Miuix `Scaffold` with `MiuixPopupHost`
  * is mounted in the current window so blurred dialogs and bottom sheets can render via
  * `MiuixPopupUtils.DialogLayout` instead of spawning a separate Android `Dialog` window.
  */
