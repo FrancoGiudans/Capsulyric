@@ -699,6 +699,11 @@ fun MaterialSuperLyricSourceConfigPage(
                 onCheckedChange = { onStateChange(state.copy(receiveSuperLyricRomanization = it)) }
             )
         }
+        MaterialSourceNotice(
+            title = stringResource(R.string.parser_superlyric_migration_title),
+            description = stringResource(R.string.parser_superlyric_migration_desc),
+            url = "https://github.com/HChenX/SuperLyricX"
+        )
         Spacer(modifier = Modifier.height(24.dp))
     }
 }
@@ -709,7 +714,6 @@ fun MaterialLyriconSourceConfigPage(
     onStateChange: (ParserRuleEditorState) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     Column(modifier = modifier) {
         Spacer(modifier = Modifier.height(8.dp))
         SourceCard {
@@ -726,35 +730,37 @@ fun MaterialLyriconSourceConfigPage(
                 onCheckedChange = { onStateChange(state.copy(receiveLyriconRomanization = it)) }
             )
         }
-        SourceCard {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        try {
-                            context.startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/tomakino/lyricon/releases/tag/core")
-                                )
-                            )
-                        } catch (_: Exception) {
-                        }
-                    }
-            ) {
-                Text(
-                    text = stringResource(R.string.parser_lyricon_core_service_title),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.parser_lyricon_core_service_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+        MaterialSourceNotice(
+            title = stringResource(R.string.parser_lyricon_core_service_title),
+            description = stringResource(R.string.parser_lyricon_core_service_desc),
+            url = "https://github.com/tomakino/lyricon/releases/tag/core"
+        )
         Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun MaterialSourceNotice(title: String, description: String, url: String) {
+    val context = LocalContext.current
+    SourceCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                    }
+                }
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

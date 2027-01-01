@@ -415,6 +415,8 @@
     <string name="parser_online_conflict_keep">Keep current setting</string>
     <string name="parser_online_conflict_disable_notify">Turn off notification lyrics</string>
     <string name="parser_super_lyric">SuperLyric API</string>
+    <string name="parser_superlyric_migration_title">Switch to SuperLyricX</string>
+    <string name="parser_superlyric_migration_desc">With the release of SuperLyricX, SuperLyric will soon stop receiving updates and be archived. If you use SuperLyric, please switch to SuperLyricX as soon as possible. Tap to open the project page.</string>
     <string name="parser_super_lyric_desc_short">Receive SuperLyric lyrics and timing data</string>
     <string name="parser_lgetter_lyric">Lyric Getter API</string>
     <string name="parser_lgetter_lyric_desc_short">Receive via Lyric Getter broadcast</string>
