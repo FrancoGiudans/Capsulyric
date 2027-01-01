@@ -22,6 +22,7 @@
 
 package com.example.islandlyrics.feature.lastfm.miuix
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -31,16 +32,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -131,6 +140,7 @@ import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.DropdownEntry
@@ -141,10 +151,12 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -155,7 +167,10 @@ import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.CollapseList
+import top.yukonga.miuix.kmp.icon.symbol.ExpandList
 import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.OpenWithOtherApp
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -371,7 +386,7 @@ internal fun MiuixSegments(labels: List<String>, selected: Int, onSelect: (Int) 
         // Use a separate layer because this control is inside the scaffold's recorded content.
         val backdrop = rememberLayerBackdrop(backgroundColor = colors.surface)
         Box(modifier.fillMaxWidth()) {
-            Spacer(Modifier.matchParentSize().layerBackdrop(backdrop))
+            Spacer(Modifier.matchParentSize().clip(CircleShape).layerBackdrop(backdrop))
             GlassSegmentedTabRow(
                 tabs = labels,
                 selectedIndex = selected,
@@ -844,10 +859,13 @@ private fun MiuixAccountOverlay(
     val overlay = sync.overlay
     val lastFm = sync.platform == ListeningSyncPlatform.LAST_FM
     val credentials = remember { BringIntoViewRequester() }
+    val helpRequester = remember { BringIntoViewRequester() }
+    val hasDataActions = (overlay == ListeningSyncOverlay.ACCOUNT && sync.platform.historyTransferOptions.isNotEmpty()) ||
+        (overlay != ListeningSyncOverlay.CREDENTIALS && sync.connected && !lastFm)
     MiuixBlurBottomSheet(
         show = overlay == ListeningSyncOverlay.ACCOUNT || overlay == ListeningSyncOverlay.CREDENTIALS,
         title = stringResource(R.string.listening_sync_settings_title),
-        insideMargin = DpSize(12.dp, 16.dp),
+        insideMargin = DpSize(16.dp, 16.dp),
         onDismissRequest = sync::closeOverlay,
     ) {
         LaunchedEffect(overlay) {
@@ -856,89 +874,211 @@ private fun MiuixAccountOverlay(
                 credentials.bringIntoView()
             }
         }
-        Column(Modifier.fillMaxWidth()) {
-            MiuixSettingsHeading(R.string.listening_sync_rules_section)
-            SwitchPreference(
-                title = stringResource(R.string.listening_sync_master_switch),
-                summary = if (sync.offline) stringResource(R.string.listening_sync_status_offline) else null,
-                checked = sync.enabled,
-                onCheckedChange = sync::setSyncEnabled,
-                enabled = sync.enabled || !sync.offline,
-            )
-            SwitchPreference(title = stringResource(sync.platform.syncLabel),
-                summary = sync.platformSwitchHint()?.let { stringResource(it) },
-                checked = sync.isSelected(sync.platform), onCheckedChange = sync::setTarget, enabled = sync.enabled)
-            ArrowPreference(
-                title = stringResource(R.string.listening_sync_player_permissions),
-                onClick = {
-                    sync.closeOverlay()
-                    if (relatedSettings != null) {
-                        relatedSettings(SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES))
-                    } else sync.openPlayerPermissions(context)
-                },
-            )
-
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp)
-            MiuixSettingsHeading(R.string.listening_sync_account_section)
-            if (overlay == ListeningSyncOverlay.CREDENTIALS) {
-                Box(Modifier.bringIntoViewRequester(credentials)) { MiuixCredentials(sync) }
-            } else if (!sync.connected) {
-                ArrowPreference(title = stringResource(R.string.listening_sync_login), enabled = !sync.busy,
-                    onClick = sync::editCredentials)
-            } else {
-                ArrowPreference(title = stringResource(R.string.listening_sync_profile), enabled = !sync.offline,
-                    onClick = { sync.openProfile(context) })
-                ArrowPreference(
-                    title = stringResource(if (lastFm) R.string.listening_sync_edit_credentials else R.string.listening_sync_edit_token),
-                    enabled = !sync.busy,
-                    onClick = sync::editCredentials,
+        LaunchedEffect(sync.helpExpanded) {
+            if (sync.helpExpanded) {
+                withFrameNanos { }
+                helpRequester.bringIntoView()
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).exclude(WindowInsets.ime)),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                SmallTitle(
+                    text = stringResource(R.string.listening_sync_rules_section),
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 )
-                ArrowPreference(
-                    title = stringResource(when {
-                        !lastFm -> R.string.listenbrainz_verify
-                        sync.lastFmPending -> R.string.lastfm_finish_connect
-                        else -> R.string.lastfm_reauthorize
-                    }),
-                    enabled = !sync.busy && !sync.historyOffline,
-                    onClick = {
-                        if (!lastFm) sync.verifyListenBrainz()
-                        else if (sync.lastFmPending) sync.finishLastFmAuthorization()
-                        else sync.authorizeLastFm(context, useDraft = false)
-                    },
-                )
-                if (!lastFm) {
-                    ArrowPreference(title = stringResource(R.string.listening_sync_clear_cache),
-                        enabled = !sync.busy && (dashboard.refreshing || dashboard.playingNow != null ||
-                            dashboard.snapshot != ListeningSnapshot() || footprint.hasCache), onClick = sync::clearHistory)
-                    ArrowPreference(title = stringResource(R.string.footprint_rebuild),
-                        enabled = !sync.historyOffline && !sync.busy && footprint.phase == null,
-                        onClick = { sync.startFootprint(rebuild = true) })
+                MiuixSheetGroup {
+                    SwitchPreference(
+                        title = stringResource(R.string.listening_sync_master_switch),
+                        summary = if (sync.offline) stringResource(R.string.listening_sync_status_offline) else null,
+                        checked = sync.enabled,
+                        onCheckedChange = sync::setSyncEnabled,
+                        enabled = sync.enabled || !sync.offline,
+                    )
+                    SwitchPreference(
+                        title = stringResource(sync.platform.syncLabel),
+                        summary = stringResource(
+                            sync.platformSwitchHint() ?: if (sync.isSelected(sync.platform)) {
+                                R.string.listening_sync_platform_active
+                            } else {
+                                R.string.listening_sync_platform_paused
+                            }
+                        ),
+                        checked = sync.isSelected(sync.platform),
+                        onCheckedChange = sync::setTarget,
+                        enabled = sync.enabled,
+                    )
+                    ArrowPreference(
+                        title = stringResource(R.string.listening_sync_player_permissions),
+                        summary = stringResource(R.string.listening_sync_player_rule_note),
+                        onClick = {
+                            sync.closeOverlay()
+                            if (relatedSettings != null) {
+                                relatedSettings(SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES))
+                            } else sync.openPlayerPermissions(context)
+                        },
+                    )
                 }
             }
-            if (overlay == ListeningSyncOverlay.ACCOUNT && sync.platform.historyTransferOptions.isNotEmpty()) {
-                ArrowPreference(title = stringResource(R.string.history_transfer_title), enabled = !sync.busy,
-                    onClick = sync::openTransfer)
+
+            Column(Modifier.fillMaxWidth()) {
+                SmallTitle(
+                    text = stringResource(R.string.listening_sync_account_section),
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                )
+                MiuixSheetGroup {
+                    if (overlay == ListeningSyncOverlay.CREDENTIALS) {
+                        Box(Modifier.bringIntoViewRequester(credentials)) { MiuixCredentials(sync) }
+                    } else if (!sync.connected) {
+                        ArrowPreference(
+                            title = stringResource(R.string.listening_sync_login),
+                            summary = stringResource(sync.connectionLabel(sync.platform)),
+                            enabled = !sync.busy,
+                            onClick = sync::editCredentials,
+                        )
+                    } else {
+                        val colors = MiuixTheme.colorScheme
+                        val actionColors = ButtonDefaults.textButtonColors(
+                            color = colors.secondaryContainer,
+                            disabledColor = colors.secondaryContainer.copy(alpha = 0.6f),
+                            textColor = colors.onSurface,
+                            disabledTextColor = colors.disabledOnSecondaryVariant,
+                        )
+                        BasicComponent(
+                            title = sync.userName ?: stringResource(sync.platform.label),
+                            summary = stringResource(
+                                R.string.listening_sync_account_subtitle,
+                                stringResource(sync.platform.label),
+                                stringResource(sync.accountStatus()),
+                            ),
+                            endActions = {
+                                IconButton(
+                                    onClick = { sync.openProfile(context) },
+                                    enabled = !sync.offline,
+                                    minHeight = 40.dp,
+                                    minWidth = 40.dp,
+                                ) {
+                                    Icon(
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.OpenWithOtherApp),
+                                        contentDescription = stringResource(R.string.listening_sync_profile),
+                                        modifier = Modifier.size(20.dp),
+                                        tint = if (!sync.offline) colors.primary else colors.onSurfaceVariantSummary,
+                                    )
+                                }
+                            },
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            TextButton(
+                                text = stringResource(
+                                    if (lastFm) R.string.listening_sync_edit_credentials
+                                    else R.string.listening_sync_edit_token
+                                ),
+                                onClick = sync::editCredentials,
+                                enabled = !sync.busy,
+                                modifier = Modifier.weight(1f),
+                                cornerRadius = 12.dp,
+                                minHeight = 40.dp,
+                                minWidth = 0.dp,
+                                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                colors = actionColors,
+                                textStyle = MiuixTheme.textStyles.footnote1,
+                            )
+                            TextButton(
+                                text = stringResource(when {
+                                    !lastFm -> R.string.listenbrainz_verify
+                                    sync.lastFmPending -> R.string.lastfm_finish_connect
+                                    else -> R.string.lastfm_reauthorize
+                                }),
+                                onClick = {
+                                    if (!lastFm) sync.verifyListenBrainz()
+                                    else if (sync.lastFmPending) sync.finishLastFmAuthorization()
+                                    else sync.authorizeLastFm(context, useDraft = false)
+                                },
+                                enabled = !sync.busy && !sync.historyOffline,
+                                modifier = Modifier.weight(1f),
+                                cornerRadius = 12.dp,
+                                minHeight = 40.dp,
+                                minWidth = 0.dp,
+                                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                colors = actionColors,
+                                textStyle = MiuixTheme.textStyles.footnote1,
+                            )
+                        }
+                    }
+                }
             }
-            if (sync.hasCredentials) TextButton(
-                text = stringResource(R.string.listening_sync_disconnect),
-                onClick = sync::confirmDisconnect,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error),
-            )
+
+            if (hasDataActions) {
+                MiuixSheetGroup {
+                    if (overlay == ListeningSyncOverlay.ACCOUNT && sync.platform.historyTransferOptions.isNotEmpty()) {
+                        ArrowPreference(
+                            title = stringResource(R.string.history_transfer_title),
+                            enabled = !sync.busy,
+                            onClick = sync::openTransfer,
+                        )
+                    }
+                    if (overlay != ListeningSyncOverlay.CREDENTIALS && sync.connected && !lastFm) {
+                        ArrowPreference(
+                            title = stringResource(R.string.footprint_rebuild),
+                            enabled = !sync.historyOffline && !sync.busy && footprint.phase == null,
+                            onClick = { sync.startFootprint(rebuild = true) },
+                        )
+                        ArrowPreference(
+                            title = stringResource(R.string.listening_sync_clear_cache),
+                            enabled = !sync.busy && (dashboard.refreshing || dashboard.playingNow != null ||
+                                dashboard.snapshot != ListeningSnapshot() || footprint.hasCache),
+                            onClick = sync::clearHistory,
+                        )
+                    }
+                }
+            }
+
             sync.notice?.let { MiuixMessage(stringResource(it)) }
 
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp)
-            ArrowPreference(title = stringResource(R.string.listening_sync_help),
-                onClick = { sync.helpExpanded = !sync.helpExpanded })
-            if (sync.helpExpanded) Column(
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val style = MiuixTheme.textStyles.body2
-                Text(stringResource(R.string.listening_sync_conditions), style = style)
-                Text(stringResource(R.string.listening_sync_playback_conditions), style = style)
-                Text(stringResource(if (lastFm) R.string.lastfm_description else R.string.listening_sync_privacy), style = style)
-                if (!lastFm) Text(stringResource(R.string.footprint_privacy), style = style)
+            MiuixSheetGroup(Modifier.bringIntoViewRequester(helpRequester)) {
+                BasicComponent(
+                    title = stringResource(R.string.listening_sync_help),
+                    onClick = { sync.helpExpanded = !sync.helpExpanded },
+                    endActions = {
+                        Icon(
+                            painter = rememberSymbolPainter(
+                                if (sync.helpExpanded) MiuixIcons.Symbol.CollapseList else MiuixIcons.Symbol.ExpandList
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        )
+                    },
+                )
+                AnimatedVisibility(visible = sync.helpExpanded) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val style = MiuixTheme.textStyles.footnote1
+                        val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        Text(stringResource(R.string.listening_sync_conditions), style = style, color = color)
+                        Text(stringResource(R.string.listening_sync_playback_conditions), style = style, color = color)
+                        Text(stringResource(if (lastFm) R.string.lastfm_description else R.string.listening_sync_privacy), style = style, color = color)
+                        if (!lastFm) Text(stringResource(R.string.footprint_privacy), style = style, color = color)
+                    }
+                }
+            }
+
+            if (sync.hasCredentials) {
+                TextButton(
+                    text = stringResource(R.string.listening_sync_disconnect),
+                    onClick = sync::confirmDisconnect,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error),
+                )
             }
         }
     }
@@ -978,9 +1118,17 @@ private fun MiuixAccountOverlay(
 }
 
 @Composable
-private fun MiuixSettingsHeading(title: Int) {
-    Text(stringResource(title), Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
-        style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
+internal fun MiuixSheetGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (isMiuixSoftGlassEnabled() && isRuntimeShaderSupported()) {
+        GlassCard(modifier.fillMaxWidth(), content = content)
+    } else {
+        val colors = MiuixTheme.colorScheme
+        val color = if (colors.surface.luminance() > 0.5f) colors.surfaceContainer else colors.surfaceContainerHigh
+        Card(modifier.fillMaxWidth(), colors = CardDefaults.defaultColors(color = color), content = content)
+    }
 }
 
 private fun listeningRowShape(first: Boolean, last: Boolean): RoundedCornerShape {

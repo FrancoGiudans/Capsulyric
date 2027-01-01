@@ -19,6 +19,7 @@
 
 package com.example.islandlyrics.feature.customsettings.material
 
+import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -65,12 +67,16 @@ import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
+import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackOledClockPreferences
 import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackPreference
 import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackTypography
+import com.example.islandlyrics.feature.main.miuix.OledClockSecondaryTextMode
+import com.example.islandlyrics.feature.main.miuix.OledClockThemeColorMode
 import com.example.islandlyrics.feature.settings.material.MaterialLookingForOtherSettings
 import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLink
 import com.example.islandlyrics.feature.settings.material.SettingsCard
 import com.example.islandlyrics.feature.settings.material.SettingsCardDivider
+import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import com.example.islandlyrics.feature.settings.material.SettingsSwitchItem
 import com.example.islandlyrics.feature.settings.material.SettingsTextItem
 import com.example.islandlyrics.ui.adaptive.AdaptiveReadableBox
@@ -202,74 +208,28 @@ fun FullscreenPlaybackSettingsScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 val typography = LyricsPlaybackTypography.observe(prefs)
-                val sizeRange = LyricsPlaybackTypography.sizeRange
-                var showWeightDropdown by remember { mutableStateOf(false) }
-
                 SettingsCard {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(settingModifier(LyricsPlaybackTypography.TextSizeSettingKey)),
-                    ) {
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            content = {
-                                Text(
-                                    text = stringResource(R.string.settings_floating_text_size),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
-                            },
-                            trailingContent = {
-                                Text(
-                                    text = stringResource(R.string.floating_settings_text_size_value, typography.size),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            },
-                        )
-                        SettingsSlider(
-                            value = typography.size.toFloat(),
-                            onValueChange = { LyricsPlaybackTypography.setSize(prefs, it.roundToInt()) },
-                            valueRange = sizeRange.first.toFloat()..sizeRange.last.toFloat(),
-                            steps = sizeRange.last - sizeRange.first - 1,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                        )
-                    }
+                    PlaybackSlider(
+                        title = stringResource(R.string.settings_floating_text_size),
+                        value = typography.size,
+                        valueText = stringResource(R.string.floating_settings_text_size_value, typography.size),
+                        range = LyricsPlaybackTypography.sizeRange,
+                        modifier = settingModifier(LyricsPlaybackTypography.TextSizeSettingKey),
+                        onValueChange = { LyricsPlaybackTypography.setSize(prefs, it) },
+                    )
                     SettingsCardDivider()
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(settingModifier(LyricsPlaybackTypography.TextWeightSettingKey)),
-                    ) {
-                        SettingsTextItem(
-                            title = stringResource(R.string.settings_floating_text_weight),
-                            value = stringResource(typography.weight.label),
-                            onClick = { showWeightDropdown = true },
-                        )
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .wrapContentSize(Alignment.Center),
-                        ) {
-                            MaterialBlurDropdownMenu(
-                                expanded = showWeightDropdown,
-                                onDismissRequest = { showWeightDropdown = false },
-                            ) {
-                                FloatingLyricsTextWeight.entries.forEach { weight ->
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(weight.label)) },
-                                        onClick = {
-                                            LyricsPlaybackTypography.setWeight(prefs, weight)
-                                            showWeightDropdown = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    PlaybackDropdown(
+                        title = stringResource(R.string.settings_floating_text_weight),
+                        options = FloatingLyricsTextWeight.entries,
+                        selected = typography.weight,
+                        label = { it.label },
+                        modifier = settingModifier(LyricsPlaybackTypography.TextWeightSettingKey),
+                        onSelect = { LyricsPlaybackTypography.setWeight(prefs, it) },
+                    )
                 }
+
+                SettingsSectionHeader(stringResource(R.string.lyrics_playback_oled_clock))
+                OledClockSettings(prefs, settingModifier = { settingModifier(it) })
 
                 MaterialLookingForOtherSettings(
                     links = listOf(
@@ -303,6 +263,148 @@ fun FullscreenPlaybackSettingsScreen(
                     onNavigate = onNavigate,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OledClockSettings(
+    prefs: SharedPreferences,
+    settingModifier: @Composable (String) -> Modifier,
+) {
+    val clock = LyricsPlaybackOledClockPreferences
+    val config = clock.observe(prefs)
+    SettingsCard {
+        PlaybackSlider(
+            title = stringResource(R.string.settings_oled_clock_brightness),
+            value = config.brightnessPercent,
+            valueText = "${config.brightnessPercent}%",
+            range = clock.brightnessRange,
+            steps = clock.brightnessSteps,
+            modifier = settingModifier(clock.BrightnessSettingKey),
+            onValueChange = { clock.setBrightness(prefs, it) },
+        )
+        SettingsCardDivider()
+        PlaybackDropdown(
+            title = stringResource(R.string.settings_oled_clock_style),
+            options = listOf(false, true),
+            selected = config.analogClock,
+            label = { analog -> if (analog) R.string.oled_clock_style_analog else R.string.oled_clock_style_digital },
+            modifier = settingModifier(clock.ClockStyleSettingKey),
+            onSelect = { clock.setAnalogClock(prefs, it) },
+        )
+        SettingsCardDivider()
+        PlaybackDropdown(
+            title = stringResource(R.string.settings_oled_clock_theme_color),
+            subtitle = stringResource(config.themeColorMode.description),
+            options = OledClockThemeColorMode.entries,
+            selected = config.themeColorMode,
+            label = { it.label },
+            modifier = settingModifier(clock.ThemeColorSettingKey),
+            onSelect = { clock.setThemeColorMode(prefs, it) },
+        )
+        if (config.themeColorMode == OledClockThemeColorMode.CUSTOM) {
+            var draft by remember { mutableStateOf<Color?>(null) }
+            val savedColor = Color(config.customColorArgb)
+            SettingsCardDivider()
+            MaterialEditableColorSection(
+                title = stringResource(R.string.settings_oled_clock_custom_color),
+                // The clock renders opaque RGB. Preserve the saved alpha when editing from Material.
+                color = (draft ?: savedColor).copy(alpha = 1f),
+                showAlphaSlider = false,
+                isEditing = draft != null,
+                defaultActionText = stringResource(R.string.settings_color_default),
+                modifier = settingModifier(clock.CustomColorSettingKey),
+                onStartEditing = { draft = savedColor },
+                onColorChanged = { draft = it },
+                onApply = {
+                    draft?.let { clock.setCustomColor(prefs, it.copy(alpha = savedColor.alpha).toArgb()) }
+                    draft = null
+                },
+                onCancel = { draft = null },
+                onUseDefault = {
+                    clock.setCustomColor(prefs, clock.DEFAULT_CUSTOM_COLOR)
+                    draft = null
+                },
+            )
+        }
+        SettingsCardDivider()
+        PlaybackDropdown(
+            title = stringResource(R.string.settings_oled_clock_secondary_text),
+            options = OledClockSecondaryTextMode.entries,
+            selected = config.secondaryTextMode,
+            label = { it.label },
+            modifier = settingModifier(clock.SecondaryTextSettingKey),
+            onSelect = { clock.setSecondaryTextMode(prefs, it) },
+        )
+    }
+}
+
+@Composable
+private fun PlaybackSlider(
+    title: String,
+    value: Int,
+    valueText: String,
+    range: IntRange,
+    modifier: Modifier,
+    steps: Int = range.last - range.first - 1,
+    onValueChange: (Int) -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        ListItem(
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            content = { Text(title, style = MaterialTheme.typography.bodyLarge) },
+            trailingContent = {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+        )
+        SettingsSlider(
+            value = value.toFloat(),
+            onValueChange = { onValueChange(it.roundToInt()) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = steps,
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun <T> PlaybackDropdown(
+    title: String,
+    options: List<T>,
+    selected: T,
+    label: (T) -> Int,
+    modifier: Modifier,
+    subtitle: String? = null,
+    onSelect: (T) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier.fillMaxWidth()) {
+        SettingsTextItem(
+            title = title,
+            subtitle = subtitle,
+            value = stringResource(label(selected)),
+            onClick = { expanded = true },
+        )
+        Box(Modifier.matchParentSize().wrapContentSize(Alignment.Center)) {
+            MaterialBlurDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+            ) {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(label(option))) },
+                        onClick = {
+                            onSelect(option)
+                            expanded = false
+                        },
+                    )
+                }
             }
         }
     }

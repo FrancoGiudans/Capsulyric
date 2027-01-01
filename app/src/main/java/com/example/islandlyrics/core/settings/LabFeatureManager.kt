@@ -44,6 +44,9 @@ object LabFeatureManager {
     private const val KEY_FLOATING_LYRICS_MIGRATED = "lab_floating_lyrics_migrated"
     private const val KEY_EXPERIMENT_UPDATES_ENABLED = "lab_experiment_updates_enabled"
     private const val KEY_EXPERIMENT_UPDATES_MIGRATED = "lab_experiment_updates_migrated"
+    internal val migrationKeys = setOf(
+        KEY_SUPER_ISLAND_ADVANCED_STYLE_MIGRATED, KEY_FLOATING_LYRICS_MIGRATED, KEY_EXPERIMENT_UPDATES_MIGRATED
+    )
     private const val KEY_FEED_SOURCE_PRIORITY = "lab_feed_source_priority"
     const val KEY_SCROLL_END_HAPTIC_ENABLED = "lab_scroll_end_haptic_enabled"
     const val KEY_MIUIX_BLUR_EDGE_HIGHLIGHT_ENABLED =
@@ -63,7 +66,7 @@ object LabFeatureManager {
         val editor = prefs.edit()
         var changed = false
 
-        if (!prefs.getBoolean(KEY_SUPER_ISLAND_ADVANCED_STYLE_MIGRATED, false)) {
+        if (!prefs.booleanOrDefault(KEY_SUPER_ISLAND_ADVANCED_STYLE_MIGRATED)) {
             val advancedSelected =
                 AppPreferences.superIslandNotificationStyle(prefs) in advancedSuperIslandStyles
             editor.putBoolean(KEY_SUPER_ISLAND_ADVANCED_STYLE_ENABLED, advancedSelected)
@@ -71,16 +74,16 @@ object LabFeatureManager {
             changed = true
         }
 
-        if (!prefs.getBoolean(KEY_FLOATING_LYRICS_MIGRATED, false)) {
-            val floatingLyricsEnabled = prefs.getBoolean(
+        if (!prefs.booleanOrDefault(KEY_FLOATING_LYRICS_MIGRATED)) {
+            val floatingLyricsEnabled = prefs.booleanOrDefault(
                 KEY_FLOATING_LYRICS_ENABLED,
-                prefs.getBoolean(AppPreferences.Keys.FLOATING_LYRICS_ENABLED, false)
+                prefs.booleanOrDefault(AppPreferences.Keys.FLOATING_LYRICS_ENABLED)
             )
             editor.putBoolean(KEY_FLOATING_LYRICS_ENABLED, floatingLyricsEnabled)
             editor.putBoolean(KEY_FLOATING_LYRICS_MIGRATED, true)
             changed = true
         }
-        if (!prefs.getBoolean(KEY_EXPERIMENT_UPDATES_MIGRATED, false)) {
+        if (!prefs.booleanOrDefault(KEY_EXPERIMENT_UPDATES_MIGRATED)) {
             val legacyPrereleaseEnabled = prefs.getBoolean("allow_prerelease_updates", false)
             val legacyChannel = prefs.getString("prerelease_channel", "Alpha")
             val migratedEnabled = when {
@@ -246,15 +249,11 @@ object LabFeatureManager {
             .apply()
     }
 
-    fun isFloatingLyricsEnabled(context: Context): Boolean {
-        val prefs = context.prefs()
-        ensureInitialized(prefs)
-        return prefs.getBoolean(KEY_FLOATING_LYRICS_ENABLED, false)
-    }
+    fun isFloatingLyricsEnabled(context: Context): Boolean = isFloatingLyricsEnabled(context.prefs())
 
     fun isFloatingLyricsEnabled(prefs: SharedPreferences): Boolean {
         ensureInitialized(prefs)
-        return prefs.getBoolean(KEY_FLOATING_LYRICS_ENABLED, false)
+        return prefs.booleanOrDefault(KEY_FLOATING_LYRICS_ENABLED)
     }
 
     fun setFloatingLyricsEnabled(context: Context, enabled: Boolean) {
@@ -267,10 +266,10 @@ object LabFeatureManager {
     }
 
     fun isFloatingWordHighFpsEnabled(context: Context): Boolean =
-        context.prefs().getBoolean(KEY_FLOATING_WORD_HIGH_FPS_ENABLED, false)
+        isFloatingWordHighFpsEnabled(context.prefs())
 
     fun isFloatingWordHighFpsEnabled(prefs: SharedPreferences): Boolean =
-        prefs.getBoolean(KEY_FLOATING_WORD_HIGH_FPS_ENABLED, false)
+        prefs.booleanOrDefault(KEY_FLOATING_WORD_HIGH_FPS_ENABLED)
 
     fun setFloatingWordHighFpsEnabled(context: Context, enabled: Boolean) {
         context.prefs().edit()

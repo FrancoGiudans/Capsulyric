@@ -24,13 +24,11 @@ package com.example.islandlyrics.ui.theme.material
 
 import android.app.Activity
 import android.content.Context
-import android.os.Build
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.theme.ThemeHelper
 import com.example.islandlyrics.ui.navigation.BaseActivity
 import com.example.islandlyrics.ui.material.blur.MaterialBlurRoot
 import com.example.islandlyrics.ui.adaptive.ProvideAppWindowLayout
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -53,9 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import androidx.navigationevent.NavigationEventDispatcher
-import androidx.navigationevent.OnBackInvokedDefaultInput
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import kotlin.math.roundToInt
 
 val LocalMaterialExpressiveActive = compositionLocalOf { false }
@@ -73,20 +68,19 @@ val MaterialPageSurfaceDark     = Color(0xFF111318)  // N6
 val MaterialPageSurfaceVariantLight = Color(0xFFDFE2EB)  // NV90
 val MaterialPageSurfaceVariantDark  = Color(0xFF43474E)  // NV30
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Resolve the same palette for a theme preview without applying window or system bar changes. */
 @Composable
-fun AppTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false,
-    pureBlack: Boolean = false,
-    customThemeColorArgb: Int = 0xFF3482FF.toInt(),
-    customThemeGlobalTintEnabled: Boolean = false,
-    content: @Composable () -> Unit
-) {
+internal fun materialAppColorScheme(
+    darkTheme: Boolean,
+    dynamicColor: Boolean,
+    pureBlack: Boolean,
+    customThemeColorArgb: Int,
+    customThemeGlobalTintEnabled: Boolean
+): ColorScheme {
     val customThemeColor = remember(customThemeColorArgb) {
         Color(customThemeColorArgb).copy(alpha = 1f)
     }
-    val colorScheme = when {
+    return when {
         // Fix: Respect Pure Black even in Dynamic Color mode (Dark Theme only)
         dynamicColor -> {
             val context = LocalContext.current
@@ -105,6 +99,21 @@ fun AppTheme(
         darkTheme -> if (pureBlack) PureBlackColorScheme else DarkColorScheme
         else -> LightColorScheme
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AppTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = false,
+    pureBlack: Boolean = false,
+    customThemeColorArgb: Int = 0xFF3482FF.toInt(),
+    customThemeGlobalTintEnabled: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val colorScheme = materialAppColorScheme(
+        darkTheme, dynamicColor, pureBlack, customThemeColorArgb, customThemeGlobalTintEnabled
+    )
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -118,49 +127,26 @@ fun AppTheme(
         }
     }
 
-    val activity = LocalContext.current as? ComponentActivity
-    val navigationEventDispatcher = remember {
-        NavigationEventDispatcher { (activity as? Activity)?.finish() }
-    }
-    DisposableEffect(navigationEventDispatcher, activity) {
-        if (activity != null && Build.VERSION.SDK_INT >= 33) {
-            val input = OnBackInvokedDefaultInput(activity.onBackInvokedDispatcher)
-            navigationEventDispatcher.addInput(input)
-            onDispose { navigationEventDispatcher.removeInput(input) }
-        } else {
-            onDispose { }
-        }
-    }
-    val navigationEventDispatcherOwner = remember(navigationEventDispatcher) {
-        object : androidx.navigationevent.NavigationEventDispatcherOwner {
-            override val navigationEventDispatcher = navigationEventDispatcher
-        }
-    }
-
-    CompositionLocalProvider(
-        LocalNavigationEventDispatcherOwner provides navigationEventDispatcherOwner
-    ) {
-        MaterialExpressiveTheme(
-            colorScheme = colorScheme,
-            motionScheme = MotionScheme.expressive(),
-            typography = AppTypography,
-            shapes = AppShapes,
-            content = {
-                // Material3's MaterialTheme does not provide a themed LocalContentColor in this
-                // Compose version (it defaults to Color.Black). Without an explicit color, plain
-                // Text/Icon stay black and become invisible in dark mode. Provide the Material
-                // onBackground so uncolored text/icons adapt to the current theme.
-                CompositionLocalProvider(
-                    LocalContentColor provides colorScheme.onBackground,
-                    LocalMaterialExpressiveActive provides true,
-                ) {
-                    ProvideAppWindowLayout {
-                        MaterialBlurRoot(content = content)
-                    }
+    MaterialExpressiveTheme(
+        colorScheme = colorScheme,
+        motionScheme = MotionScheme.expressive(),
+        typography = AppTypography,
+        shapes = AppShapes,
+        content = {
+            // Material3's MaterialTheme does not provide a themed LocalContentColor in this
+            // Compose version (it defaults to Color.Black). Without an explicit color, plain
+            // Text/Icon stay black and become invisible in dark mode. Provide the Material
+            // onBackground so uncolored text/icons adapt to the current theme.
+            CompositionLocalProvider(
+                LocalContentColor provides colorScheme.onBackground,
+                LocalMaterialExpressiveActive provides true,
+            ) {
+                ProvideAppWindowLayout {
+                    MaterialBlurRoot(content = content)
                 }
             }
-        )
-    }
+        }
+    )
 }
 
 @Composable

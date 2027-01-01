@@ -25,6 +25,7 @@ package com.example.islandlyrics.ui.miuix.search
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -32,6 +33,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
@@ -57,17 +59,21 @@ data class OtherSettingLink(
 fun MiuixLookingForOtherSettings(
     links: List<OtherSettingLink>,
     onNavigate: ((SettingsSearchAction.Navigate) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 12.dp,
 ) {
     if (links.isEmpty()) return
     val navigate = onNavigate ?: LocalRelatedSettingsNavigator.current
 
     Column(modifier = modifier) {
-        SmallTitle(text = stringResource(R.string.settings_looking_for_other))
+        SmallTitle(
+            text = stringResource(R.string.settings_looking_for_other),
+            insideMargin = PaddingValues(horizontal = horizontalPadding + 16.dp, vertical = 8.dp),
+        )
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = horizontalPadding)
         ) {
             Column(
                 modifier = Modifier

@@ -106,6 +106,103 @@ class LocalListeningHistoryStoreTest {
         }
     }
 
+    @Test fun captureReceiptsRequireTheSameEventAndCurrentAuthorization() {
+        val generation = store.localCaptureGeneration
+        val item = event(100, 1, first)
+        val key = HistoryTransferPlay(item).key
+        assertNull(store.captureDevice(item, generation, calendar) { false })
+        assertEquals(LocalCapture(key, true), store.captureDevice(item, generation, calendar) { true })
+        assertEquals(LocalCapture(key, false), store.captureDevice(item, generation, calendar) { true })
+        assertNull(store.captureDevice(item.copy(track = second), generation, calendar) { true })
+        assertEquals(1L, store.localRevision.value)
+        store.clearDevice()
+        assertNull(store.captureDevice(item, generation, calendar) { true })
+        assertNull(store.deviceFootprint(calendar) {})
+    }
+
+    @Test fun liveCaptureReturnsTheImportedPrimaryKeyAndRetainsListeningEvidence() {
+        val live = event(100, 4, first).copy(listenedMs = 12_000)
+        val imported = HistoryTransferPlay(
+            live.copy(event = ByteArray(16) { 7 }, playerPackage = null, listenedMs = null),
+            listOf(
+                HistorySourceKey(HistorySource.BRAINZ, "owner", live.at, "source-id"),
+                HistorySourceKey(HistorySource.APPLE, "owner", live.at, "apple-id"),
+            ),
+            fromBrainz = true,
+        )
+        val generation = store.localCaptureGeneration
+        HistoryTransferStage(context).use { stage ->
+            stage.write(HistoryTransferSlot.SOURCE) { insert -> assertTrue(insert(imported)) }
+            val counts = store.importDevice(stage, generation, calendar, LocalCanonicalConfig(),
+                {}, {}, { false }, HistoryTransferSlot.SOURCE)
+            assertEquals(1, counts.toAdd)
+        }
+        val capture = checkNotNull(store.captureDevice(live, generation, calendar) { true })
+        assertEquals(LocalCapture(imported.key, true), capture)
+        val revision = store.localRevision.value
+        val retry = live.copy(event = live.event.copyOf())
+        assertEquals(LocalCapture(imported.key, false), store.captureDevice(retry, generation, calendar) { true })
+        assertEquals(revision, store.localRevision.value)
+        assertEquals(1L, store.deviceFootprint(calendar) {}?.stats?.total)
+        store.readDevice { db, _ ->
+            checkNotNull(db)
+            assertEquals(1L, db.listeningTotalCount())
+            val saved = checkNotNull(db.readTransferPlay(capture.key))
+            assertEquals(live.listenedMs, saved.event.listenedMs)
+            assertEquals(live.playerPackage, saved.event.playerPackage)
+            assertNull(db.readTransferPlay(HistoryTransferPlay(live).key))
+            assertEquals(imported.sources.toSet(), saved.sources.toSet())
+        }
+        val player = checkNotNull(live.playerPackage)
+        assertFalse(store.updateDeviceEvidence(HistoryTransferPlay(live).key, player, 30_000, generation) { true })
+        assertFalse(store.updateDeviceEvidence(capture.key, player, 30_000, generation) { false })
+        assertFalse(store.updateDeviceEvidence(capture.key, "another.player", 30_000, generation) { true })
+        assertTrue(store.updateDeviceEvidence(capture.key, player, 30_000, generation) { true })
+        assertFalse(store.updateDeviceEvidence(capture.key, player, 29_999, generation) { true })
+        assertFalse(store.updateDeviceEvidence(capture.key, player, 30_000, generation) { true })
+        assertEquals(revision + 1, store.localRevision.value)
+        store.readDevice { db, _ ->
+            checkNotNull(db)
+            val saved = checkNotNull(db.readTransferPlay(capture.key))
+            assertEquals(30_000L, saved.event.listenedMs)
+            assertEquals(imported.sources.toSet(), saved.sources.toSet())
+            assertFalse(saved.eligibleForBrainz())
+            assertEquals(1L, db.listeningTotalCount())
+        }
+        val separate = event(live.at, 5, first)
+        assertEquals(LocalCapture(HistoryTransferPlay(separate).key, true),
+            store.captureDevice(separate, generation, calendar) { true })
+        assertEquals(2L, store.deviceFootprint(calendar) {}?.stats?.total)
+        store.clearDevice()
+        assertNull(store.captureDevice(retry, generation, calendar) { true })
+        assertNull(store.deviceFootprint(calendar) {})
+    }
+
+    @Test fun evidenceUpdatesNeverRecreateDeletedRowsOrTouchAReplacementWithTheSameKey() {
+        val live = event(1_735_689_600L, 1, first).copy(listenedMs = 0)
+        val generation = store.localCaptureGeneration
+        val key = checkNotNull(store.captureDevice(live, generation, calendar) { true }).key
+        fun upgrade() = store.updateDeviceEvidence(key, checkNotNull(live.playerPackage), 30_000, generation) { true }
+        fun saved() = store.readDevice { db, _ -> db?.readTransferPlay(key) }
+        assertFalse(checkNotNull(saved()).eligibleForBrainz())
+        val snapshot = File(root, "snapshot.db")
+        assertEquals(1L, store.snapshotDevice(snapshot))
+        assertTrue(upgrade())
+        assertTrue(checkNotNull(saved()).eligibleForBrainz())
+        assertEquals(1L, store.readDevice { db, _ -> db?.listeningTotalCount() })
+        assertTrue(store.deleteDevice(key.at, key.event, calendar))
+        assertFalse(upgrade())
+        assertNull(saved())
+        assertEquals(1L, store.replaceDevice(snapshot, calendar, {}))
+        assertFalse(upgrade())
+        assertEquals(0L, checkNotNull(saved()).event.listenedMs)
+        val restoredGeneration = store.localCaptureGeneration
+        store.clearDevice()
+        assertFalse(store.updateDeviceEvidence(key, checkNotNull(live.playerPackage), 30_000, restoredGeneration) { true })
+        assertNull(store.captureDevice(live, restoredGeneration, calendar) { true })
+        assertNull(saved())
+    }
+
     @Test fun insertingIntoAMiddleRunAndDeletingTheInterruptionKeepsStatsAndReferencesConsistent() {
         val noSplit = LocalCanonicalConfig(autoNormalize = true, splitArtists = false)
         val original = event(100, 1, first)

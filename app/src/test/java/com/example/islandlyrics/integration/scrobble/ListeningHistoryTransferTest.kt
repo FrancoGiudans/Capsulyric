@@ -2,6 +2,7 @@ package com.example.islandlyrics.integration.scrobble
 
 import com.example.islandlyrics.integration.listenbrainz.listeningCoverUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -10,6 +11,46 @@ import org.junit.Test
 class ListeningHistoryTransferTest {
     private val at = 1_735_689_600L
     private val scope = listeningAccountKey("verified-user")
+
+    @Test fun transfersInBothDirectionsCheckOnlyTheArtistForAnAdCounter() {
+        val counter = "广告 • 第 2 个，共 3 个"
+        val base = play("Gemini", at, 1).event.copy(durationMs = 30_000L, listenedMs = 15_000L)
+        val ad = base.track.copy(artist = counter)
+        val song = base.track.copy(title = counter, album = counter)
+        assertFalse(HistoryTransferPlay(base.copy(track = ad)).eligibleForBrainz())
+        assertTrue(HistoryTransferPlay(base.copy(track = song)).eligibleForBrainz())
+        assertFalse(ListeningRecord(ad, at).asHistoryTransferPlay(scope).event.hasTransferMetadata())
+        assertTrue(ListeningRecord(song, at).asHistoryTransferPlay(scope).event.hasTransferMetadata())
+    }
+
+    @Test fun localProgressNeverSubstitutesForListeningEvidenceOrTheLegacyPairOfNulls() {
+        val event = play("Track", at, 1).event
+        fun restored(duration: Long?, listened: Long?, player: String? = "player") =
+            HistoryTransferPlay(event.copy(durationMs = duration, listenedMs = listened, playerPackage = player))
+                .toTransferJson().toTransferPlay()
+        assertTrue(restored(null, null).eligibleForBrainz())
+        assertFalse(restored(null, null, null).eligibleForBrainz())
+        assertFalse(restored(null, 90_000).eligibleForBrainz())
+        assertFalse(restored(180_000, null).eligibleForBrainz())
+        assertFalse(restored(180_000, 0).eligibleForBrainz())
+        assertFalse(restored(180_000, 36_000).eligibleForBrainz())
+        assertFalse(restored(180_000, 89_999).eligibleForBrainz())
+        val qualified = restored(180_000, 90_000)
+        assertTrue(qualified.eligibleForBrainz())
+        assertFalse(qualified.copy(fromBrainz = true).eligibleForBrainz())
+        assertTrue(restored(600_000, 240_000).eligibleForBrainz())
+    }
+
+    @Test fun appleImportSkipsAdCountersButKeepsShortSongsWithTheSameTitle() {
+        val activity = """
+            Event Start Timestamp,Song Name,Artist Name,Play Duration Milliseconds,Media Duration In Milliseconds
+            2025-05-03T01:00:00Z,Android,Ad • 1 of 4,30000,30000
+            2025-05-03T01:00:30Z,Android,Artist,30000,30000
+        """.trimIndent()
+        val plays = mutableListOf<HistoryTransferPlay>()
+        AppleMusicHistoryImporter().readActivity(activity.reader()) { plays.add(it) }
+        assertEquals("Artist", plays.single().track.artist)
+    }
 
     @Test fun transferOnlyTreatsUnambiguousSameSecondEvidenceAsAlreadyPresent() {
         val a = play("A", at, 1)

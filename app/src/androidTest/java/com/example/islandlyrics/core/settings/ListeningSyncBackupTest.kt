@@ -11,9 +11,15 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.core.content.edit
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
+import com.example.islandlyrics.core.settings.search.SettingsSearchAction
+import com.example.islandlyrics.core.theme.ThemeHelper
+import com.example.islandlyrics.feature.main.AppPage
+import com.example.islandlyrics.feature.main.MainNavigationViewModel
 import com.example.islandlyrics.integration.lastfm.LastFmCredentials
 import com.example.islandlyrics.integration.lastfm.LastFmSecureStore
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
+import com.example.islandlyrics.feature.lastfm.LocalProgressEditor
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzSecureStore
 import com.example.islandlyrics.integration.scrobble.LISTENING_MANIFEST_ENTRY
@@ -23,6 +29,7 @@ import com.example.islandlyrics.integration.scrobble.ListeningDatabaseKind
 import com.example.islandlyrics.integration.scrobble.ListeningFootprintStore
 import com.example.islandlyrics.integration.scrobble.ListeningDashboard
 import com.example.islandlyrics.integration.scrobble.ListeningHistoryScope
+import com.example.islandlyrics.integration.scrobble.ListeningPlay
 import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
 import com.example.islandlyrics.integration.scrobble.ListeningTrack
 import com.example.islandlyrics.integration.scrobble.LocalExclusionReason
@@ -40,10 +47,12 @@ import com.example.islandlyrics.integration.scrobble.listeningCoverKey
 import com.example.islandlyrics.integration.scrobble.listeningDatabaseEntry
 import com.example.islandlyrics.integration.scrobble.listeningManifest
 import com.example.islandlyrics.integration.scrobble.listeningTotalCount
+import com.example.islandlyrics.integration.scrobble.openListeningDatabase
 import com.example.islandlyrics.integration.scrobble.openLocalHistory
 import com.example.islandlyrics.integration.scrobble.readListeningSample
 import com.example.islandlyrics.integration.scrobble.readLocalMergeOverview
 import com.example.islandlyrics.integration.scrobble.replaceListeningDatabase
+import com.example.islandlyrics.integration.scrobble.resolveListeningPlay
 import com.example.islandlyrics.integration.scrobble.toHexLower
 import com.example.islandlyrics.integration.scrobble.upsertLocalMergeGroup
 import com.example.islandlyrics.integration.scrobble.writeListeningSnapshot
@@ -53,12 +62,21 @@ import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.rules.ParserRuleHelper
+import com.example.islandlyrics.runtime.media.ProgressSyncController
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsDisplayConfig
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsRecovery
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsTextMode
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsVisibility
+import com.example.islandlyrics.ui.overlay.floating.FloatingLyricsWindowPositionStore
 import java.io.File
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -149,6 +167,221 @@ class ListeningSyncBackupTest {
         assertNull(listenBrainz.getAccount()?.userName)
     }
 
+    @Test fun oldFloatingLyricsBackupsRestoreTheirOwnLineChoicesOnlyWhenSelected() = runBlocking {
+        val file = File(files, "lyrics.json")
+        val uri = Uri.fromFile(file)
+        val selected = setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
+        val local = FloatingLyricsDisplayConfig(FloatingLyricsTextMode.TRANSLATION, FloatingLyricsTextMode.ORIGINAL)
+        local.saveLines(prefs)
+        file.writeText("""{"floating_display_mode":"lyric,translation"}""")
+        val skipped = SettingsBackupManager.importSelected(context, uri, setOf("appearance_blur"))
+        assertTrue(skipped.error, skipped.success)
+        assertEquals(local, FloatingLyricsDisplayConfig.from(prefs))
+
+        val flat = SettingsBackupManager.importSelected(context, uri, selected)
+        assertTrue(flat.error, flat.success)
+        assertEquals(1, flat.importedCount)
+        val originalAndTranslation = FloatingLyricsDisplayConfig(secondary = FloatingLyricsTextMode.TRANSLATION)
+        assertEquals(originalAndTranslation, FloatingLyricsDisplayConfig.from(prefs))
+
+        local.saveLines(prefs)
+        file.writeText("""{"floating_display_mode":""}""")
+        assertEquals(1, SettingsBackupManager.importSelected(context, uri, selected).importedCount)
+        assertFalse(prefs.contains(FloatingLyricsDisplayConfig.KEY_PRIMARY_TEXT_MODE))
+        assertEquals(FloatingLyricsDisplayConfig(), FloatingLyricsDisplayConfig.from(prefs))
+
+        local.saveLines(prefs)
+        file.writeText("""
+            {"schema_version":2,"categories":{"notifications":{"preferences":{
+                "floating_secondary_text_modes":{"type":"string","value":"translation,next_lyric"},
+                "floating_show_neighbor_line":{"type":"boolean","value":true}
+            }}}}
+        """.trimIndent())
+        val grouped = SettingsBackupManager.importSelected(context, uri, selected)
+        assertTrue(grouped.error, grouped.success)
+        assertEquals(2, grouped.importedCount)
+        assertEquals(originalAndTranslation, FloatingLyricsDisplayConfig.from(prefs))
+
+        local.saveLines(prefs)
+        file.writeText("""{"floating_word_highlight":false}""")
+        val style = SettingsBackupManager.importSelected(context, uri, selected)
+        assertTrue(style.error, style.success)
+        assertEquals(local.copy(wordHighlight = false), FloatingLyricsDisplayConfig.from(prefs))
+    }
+
+    @Test fun legacyFloatingSwitchAndCurrentZipRestoreOnAnAlreadyMigratedDevice() = runBlocking {
+        val file = File(files, "legacy.json")
+        val selected = setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
+        val legacy = AppPreferences.Keys.FLOATING_LYRICS_ENABLED
+        val current = LabFeatureManager.KEY_FLOATING_LYRICS_ENABLED
+        LabFeatureManager.ensureInitialized(prefs)
+        suspend fun restore(json: String, expected: Boolean) {
+            file.writeText(json)
+            val result = SettingsBackupManager.importSelected(context, Uri.fromFile(file), selected)
+            assertTrue(result.error, result.success)
+            assertEquals(expected, LabFeatureManager.isFloatingLyricsEnabled(prefs))
+        }
+        restore("""{"$legacy":true}""", true)
+        restore("""{"$legacy":false}""", false)
+        restore("""{"$current":true,"$legacy":false}""", true)
+        restore("""{"$legacy":true,"$current":false}""", false)
+        restore("""{"$legacy":true,"$current":1}""", false)
+
+        val config = FloatingLyricsDisplayConfig(FloatingLyricsTextMode.ROMANIZATION, FloatingLyricsTextMode.TRANSLATION)
+        config.saveLines(prefs)
+        prefs.edit { putInt(AppPreferences.Keys.FLOATING_TEXT_WEIGHT, 600) }
+        val zip = Uri.fromFile(File(files, "floating.zip"))
+        assertTrue(SettingsBackupManager.exportToZip(context, zip, selected, false).success)
+        FloatingLyricsDisplayConfig().saveLines(prefs)
+        prefs.edit {
+            putBoolean(current, true)
+            putInt(AppPreferences.Keys.FLOATING_TEXT_WEIGHT, 400)
+        }
+        assertTrue(SettingsBackupManager.importFromZip(context, zip, selected).success)
+        assertFalse(LabFeatureManager.isFloatingLyricsEnabled(prefs))
+        assertEquals(config, FloatingLyricsDisplayConfig.from(prefs))
+        assertEquals(600, prefs.getInt(AppPreferences.Keys.FLOATING_TEXT_WEIGHT, 0))
+    }
+
+    @Test fun malformedFloatingValuesCannotEraseLineChoicesOrCountAsImported() = runBlocking {
+        val file = File(files, "floating.json")
+        val selected = setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
+        val local = FloatingLyricsDisplayConfig(FloatingLyricsTextMode.TRANSLATION, FloatingLyricsTextMode.ORIGINAL)
+        local.saveLines(prefs)
+        suspend fun restore(json: String, count: Int) {
+            file.writeText(json)
+            val result = SettingsBackupManager.importSelected(context, Uri.fromFile(file), selected)
+            assertTrue(result.error, result.success)
+            assertEquals(count, result.importedCount)
+        }
+
+        restore("""{"floating_show_neighbor_line":"false"}""", 0)
+        assertEquals(local, FloatingLyricsDisplayConfig.from(prefs))
+        restore("""{"floating_show_neighbor_line":false,"floating_primary_text_mode":"invalid","floating_text_weight":999}""", 0)
+        assertEquals(local, FloatingLyricsDisplayConfig.from(prefs))
+        assertFalse(prefs.contains(AppPreferences.Keys.FLOATING_TEXT_WEIGHT))
+        restore("""{"floating_primary_text_mode":3,"floating_word_highlight":"false","floating_text_size_sp":"bad"}""", 0)
+        assertFalse(prefs.contains(AppPreferences.Keys.FLOATING_TEXT_SIZE_SP))
+        assertEquals(local, FloatingLyricsDisplayConfig.from(prefs))
+
+        restore("""{"floating_text_size_sp":18}""", 1)
+        restore("""{"floating_text_size_sp":999}""", 0)
+        assertEquals(18f, prefs.getFloat(AppPreferences.Keys.FLOATING_TEXT_SIZE_SP, 0f))
+        restore("""
+            {"schema_version":2,"categories":{"notifications":{"preferences":{
+                "floating_text_size_sp":{"type":"float","value":9},
+                "floating_primary_text_mode":{"type":"string","value":3},
+                "floating_secondary_text_modes":{"type":"string_set","value":["translation"]},
+                "floating_show_neighbor_line":{"type":"boolean","value":false},
+                "floating_neighbor_alignment":{"type":"boolean","value":false},
+                "floating_word_highlight":{"type":"boolean","value":false}
+            }}}}
+        """.trimIndent(), 1)
+        assertEquals(18f, prefs.getFloat(AppPreferences.Keys.FLOATING_TEXT_SIZE_SP, 0f))
+        assertEquals(local.copy(wordHighlight = false), FloatingLyricsDisplayConfig.from(prefs))
+        assertEquals("lyric", prefs.getString(FloatingLyricsDisplayConfig.KEY_SECONDARY_TEXT_MODES, null))
+
+        restore("""{"floating_show_neighbor_line":false}""", 1)
+        assertEquals(FloatingLyricsTextMode.NONE, FloatingLyricsDisplayConfig.from(prefs).secondary)
+        restore("""{"floating_secondary_text_modes":"bad","floating_show_neighbor_line":true}""", 0)
+        assertEquals(FloatingLyricsTextMode.NONE, FloatingLyricsDisplayConfig.from(prefs).secondary)
+
+        restore("""{"floating_display_mode":{"type":"string_set","value":["romanization"]}}""", 1)
+        assertEquals(FloatingLyricsDisplayConfig(FloatingLyricsTextMode.ROMANIZATION, wordHighlight = false),
+            FloatingLyricsDisplayConfig.from(prefs))
+    }
+
+    @Test fun invalidWindowPositionFallsBackUntilBothCoordinatesAreSaved() {
+        val store = FloatingLyricsWindowPositionStore(context)
+        val width = context.resources.displayMetrics.widthPixels / 2
+        val fallback = store.load(width)
+        assertFalse(fallback.fromPrefs)
+        for (key in listOf(AppPreferences.Keys.FLOATING_POS_X, AppPreferences.Keys.FLOATING_POS_Y)) {
+            store.save(1, 2)
+            prefs.edit { putString(key, "0") }
+            assertEquals(fallback, store.load(width))
+            store.save(1, 2)
+            assertEquals(store.clamp(1, 2, width).copy(fromPrefs = true), store.load(width))
+        }
+    }
+
+    @Test fun playerPermissionsInSettingsDetailReturnToListeningWithoutPushingAFullPage() {
+        val navigation = MainNavigationViewModel()
+        val listening = AppPage.LastFm()
+        navigation.selectSettingsDetail(listening)
+        val permissions = SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES)
+        navigation.navigateSettingsDetail(permissions)
+        navigation.navigateSettingsDetail(permissions)
+        assertEquals(listOf(listening, AppPage.ParserRules), navigation.visiblePages(singlePaneSettings = true))
+        assertEquals(listening, navigation.selectedSettingsDetail)
+        assertTrue(navigation.visiblePages(singlePaneSettings = false).isEmpty())
+        navigation.popSettingsDetail()
+        assertEquals(listening, navigation.activeSettingsDetail)
+    }
+
+    @Test fun invalidStartupPreferencesAreSkippedAndOldBadTypesAreSafeToRead() = runBlocking {
+        val file = File(files, "startup.json")
+        val selection = setOf("appearance_theme", "appearance_ui_style", BackupCategories.LAB_LEAF_ID)
+        val material = AppPreferences.Keys.MATERIAL_THEME_PURE_BLACK
+        val legacy = AppPreferences.Keys.THEME_PURE_BLACK
+        val navigation = AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE
+        prefs.edit {
+            putBoolean(material, false)
+            putBoolean(legacy, true)
+            putString(navigation, "liquid")
+            putBoolean(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)
+            putBoolean(AppPreferences.Keys.UI_USE_MIUIX, true)
+            putString(FloatingLyricsVisibility.RECOVERY, FloatingLyricsRecovery.ON_RESUME.value)
+        }
+        LabFeatureManager.ensureInitialized(prefs)
+        file.writeText("""
+            {"$material":"true","$legacy":{"type":"int","value":1},
+             "$navigation":{"type":"string","value":123},
+             "theme_follow_system":"false","ui_use_miuix":0,"card_blur_enabled":"true",
+             "lab_super_island_advanced_style_migrated":1,"lab_experiment_updates_migrated":"true"}
+        """.trimIndent())
+        val result = SettingsBackupManager.importSelected(context, Uri.fromFile(file), selection)
+        assertTrue(result.error, result.success)
+        assertEquals(0, result.importedCount)
+        assertFalse(ThemeHelper.getMaterialPureBlack(context))
+        assertTrue(prefs.getBoolean(legacy, false))
+        assertTrue(ThemeHelper.getFollowSystem(context))
+        assertEquals(MiuixNavigationBarStyle.LIQUID, AppPreferences.miuixNavigationBarStyle(prefs))
+
+        // Malformed modern recovery keeps local recovery; clean legacy floating_resume_next_track clears stale recovery.
+        file.writeText("""{"floating_hidden_recovery":"bad","floating_resume_next_track":true}""")
+        val badRecovery = SettingsBackupManager.importSelected(
+            context, Uri.fromFile(file), setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
+        )
+        assertTrue(badRecovery.error, badRecovery.success)
+        assertEquals(FloatingLyricsRecovery.ON_RESUME, FloatingLyricsVisibility.readRecovery(prefs))
+
+        file.writeText("""{"floating_resume_next_track":true}""")
+        val legacyRecovery = SettingsBackupManager.importSelected(
+            context, Uri.fromFile(file), setOf(BackupCategories.FLOATING_LYRICS_LEAF_ID)
+        )
+        assertTrue(legacyRecovery.error, legacyRecovery.success)
+        assertEquals(1, legacyRecovery.importedCount)
+        assertEquals(FloatingLyricsRecovery.NEXT_TRACK, FloatingLyricsVisibility.readRecovery(prefs))
+
+        prefs.edit {
+            putInt(material, 1)
+            putInt(navigation, 1)
+            putString(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, "bad")
+            putString(AppPreferences.Keys.THEME_DARK_MODE, "bad")
+            putString(AppPreferences.Keys.UI_USE_MIUIX, "bad")
+            LabFeatureManager.migrationKeys.forEach { putString(it, "true") }
+        }
+        assertTrue(ThemeHelper.getMaterialPureBlack(context))
+        assertTrue(ThemeHelper.getFollowSystem(context))
+        assertFalse(ThemeHelper.getDarkMode(context))
+        prefs.edit { putString(legacy, "false") }
+        assertFalse(ThemeHelper.getMaterialPureBlack(context))
+        assertEquals(MiuixNavigationBarStyle.NORMAL, AppPreferences.miuixNavigationBarStyle(prefs))
+        LabFeatureManager.ensureInitialized(prefs)
+        for (key in LabFeatureManager.migrationKeys) assertTrue(prefs.getBoolean(key, false))
+    }
+
     @Test fun materialStyleImportSkipsInvalidValuesAndRestoresValidStyles() = runBlocking {
         val file = File(files, "material.json")
         suspend fun restore(value: String, expectedCount: Int) {
@@ -171,6 +404,70 @@ class ListeningSyncBackupTest {
     @Test fun materialStyleFallsBackWhenStoredTypeIsWrong() {
         prefs.edit { putBoolean(AppPreferences.Keys.MIUIX_MATERIAL_STYLE, true) }
         assertEquals(MiuixMaterialStyle.FROSTED_GLASS, AppPreferences.miuixMaterialStyle(prefs))
+    }
+
+    @Test fun localProgressRoundTripsOnlyInTheSyncGroupWithoutRestoringRecordingPermission() = runBlocking {
+        val key = AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT
+        val device = AppPreferences.localListening(context)
+        val state = ListeningSyncSettingsState(context)
+        assertEquals(50, state.localProgressPercent)
+        state.setLocalRecording(true)
+        val editor = LocalProgressEditor(state)
+        editor.preview(19f)
+        editor.preview(20f)
+        assertFalse(prefs.contains(key))
+        editor.finish()
+        assertEquals(20, state.localProgressPercent)
+        state.setLocalRecording(false)
+        state.updateLocalProgressPercent(80)
+        assertEquals(20, prefs.getInt(key, -1))
+        assertFalse(device.contains(key))
+        val zip = File(files, "progress.zip")
+        val uri = Uri.fromFile(zip)
+        val selection = setOf("general_lastfm")
+        assertTrue(SettingsBackupManager.exportToZip(context, uri, selection, false).success)
+        ZipFile(zip).use { archive ->
+            val json = archive.getInputStream(archive.getEntry("settings.json")).bufferedReader().use { it.readText() }
+            val values = JSONObject(json).getJSONObject("categories").getJSONObject("general").getJSONObject("preferences")
+            assertEquals(20, values.getJSONObject(key).getInt("value"))
+            assertFalse(values.has(AppPreferences.Keys.LOCAL_LISTENING_ENABLED))
+            assertNull(archive.getEntry(LISTENING_MANIFEST_ENTRY))
+            assertEquals(1, archive.size())
+        }
+        assertEquals(4, SettingsBackupManager.previewImportFile(context, uri).categoryCounts["general"])
+        prefs.edit { putInt(key, 99) }
+        assertTrue(SettingsBackupManager.importFromZip(context, uri, setOf("general_language")).success)
+        assertEquals(99, AppPreferences.localListeningProgressPercent(prefs))
+        assertTrue(SettingsBackupManager.importFromZip(context, uri, selection).success)
+        state.refreshPreferences()
+        assertEquals(20, state.localProgressPercent)
+        assertFalse(state.localSelected)
+        assertFalse(device.contains(key))
+    }
+
+    @Test fun malformedOrMissingProgressDoesNotReplaceTheCurrentValue() = runBlocking {
+        val key = AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT
+        prefs.edit { putString(key, "99") }
+        assertEquals(50, AppPreferences.localListeningProgressPercent(prefs))
+        prefs.edit { putInt(key, 100) }
+        assertEquals(50, AppPreferences.localListeningProgressPercent(prefs))
+        prefs.edit { putInt(key, 77) }
+        val file = File(files, "legacy-progress.json")
+        suspend fun restore(json: String) {
+            file.writeText(json)
+            val result = SettingsBackupManager.importSelected(context, Uri.fromFile(file), setOf("general_lastfm"))
+            assertTrue(result.error, result.success)
+        }
+        restore("""{"lastfm_enabled":false}""")
+        assertEquals(77, prefs.getInt(key, -1))
+        for (raw in listOf("0", "100", "20.5", "true", JSONObject.quote("42"), """{"type":"int","value":"50"}""",
+            """{"type":"string","value":20}""")) {
+            restore("""{"$key":$raw}""")
+            assertEquals(77, prefs.getInt(key, -1))
+        }
+        restore("""{"$key":1,"local_listening_enabled":true}""")
+        assertEquals(1, prefs.getInt(key, -1))
+        assertFalse(prefs.contains(AppPreferences.Keys.LOCAL_LISTENING_ENABLED))
     }
 
     @Test fun legacyLastFmOnlyBackupCanStillRestoreCredentialsAndSwitch() = runBlocking {
@@ -278,6 +575,89 @@ class ListeningSyncBackupTest {
         }
     }
 
+    @Test fun sameSessionMetadataChangeCannotReuseAnEndPositionBeforeThePlayerResetsIt() {
+        val session = MediaSession(app, "Listening metadata transition")
+        try {
+            fun select(title: String): LyricRepository.MediaInfo {
+                session.setMetadata(MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, title)
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "Artist")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, 100_000)
+                    .build())
+                return LyricRepository.MediaInfo(title, "Artist", app.packageName, 100_000,
+                    mediaId = title, mediaSessionToken = session.sessionToken)
+            }
+            fun read(info: LyricRepository.MediaInfo) = checkNotNull(
+                readListeningSample(info, session.controller, checkNotNull(session.controller.playbackState))
+            )
+
+            val a = select("A")
+            val updatedAt = SystemClock.elapsedRealtime()
+            session.setPlaybackState(PlaybackState.Builder()
+                .setState(PlaybackState.STATE_PLAYING, 100_000, 1f, updatedAt).build())
+            val first = read(a)
+            val previous = ListeningPlay(first).apply { advance(first, local = true) }
+
+            // Both controller reads still see PLAYING at the end of A, even though metadata is B.
+            val b = select("B")
+            val stale = read(b)
+            assertEquals("B", stale.title)
+            assertEquals(100_000L, stale.positionMs)
+            assertTrue(stale.positionUpdatedAtMs in updatedAt..stale.sampledAtMs)
+            assertNull(resolveListeningPlay(previous, stale, 200_000, 0))
+            assertEquals(first, previous.sample)
+        } finally {
+            session.release()
+        }
+    }
+
+    @Test fun thresholdHandlerReadsThePlayingSessionAgainBeforeRecordingLocally() = runBlocking {
+        prefs.edit {
+            putBoolean(AppPreferences.Keys.FULLY_OFFLINE_MODE, true)
+            putBoolean(AppPreferences.Keys.LISTENING_SYNC_ENABLED, false)
+            putInt(AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT, 99)
+        }
+        ParserRuleHelper.saveRules(context, listOf(ParserRule(app.packageName, useLocalListening = true)))
+        val device = LocalListeningHistoryRepository.of(context)
+        device.setEnabled(true)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        val manager = ListeningSyncManager.of(context)
+        val session = MediaSession(app, "Local threshold")
+        // No regular controller polls or real players are available to this fixture.
+        val progress = ProgressSyncController(LyricRepository.getInstance(), { it }, { null }, { null })
+        try {
+            val info = LyricRepository.MediaInfo("Short", "Artist", app.packageName, 30_000,
+                mediaId = "short", mediaSessionToken = session.sessionToken)
+            session.setMetadata(MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, info.mediaId)
+                .putString(MediaMetadata.METADATA_KEY_TITLE, info.title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, info.artist)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, info.duration)
+                .build())
+            progress.start()
+            session.setPlaybackState(PlaybackState.Builder()
+                .setState(PlaybackState.STATE_PLAYING, 29_100, 1f, SystemClock.elapsedRealtime()).build())
+            val scheduled = CompletableDeferred<Unit>()
+            manager.observe(info, session.controller, pollWindowMs = progress.controllerPollWindowMs) { poll ->
+                scheduled.complete(Unit)
+                progress.scheduleListeningSample(poll.atMs) {
+                    manager.observe(info, session.controller, extra = poll)
+                }
+            }
+            withTimeout(5_000) {
+                scheduled.await()
+                device.revision.first { it > 0 }
+            }
+            val history = ListeningFootprintStore.of(context)
+            assertEquals(1L, history.readDevice { db, _ -> db?.listeningTotalCount() })
+        } finally {
+            progress.destroy()
+            manager.interrupt()
+            session.release()
+        }
+    }
+
     @Test fun listenBrainzValidatesBeforeConnectingAndKeepsTheTwoSubmitFormatsDistinct() = runBlocking {
         val submitted = mutableListOf<JSONObject>()
         val http = OkHttpClient.Builder().addInterceptor { chain ->
@@ -377,6 +757,88 @@ class ListeningSyncBackupTest {
         assertFalse(LocalListeningHistoryRepository.of(context).enabled)
     }
 
+    @Test fun changingAnotherPlayerRejectsOnlyTheStaleRequestAndClearingNeverReleasesIt() {
+        val device = LocalListeningHistoryRepository.of(context)
+        val authorized = ParserRule(firstPlayer, useLocalListening = true)
+        device.setEnabled(true)
+        ParserRuleHelper.saveRules(context, listOf(authorized))
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        val generation = device.captureGeneration
+        val policy = device.policyVersion
+        val grant = checkNotNull(device.authorizedSince(authorized))
+        val event = LocalListeningEvent(System.currentTimeMillis() / 1_000, ByteArray(16),
+            ListeningTrack("Fixture", "Artist"), firstPlayer, 120_000L, 60_000L)
+        ParserRuleHelper.saveRules(context, listOf(authorized, ParserRule(secondPlayer)))
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals(grant, device.authorizedSince(authorized))
+
+        var rejected = 0
+        assertNull(device.capture(event, generation, policy) { rejected++ })
+        assertEquals(1, rejected)
+        val saved = checkNotNull(device.capture(event, generation, device.policyVersion) { rejected++ })
+        assertTrue(saved.changed)
+        assertFalse(device.updateEvidence(saved.key, firstPlayer, 61_000, generation, policy) { rejected++ })
+        assertEquals(2, rejected)
+        assertTrue(device.updateEvidence(saved.key, firstPlayer, 61_000, generation, device.policyVersion) { rejected++ })
+        val history = ListeningFootprintStore.of(context)
+        assertEquals(1L, history.readDevice { db, _ -> db?.listeningTotalCount() })
+        history.clearDevice()
+        assertNull(device.capture(event, generation, policy) { rejected++ })
+        assertEquals(2, rejected)
+    }
+
+    @Test fun cloudPolicyReadsTheSavedRulesInsideTheSynchronousPreferenceCallback() {
+        val rule = ParserRule(firstPlayer, useLastFmScrobble = true, useListenBrainzScrobble = true)
+        val cloud = ListeningSyncManager.of(context)
+        val snapshots = mutableListOf<ParserRule?>()
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == AppPreferences.Keys.PARSER_RULES_JSON) snapshots.add(cloud.currentCloudRules()[firstPlayer])
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            prefs.edit {
+                putBoolean(AppPreferences.Keys.LISTENING_SYNC_ENABLED, true)
+                putBoolean(AppPreferences.Keys.LASTFM_ENABLED, true)
+                putBoolean(AppPreferences.Keys.LISTENBRAINZ_ENABLED, true)
+            }
+            ParserRuleHelper.saveRules(context, listOf(rule))
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            try {
+                for (next in listOf(rule.copy(useLastFmScrobble = false), rule.copy(enabled = false), rule)) {
+                    ParserRuleHelper.getRuleForPackage(context, firstPlayer)
+                    ParserRuleHelper.saveRules(context, listOf(next))
+                }
+                prefs.edit { remove(AppPreferences.Keys.PARSER_RULES_JSON) }
+                assertFalse(prefs.contains(AppPreferences.Keys.PARSER_RULES_JSON))
+            } finally {
+                prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            }
+        }
+        assertEquals(listOf(false, null, true, null), snapshots.map { it?.useLastFmScrobble })
+        assertEquals(listOf(true, null, true, null), snapshots.map { it?.useListenBrainzScrobble })
+    }
+
+    @Test fun revocationBetweenPollsEndsTheGrantEvenWhenTheRuleCacheIsWarm() {
+        val device = LocalListeningHistoryRepository.of(context)
+        val rule = ParserRule(firstPlayer, useLocalListening = true)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            device.setEnabled(true)
+            ParserRuleHelper.saveRules(context, listOf(rule))
+            fun grant() = checkNotNull(device.authorizedSince(ParserRuleHelper.getRuleForPackage(context, firstPlayer)))
+            val original = grant()
+            ParserRuleHelper.saveRules(context, listOf(rule.copy(useLocalListening = false)))
+            ParserRuleHelper.saveRules(context, listOf(rule))
+            val renewed = grant()
+            assertTrue(renewed > original)
+            device.setEnabled(false)
+            device.setEnabled(true)
+            val reenabled = grant()
+            assertTrue(reenabled > renewed)
+            prefs.edit { putBoolean("service_enabled", false) }
+            prefs.edit { putBoolean("service_enabled", true) }
+            assertTrue(grant() > reenabled)
+        }
+    }
+
     @Test fun offlineDeviceAuthorizationAndHistoryWorkWithTheCloudSwitchOff() = runBlocking {
         prefs.edit {
             putBoolean(AppPreferences.Keys.FULLY_OFFLINE_MODE, true)
@@ -389,7 +851,8 @@ class ListeningSyncBackupTest {
         val manager = ListeningSyncManager.of(context)
         assertFalse(manager.shouldSample())
         assertFalse(device.canRecord(authorized))
-        device.setEnabled(true)
+        // As in the settings UI, finish the preference callback before sampling the policy.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { device.setEnabled(true) }
         assertTrue(manager.shouldSample())
         assertTrue(device.canRecord(authorized))
         assertFalse(device.canRecord(other))
@@ -449,12 +912,14 @@ class ListeningSyncBackupTest {
     }
 
     @Test fun oldLocalStructureMigratesBeforeReplaceAndAResumedImportDeduplicates() = runBlocking {
+        // Use the application's open flags so Android doesn't add an unrelated android_metadata table.
+        fun legacyHistory(file: File, schema: Int) = openListeningDatabase(file, ListeningDatabaseKind.HISTORY) {
+            it.createLocalHistorySchema(schema)
+        }.also { it.version = schema }
+
         val history = ListeningFootprintStore.of(context)
         val snapshot = File(files, "old.db")
-        SQLiteDatabase.openOrCreateDatabase(snapshot, null).use { db ->
-            db.createLocalHistorySchema(3)
-            db.execSQL("PRAGMA application_id=${ListeningDatabaseKind.HISTORY.appId}")
-            db.version = 3
+        legacyHistory(snapshot, 3).use { db ->
             db.appendLocalListen(LocalListeningEvent(101L, ByteArray(16) { 1 }, ListeningTrack("From backup", "Artist"), null, null, null))
             for (index in listOf("history_track_credit", "history_track_release", "history_artist_credit")) {
                 db.execSQL("DROP INDEX $index")
@@ -488,10 +953,7 @@ class ListeningSyncBackupTest {
 
         // Also verify schema v3 -> v4 backup migration and raw_artist backfill.
         val v3Db = File(files, "v3.db")
-        SQLiteDatabase.openOrCreateDatabase(v3Db, null).use { db ->
-            db.createLocalHistorySchema(3)
-            db.execSQL("PRAGMA application_id=${ListeningDatabaseKind.HISTORY.appId}")
-            db.version = 3
+        legacyHistory(v3Db, 3).use { db ->
             db.appendLocalListen(LocalListeningEvent(105L, ByteArray(16) { 5 }, ListeningTrack("V3 Song", "V3 Artist", "V3 Album"), firstPlayer, 90_000L, 45_000L))
         }
         val v3Uri = Uri.fromFile(File(files, "v3.zip"))
@@ -502,10 +964,7 @@ class ListeningSyncBackupTest {
         assertEquals(1L, v3Merged.listeningHistoryCount)
 
         val v4Db = File(files, "v4.db")
-        SQLiteDatabase.openOrCreateDatabase(v4Db, null).use { db ->
-            db.createLocalHistorySchema(4)
-            db.execSQL("PRAGMA application_id=" + ListeningDatabaseKind.HISTORY.appId)
-            db.version = 4
+        legacyHistory(v4Db, 4).use { db ->
             db.appendLocalListen(LocalListeningEvent(107L, ByteArray(16) { 7 },
                 ListeningTrack("V4 Song", "V4 Artist"), null, null, null))
         }
@@ -617,6 +1076,79 @@ class ListeningSyncBackupTest {
         assertFalse(SettingsBackupManager.previewImportFile(context, uri).success)
         assertFalse(SettingsBackupManager.importFromZip(context, uri, emptySet()).success)
         assertFalse(File(files.parentFile, "escaped-by-backup.json").exists())
+    }
+
+    @Test fun legacyFlatAndModernZipBackupsRestoreAllMigratedAndCurrentPreferences() = runBlocking {
+        val allLeaves = setOf(
+            "appearance_theme", "appearance_blur", "appearance_ui_style",
+            BackupCategories.FLOATING_LYRICS_LEAF_ID, "general_lastfm",
+        )
+        // 1. Legacy v1 flat backup on an already-migrated device
+        LabFeatureManager.ensureInitialized(prefs)
+        prefs.edit {
+            putString(FloatingLyricsVisibility.RECOVERY, FloatingLyricsRecovery.ON_RESUME.value)
+        }
+        val legacyFile = File(files, "legacy-v1.json")
+        legacyFile.writeText("""
+            {
+              "theme_pure_black": true,
+              "miuix_floating_bottom_bar_enabled": true,
+              "floating_lyrics_enabled": true,
+              "floating_display_mode": "translation",
+              "floating_resume_next_track": true,
+              "lastfm_enabled": true
+            }
+        """.trimIndent())
+        val legacyResult = SettingsBackupManager.importSelected(context, Uri.fromFile(legacyFile), allLeaves)
+        assertTrue(legacyResult.error, legacyResult.success)
+        assertTrue(ThemeHelper.getMaterialPureBlack(context))
+        assertFalse(ThemeHelper.getMiuixPureBlack(prefs))
+        assertEquals(MiuixNavigationBarStyle.FLOATING, AppPreferences.miuixNavigationBarStyle(prefs))
+        assertTrue(LabFeatureManager.isFloatingLyricsEnabled(prefs))
+        assertEquals(
+            FloatingLyricsDisplayConfig(FloatingLyricsTextMode.ORIGINAL, FloatingLyricsTextMode.TRANSLATION),
+            FloatingLyricsDisplayConfig.from(prefs)
+        )
+        assertEquals(FloatingLyricsRecovery.NEXT_TRACK, FloatingLyricsVisibility.readRecovery(prefs))
+        assertTrue(AppPreferences.isListeningSyncEnabled(prefs))
+
+        // 2. Modern v2 ZIP backup round-trip
+        prefs.edit {
+            putBoolean(AppPreferences.Keys.MIUIX_THEME_PURE_BLACK, true)
+            putBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, true)
+            putString(AppPreferences.Keys.MIUIX_MATERIAL_STYLE, MiuixMaterialStyle.SOFT_GLASS.preferenceValue)
+            putString(AppPreferences.Keys.MIUIX_NAVIGATION_BAR_STYLE, MiuixNavigationBarStyle.LIQUID.preferenceValue)
+            putInt(AppPreferences.Keys.LOCAL_LISTENING_PROGRESS_PERCENT, 80)
+            putString(FloatingLyricsVisibility.RECOVERY, FloatingLyricsRecovery.ON_RESUME.value)
+            putInt(AppPreferences.Keys.FLOATING_TEXT_WEIGHT, 600)
+            putBoolean(FloatingLyricsDisplayConfig.KEY_WORD_HIGHLIGHT, false)
+        }
+        val modernLines = FloatingLyricsDisplayConfig(
+            primary = FloatingLyricsTextMode.ROMANIZATION,
+            secondary = FloatingLyricsTextMode.TRANSLATION,
+            wordHighlight = false,
+        )
+        modernLines.saveLines(prefs)
+        val zipUri = Uri.fromFile(File(files, "modern-v2.zip"))
+        val exportResult = SettingsBackupManager.exportToZip(context, zipUri, allLeaves, false)
+        assertTrue(exportResult.error, exportResult.success)
+
+        // Reset local prefs and restore from modern v2 ZIP
+        prefs.edit { clear() }
+        LabFeatureManager.ensureInitialized(prefs)
+        val preview = SettingsBackupManager.previewImportFile(context, zipUri)
+        assertTrue(preview.error, preview.success)
+        assertTrue(preview.isZip)
+        val importResult = SettingsBackupManager.importFromZip(context, zipUri, allLeaves)
+        assertTrue(importResult.error, importResult.success)
+        assertTrue(ThemeHelper.getMiuixPureBlack(prefs))
+        assertEquals(MiuixMaterialStyle.SOFT_GLASS, AppPreferences.miuixMaterialStyle(prefs))
+        assertEquals(MiuixNavigationBarStyle.LIQUID, AppPreferences.miuixNavigationBarStyle(prefs))
+        assertEquals(80, AppPreferences.localListeningProgressPercent(prefs))
+        assertTrue(LabFeatureManager.isFloatingLyricsEnabled(prefs))
+        assertEquals(modernLines, FloatingLyricsDisplayConfig.from(prefs))
+        assertEquals(FloatingLyricsRecovery.ON_RESUME, FloatingLyricsVisibility.readRecovery(prefs))
+        assertEquals(600, prefs.getInt(AppPreferences.Keys.FLOATING_TEXT_WEIGHT, 0))
     }
 
     private fun appendListen(history: ListeningFootprintStore, track: ListeningTrack, id: Byte) {

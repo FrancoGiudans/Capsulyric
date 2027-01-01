@@ -33,6 +33,7 @@ The self-wrapped controls below are **modified from or built on** the correspond
 
 | File / 文件 | Based on (miuix source) / 上游来源 | Type / 类型 |
 | --- | --- | --- |
+| `feature/customsettings/miuix/MiuixThemeModeSelector.kt` | [`ThemeSettingsPage.kt` (v0.9.5-rc06)](https://github.com/compose-miuix-ui/miuix/blob/v0.9.5-rc06/example/shared/src/commonMain/kotlin/ThemeSettingsPage.kt#L459-L553) — `ThemeModePreview`, `ThemeModeIllustration` | 修改 (modified) |
 | `ui/miuix/blur/BlurBackdrop.kt` | `miuix-blur`: `Backdrop`, `layerBackdrop`, `rememberLayerBackdrop` | 封装 (wrapper) |
 | `ui/miuix/blur/BlurOverlayIconDropdownMenu.kt` | `OverlayIconDropdownMenu` (`menu/OverlayIconDropdownMenu.kt`), `OverlayDropdownPopup` (`popup/OverlayDropdownPopup.kt`) + `miuix-blur` | 修改 (modified) |
 | `ui/miuix/blur/MiuixBlurDialog.kt` | `OverlayDialog` (`overlay/OverlayDialog.kt`) + `miuix-blur` | 修改 (modified) |

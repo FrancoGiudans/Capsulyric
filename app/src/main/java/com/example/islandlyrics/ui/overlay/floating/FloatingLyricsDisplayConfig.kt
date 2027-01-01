@@ -23,156 +23,203 @@
 package com.example.islandlyrics.ui.overlay.floating
 
 import android.content.SharedPreferences
+import androidx.annotation.StringRes
+import androidx.core.content.edit
+import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.AppPreferences
+import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
+import com.example.islandlyrics.ui.overlay.config.LyricTextDisplayMode
+import com.example.islandlyrics.ui.overlay.model.LyricPresentation
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
+import com.example.islandlyrics.ui.overlay.model.SecondaryTextResolver
+import com.example.islandlyrics.ui.overlay.model.WordProgressCalculator
+import com.example.islandlyrics.ui.overlay.model.forSecondary
+
+internal enum class FloatingLyricsTextMode(val value: String, @param:StringRes val label: Int) {
+    NONE("none", R.string.settings_floating_mode_none),
+    ORIGINAL(LyricTextDisplayMode.LYRIC, R.string.settings_floating_mode_single),
+    TRANSLATION(LyricTextDisplayMode.TRANSLATION, R.string.settings_floating_mode_translation),
+    ROMANIZATION(LyricTextDisplayMode.ROMANIZATION, R.string.settings_floating_mode_romanization),
+    NEXT_LYRIC(SecondaryTextMode.NEXT_LYRIC.preferenceValue, R.string.settings_floating_mode_next);
+
+    val isSidecar get() = this == TRANSLATION || this == ROMANIZATION
+
+    companion object {
+        val primaryOptions = listOf(ORIGINAL, TRANSLATION, ROMANIZATION)
+
+        fun parsePrimary(value: String?) = primaryOptions.firstOrNull { it.value == value }
+
+        fun parseSecondary(value: String?) = value?.split(',')?.firstNotNullOfOrNull { token ->
+            entries.firstOrNull { it.value == token.trim() }
+        }
+    }
+}
+
+/** The actual source after fallback determines which word timings apply. */
+internal data class FloatingLyricsLine(val mode: FloatingLyricsTextMode, val text: String) {
+    fun progressAt(
+        original: LyricPresentation.WordProgress?,
+        timings: LineSidecarTimings?,
+        positionMs: Long?
+    ): LyricPresentation.WordProgress? {
+        if (mode == FloatingLyricsTextMode.ORIGINAL) return original
+        if (positionMs == null || timings == null) return null
+        val type = when (mode) {
+            FloatingLyricsTextMode.TRANSLATION -> SecondaryTextMode.TRANSLATION
+            FloatingLyricsTextMode.ROMANIZATION -> SecondaryTextMode.ROMANIZATION
+            else -> return null
+        }
+        return timings.forSecondary(type, text)?.let { WordProgressCalculator.compute(it, positionMs) }
+    }
+}
 
 internal data class FloatingLyricsDisplayConfig(
-    val secondaryTextModes: List<SecondaryTextMode>,
-    val showSecondLine: Boolean,
-    val neighborAlignment: FloatingLyricsNeighborAlignment,
-    val wordHighlight: Boolean
+    val primary: FloatingLyricsTextMode = FloatingLyricsTextMode.ORIGINAL,
+    val secondary: FloatingLyricsTextMode = FloatingLyricsTextMode.NONE,
+    val neighborAlignment: FloatingLyricsNeighborAlignment = FloatingLyricsNeighborAlignment.CENTER,
+    val wordHighlight: Boolean = true
 ) {
+    val secondaryOptions = FloatingLyricsTextMode.entries.filterNot { it == primary }
+    val secondaryLabels = secondaryOptions.map { mode ->
+        when {
+            mode != FloatingLyricsTextMode.NEXT_LYRIC -> mode.label
+            primary == FloatingLyricsTextMode.TRANSLATION -> R.string.settings_floating_mode_next_translation
+            primary == FloatingLyricsTextMode.ROMANIZATION -> R.string.settings_floating_mode_next_romanization
+            else -> mode.label
+        }
+    }
+    val canAlignNextLine get() = secondary == FloatingLyricsTextMode.NEXT_LYRIC
+    val needsSidecarTiming get() = wordHighlight && (primary.isSidecar || secondary.isSidecar)
+
+    fun withPrimary(mode: FloatingLyricsTextMode): FloatingLyricsDisplayConfig {
+        require(mode in FloatingLyricsTextMode.primaryOptions)
+        return copy(primary = mode, secondary = if (secondary == mode) FloatingLyricsTextMode.NONE else secondary)
+    }
+
+    fun withSecondary(mode: FloatingLyricsTextMode): FloatingLyricsDisplayConfig =
+        copy(secondary = if (mode == primary) FloatingLyricsTextMode.NONE else mode)
+
+    private fun content(line: LyricPresentation.DisplayLine?, mode: FloatingLyricsTextMode): FloatingLyricsLine? {
+        val text = when (mode) {
+            FloatingLyricsTextMode.ORIGINAL -> line?.text
+            FloatingLyricsTextMode.TRANSLATION -> line?.translation
+            FloatingLyricsTextMode.ROMANIZATION -> line?.romanization
+            else -> null
+        }
+        return if (text == null || SecondaryTextResolver.isPlaceholder(text)) null else FloatingLyricsLine(mode, text)
+    }
+
+    fun resolvePrimary(line: LyricPresentation.DisplayLine?): FloatingLyricsLine? =
+        content(line, primary) ?: content(line, FloatingLyricsTextMode.ORIGINAL)
+
+    fun resolveSecondary(
+        presentation: LyricPresentation,
+        main: FloatingLyricsLine? = resolvePrimary(presentation.currentLine)
+    ): FloatingLyricsLine? {
+        return when (secondary) {
+            FloatingLyricsTextMode.NONE -> null
+            // Repeated lines at different times are intentional, even after a language fallback.
+            FloatingLyricsTextMode.NEXT_LYRIC -> resolvePrimary(presentation.nextLine)?.let {
+                FloatingLyricsLine(secondary, it.text)
+            }
+            else -> content(presentation.currentLine, secondary)?.takeUnless {
+                main != null && sameText(it.text, main.text)
+            }
+        }
+    }
+
+    // Keep the last timed line in its slot. Live sources without a timeline stay centered.
+    fun alternates(presentation: LyricPresentation): Boolean =
+        canAlignNextLine && neighborAlignment == FloatingLyricsNeighborAlignment.SPLIT_START_END &&
+            (presentation.nextLine != null || presentation.currentLineIndex >= 0 || presentation.previousLine != null)
+
+    fun saveLines(prefs: SharedPreferences) {
+        prefs.edit {
+            putString(KEY_PRIMARY_TEXT_MODE, primary.value)
+            putBoolean(KEY_SHOW_NEIGHBOR_LINE, secondary != FloatingLyricsTextMode.NONE)
+            putString(KEY_SECONDARY_TEXT_MODES, secondary.value)
+            putString(KEY_NEIGHBOR_ALIGNMENT, neighborAlignment.value)
+        }
+    }
+
     companion object {
+        private val spacing = Regex("""[\s\p{Z}]+""")
+
+        private fun sameText(left: String, right: String): Boolean {
+            val a = left.trim()
+            val b = right.trim()
+            return a == b || (a.firstOrNull() == b.firstOrNull() && a.lastOrNull() == b.lastOrNull() &&
+                a.replace(spacing, " ") == b.replace(spacing, " "))
+        }
+
         const val KEY_DISPLAY_MODE = AppPreferences.Keys.FLOATING_DISPLAY_MODE
+        const val KEY_PRIMARY_TEXT_MODE = AppPreferences.Keys.FLOATING_PRIMARY_TEXT_MODE
         const val KEY_SECONDARY_TEXT_MODES = AppPreferences.Keys.FLOATING_SECONDARY_TEXT_MODES
         const val KEY_SHOW_NEIGHBOR_LINE = "floating_show_neighbor_line"
         const val KEY_NEIGHBOR_ALIGNMENT = AppPreferences.Keys.FLOATING_NEIGHBOR_ALIGNMENT
         const val KEY_WORD_HIGHLIGHT = AppPreferences.Keys.FLOATING_WORD_HIGHLIGHT
 
         fun from(prefs: SharedPreferences): FloatingLyricsDisplayConfig {
+            // Old imports may have persisted values of the wrong type. Read a consistent snapshot.
+            val values = prefs.all
+            val (primary, secondary) = readLines(values)
             return FloatingLyricsDisplayConfig(
-                secondaryTextModes = readSecondaryTextModes(prefs),
-                showSecondLine = readShowSecondLine(prefs),
-                neighborAlignment = FloatingLyricsNeighborAlignment.from(
-                    prefs.getString(KEY_NEIGHBOR_ALIGNMENT, FloatingLyricsNeighborAlignment.CENTER.value)
-                ),
-                wordHighlight = prefs.getBoolean(KEY_WORD_HIGHLIGHT, true)
+                primary = primary,
+                secondary = if (secondary == primary) FloatingLyricsTextMode.NONE else secondary,
+                neighborAlignment = FloatingLyricsNeighborAlignment.from(values[KEY_NEIGHBOR_ALIGNMENT] as? String),
+                wordHighlight = values[KEY_WORD_HIGHLIGHT] as? Boolean ?: true
             )
         }
 
-        /**
-         * 读取第二行内容的多选优先级列表。
-         * 首次使用（尚未写入新键）时，将旧版「显示模式 + 双行歌词」配置迁移为新的优先级列表。
-         */
-        fun readSecondaryTextModes(prefs: SharedPreferences): List<SecondaryTextMode> {
-            if (prefs.getString(KEY_SECONDARY_TEXT_MODES, null) != null) {
-                return SecondaryTextMode.read(prefs, KEY_SECONDARY_TEXT_MODES)
+        private fun readLines(values: Map<String, *>): Pair<FloatingLyricsTextMode, FloatingLyricsTextMode> {
+            val stored = values[KEY_PRIMARY_TEXT_MODE] as? String
+            val saved = values[KEY_SECONDARY_TEXT_MODES] as? String
+            val enabled = values[KEY_SHOW_NEIGHBOR_LINE] as? Boolean
+            if (stored == null && saved == null && KEY_DISPLAY_MODE in values) {
+                parseLegacyLines(values[KEY_DISPLAY_MODE], enabled)?.let { return it }
             }
-            val legacyModes = FloatingLyricsDisplayMode.from(prefs.all[KEY_DISPLAY_MODE])
-            val modes = LinkedHashSet<SecondaryTextMode>()
-            if (FloatingLyricsDisplayMode.TRANSLATION in legacyModes) {
-                modes.add(SecondaryTextMode.TRANSLATION)
-            }
-            if (FloatingLyricsDisplayMode.ROMANIZATION in legacyModes) {
-                modes.add(SecondaryTextMode.ROMANIZATION)
-            }
-            if (readShowSecondLine(prefs) || modes.isEmpty()) {
-                modes.add(SecondaryTextMode.NEXT_LYRIC)
-            }
-            return modes.toList().ifEmpty { SecondaryTextMode.DEFAULT }
+            val primary = FloatingLyricsTextMode.parsePrimary(stored) ?: FloatingLyricsTextMode.ORIGINAL
+            // Both the priority list and the current format use this switch for the entire second line.
+            if (enabled == false) return primary to FloatingLyricsTextMode.NONE
+            val secondary = FloatingLyricsTextMode.parseSecondary(saved)
+                ?: if (enabled == true) FloatingLyricsTextMode.NEXT_LYRIC else FloatingLyricsTextMode.NONE
+            return primary to secondary
         }
 
-        fun readShowSecondLine(prefs: SharedPreferences): Boolean {
-            return if (prefs.contains(KEY_SHOW_NEIGHBOR_LINE)) {
-                prefs.all[KEY_SHOW_NEIGHBOR_LINE] as? Boolean ?: false
-            } else {
-                FloatingLyricsDisplayMode.hasLegacyNeighborLine(prefs.all[KEY_DISPLAY_MODE])
-            }
-        }
-
-        /** 旧版键名兼容读取（迁移前仍可被旧逻辑引用）。 */
-        fun readShowNeighborLine(prefs: SharedPreferences): Boolean = readShowSecondLine(prefs)
-    }
-}
-
-internal enum class FloatingLyricsDisplayMode(val value: String) {
-    LYRIC("lyric"),
-    TRANSLATION("translation"),
-    ROMANIZATION("romanization");
-
-    companion object {
-        const val LEGACY_SINGLE_LINE = "single_line"
-        const val LEGACY_NEIGHBOR_LINE = "neighbor_line"
-
-        val defaultModes = setOf(LYRIC)
-        val optionOrder = listOf(LYRIC, TRANSLATION, ROMANIZATION)
-
-        fun from(value: Any?): Set<FloatingLyricsDisplayMode> {
-            val modes = when (value) {
-                null -> defaultModes
-                is String -> fromString(value)
-                is Set<*> -> fromTokens(value.mapNotNull { it as? String })
-                else -> defaultModes
-            }
-            return sanitize(modes)
-        }
-
-        fun preferenceValue(modes: Set<FloatingLyricsDisplayMode>): String {
-            val values = optionOrder
-                .filter { it in sanitize(modes) }
-                .map { it.value }
-            return if (values.size == 1 && values.first() != LYRIC.value) {
-                values.first() + ","
-            } else {
-                values.joinToString(",")
-            }
-        }
-
-        fun hasLegacyNeighborLine(value: Any?): Boolean {
-            return when (value) {
-                LEGACY_NEIGHBOR_LINE -> true
-                is Set<*> -> value.any { it == LEGACY_NEIGHBOR_LINE }
-                else -> false
-            }
-        }
-
-        fun toggledModes(
-            currentModes: Set<FloatingLyricsDisplayMode>,
-            mode: FloatingLyricsDisplayMode,
-            checked: Boolean
-        ): Set<FloatingLyricsDisplayMode>? {
-            val next = sanitize(currentModes).toMutableSet()
-            if (checked) {
-                next.add(mode)
-                return sanitize(next)
-            }
-            if (mode in next && next.size == 1) return null
-            next.remove(mode)
-            return sanitize(next)
-        }
-
-        private fun sanitize(modes: Set<FloatingLyricsDisplayMode>): Set<FloatingLyricsDisplayMode> {
-            val sanitized = optionOrder.filterTo(linkedSetOf()) { it in modes }
-            return sanitized.ifEmpty { defaultModes }
-        }
-
-        private fun fromString(value: String): Set<FloatingLyricsDisplayMode> {
-            return when (value) {
-                "", LEGACY_SINGLE_LINE -> defaultModes
-                ROMANIZATION.value -> linkedSetOf(LYRIC, ROMANIZATION)
-                TRANSLATION.value -> linkedSetOf(LYRIC, TRANSLATION)
-                LEGACY_NEIGHBOR_LINE -> defaultModes
-                else -> fromTokens(value.split(",", "+"))
-            }
-        }
-
-        private fun fromTokens(tokens: Iterable<String>): Set<FloatingLyricsDisplayMode> {
-            val modes = linkedSetOf<FloatingLyricsDisplayMode>()
-            tokens.forEach { item ->
-                when (val normalized = item.trim()) {
-                    LEGACY_SINGLE_LINE -> modes.add(LYRIC)
-                    LEGACY_NEIGHBOR_LINE, "" -> Unit
-                    else -> entries.firstOrNull { it.value == normalized }?.let(modes::add)
+        fun parseLegacyLines(
+            value: Any?,
+            showNext: Boolean? = null
+        ): Pair<FloatingLyricsTextMode, FloatingLyricsTextMode>? {
+            // The first format used "translation" for original + translation. The later multi-select
+            // format wrote "translation," or a singleton set for translation alone (likewise for romanization).
+            val tokens = when (value) {
+                is Set<*> -> value.filterIsInstance<String>().map { it.trim() }
+                "" -> listOf(LyricTextDisplayMode.LYRIC)
+                is String -> when (val mode = value.trim()) {
+                    LyricTextDisplayMode.TRANSLATION, LyricTextDisplayMode.ROMANIZATION ->
+                        listOf(LyricTextDisplayMode.LYRIC, mode)
+                    else -> mode.split(',', '+').map { it.trim() }
                 }
+                else -> emptyList()
             }
-            return modes
+            val sources = FloatingLyricsTextMode.primaryOptions.filter {
+                it.value in tokens || (it == FloatingLyricsTextMode.ORIGINAL && "single_line" in tokens)
+            }
+            val neighbor = "neighbor_line" in tokens
+            if (sources.isEmpty() && !neighbor) return null
+            // In this format the switch controlled only the neighboring lyric, independently of languages.
+            val primary = sources.firstOrNull() ?: FloatingLyricsTextMode.ORIGINAL
+            val secondary = sources.getOrNull(1) ?: if (showNext ?: neighbor) {
+                FloatingLyricsTextMode.NEXT_LYRIC
+            } else FloatingLyricsTextMode.NONE
+            return primary to secondary
         }
     }
 }
 
-internal enum class FloatingLyricsNeighborAlignment(val value: String) {
-    CENTER("center"),
-    SPLIT_START_END("split_start_end");
+internal enum class FloatingLyricsNeighborAlignment(val value: String, @param:StringRes val label: Int) {
+    CENTER("center", R.string.settings_floating_alignment_center),
+    SPLIT_START_END("split_start_end", R.string.settings_floating_alignment_split);
 
     companion object {
         fun from(value: String?): FloatingLyricsNeighborAlignment {

@@ -25,6 +25,7 @@ package com.example.islandlyrics.core.settings.search
 import android.content.Context
 import com.example.islandlyrics.R
 import com.example.islandlyrics.feature.customsettings.CustomSettingsTab
+import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackOledClockPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -191,6 +192,54 @@ class SettingsSearchEngineTest {
     }
 
     @Test
+    fun pureBlackSearchTargetsAppUiInBothThemes() {
+        for (variant in SettingsUiVariant.entries) {
+            for (query in listOf("纯黑", "OLED")) {
+                val item = SettingsSearchEngine.search(stringResolver = { "" }, query = query, variant = variant)
+                    .single { it.item.id == "pref_theme_pure_black" }.item
+                val action = item.action as SettingsSearchAction.Navigate
+                assertEquals(SettingsNavigationTarget.APP_UI, action.target)
+                assertEquals(CustomSettingsTab.APP_UI, action.tab)
+                assertEquals("key_theme_pure_black", action.targetItemKey)
+            }
+        }
+    }
+
+    @Test
+    fun oledClockSearchTargetsEachFullscreenSettingInBothThemes() {
+        val targets = mapOf(
+            "pref_oled_clock_brightness" to LyricsPlaybackOledClockPreferences.BrightnessSettingKey,
+            "pref_oled_clock_style" to LyricsPlaybackOledClockPreferences.ClockStyleSettingKey,
+            "pref_oled_clock_theme_color" to LyricsPlaybackOledClockPreferences.ThemeColorSettingKey,
+            "pref_oled_clock_secondary_text" to LyricsPlaybackOledClockPreferences.SecondaryTextSettingKey,
+        )
+        for (variant in SettingsUiVariant.entries) {
+            val results = SettingsSearchEngine.search(stringResolver = { "" }, query = "OLED", variant = variant)
+            for ((id, key) in targets) {
+                assertEquals(
+                    "$variant / $id",
+                    SettingsSearchAction.Navigate(SettingsNavigationTarget.FULLSCREEN_PLAYBACK, targetItemKey = key),
+                    results.singleOrNull { it.item.id == id }?.item?.action,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun materialStyleSearchKeepsOldNamesAndTargetsOnlyMiuix() {
+        for (query in listOf("材质风格", "视觉风格", "視覺風格", "ビジュアルスタイル", "Visual style", "柔光玻璃", "磨砂玻璃")) {
+            val item = SettingsSearchEngine.search(stringResolver = { "" }, query = query)
+                .single { it.item.id == "pref_miuix_material_style" }.item
+            assertEquals(R.string.settings_material_style, item.titleRes)
+            assertEquals(setOf(SettingsUiVariant.MIUIX), item.supportedVariants)
+            val action = item.action as SettingsSearchAction.Navigate
+            assertEquals(SettingsNavigationTarget.APP_UI, action.target)
+            assertEquals(CustomSettingsTab.APP_UI, action.tab)
+            assertEquals("key_miuix_material_style", action.targetItemKey)
+        }
+    }
+
+    @Test
     fun testSearchRegistryFixes_tabsKeysVariantsAndSummaries() {
         val itemsById = SettingsSearchRegistry.getAllItems().associateBy { it.id }
 
@@ -203,10 +252,6 @@ class SettingsSearchEngineTest {
         assertEquals(SettingsNavigationTarget.CAPSULE_NOTIFICATION, blockXmsf.target)
         assertEquals(CustomSettingsTab.CAPSULE, blockXmsf.tab)
         assertEquals("key_block_xmsf", blockXmsf.targetItemKey)
-
-        val pureBlack = itemsById.getValue("pref_theme_pure_black")
-        assertTrue(SettingsUiVariant.MATERIAL in pureBlack.supportedVariants)
-        assertFalse(SettingsUiVariant.MIUIX in pureBlack.supportedVariants)
 
         val homeLyricPreview = itemsById.getValue("pref_home_lyric_preview")
         assertNull(homeLyricPreview.summaryRes)

@@ -376,7 +376,6 @@ object SettingsSearchRegistry {
             summaryRes = R.string.settings_theme_pure_black_desc,
             breadcrumbResList = listOf(R.string.page_title_personalization, R.string.tab_app_ui),
             keywords = listOf("纯黑", "AMOLED", "深色纯黑", "真黑", "OLED"),
-            supportedVariants = setOf(SettingsUiVariant.MATERIAL),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.APP_UI,
                 tab = CustomSettingsTab.APP_UI,
@@ -445,10 +444,10 @@ object SettingsSearchRegistry {
         ),
         SettingsSearchItem(
             id = "pref_miuix_material_style",
-            titleRes = R.string.settings_visual_style_title,
+            titleRes = R.string.settings_material_style,
             summaryRes = R.string.settings_visual_style_desc,
             breadcrumbResList = listOf(R.string.page_title_personalization, R.string.tab_app_ui),
-            keywords = listOf("视觉风格", "材质风格", "柔光玻璃", "磨砂玻璃", "Soft glass", "Frosted glass", "visual style", "glass"),
+            keywords = listOf("视觉风格", "視覺風格", "ビジュアルスタイル", "材质风格", "柔光玻璃", "磨砂玻璃", "Soft glass", "Frosted glass", "visual style", "glass"),
             supportedVariants = setOf(SettingsUiVariant.MIUIX),
             isVisible = { AppPreferences.of(it).getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false) },
             action = SettingsSearchAction.Navigate(
@@ -678,7 +677,6 @@ object SettingsSearchRegistry {
                 R.string.lyrics_playback_oled_clock
             ),
             keywords = listOf("OLED", "桌面时钟", "亮度", "防烧屏", "brightness"),
-            supportedVariants = setOf(SettingsUiVariant.MIUIX),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
                 targetItemKey = "key_fullscreen_playback_oled_brightness"
@@ -693,7 +691,6 @@ object SettingsSearchRegistry {
                 R.string.lyrics_playback_oled_clock
             ),
             keywords = listOf("OLED", "桌面时钟", "时钟样式", "双行数字", "指针表盘", "StandBy", "clock style"),
-            supportedVariants = setOf(SettingsUiVariant.MIUIX),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
                 targetItemKey = "key_fullscreen_playback_oled_clock_style"
@@ -708,7 +705,6 @@ object SettingsSearchRegistry {
                 R.string.lyrics_playback_oled_clock
             ),
             keywords = listOf("OLED", "桌面时钟", "主题色", "夜间护眼红", "自定义颜色", "theme color", "night red"),
-            supportedVariants = setOf(SettingsUiVariant.MIUIX),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
                 targetItemKey = "key_fullscreen_playback_oled_theme_color"
@@ -723,7 +719,6 @@ object SettingsSearchRegistry {
                 R.string.lyrics_playback_oled_clock
             ),
             keywords = listOf("OLED", "桌面时钟", "次要歌词", "翻译", "拼音歌词", "secondary lyric"),
-            supportedVariants = setOf(SettingsUiVariant.MIUIX),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.FULLSCREEN_PLAYBACK,
                 targetItemKey = "key_fullscreen_playback_oled_secondary_text"
@@ -1124,10 +1119,10 @@ object SettingsSearchRegistry {
         ),
         SettingsSearchItem(
             id = "pref_desktop_lyrics_show",
-            titleRes = R.string.settings_floating_lyrics_show,
+            titleRes = R.string.settings_floating_window_status,
             summaryRes = R.string.settings_floating_lyrics_show_desc,
-            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics),
-            keywords = listOf("显示桌面歌词", "开启桌面歌词", "悬浮歌词开关"),
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_window),
+            keywords = listOf("显示桌面歌词", "开启桌面歌词", "悬浮歌词开关", "暂时隐藏", "恢复显示", "show", "hide"),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
                 targetItemKey = "key_floating_lyrics_show"
@@ -1136,7 +1131,7 @@ object SettingsSearchRegistry {
         SettingsSearchItem(
             id = "pref_desktop_lyrics_recovery",
             titleRes = R.string.settings_floating_recovery,
-            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics),
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_window),
             keywords = listOf("恢复显示策略", "切歌恢复", "自动恢复悬浮歌词"),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
@@ -1147,7 +1142,7 @@ object SettingsSearchRegistry {
             id = "pref_desktop_lyrics_keep_on_pause",
             titleRes = R.string.settings_floating_keep_on_pause,
             summaryRes = R.string.settings_floating_keep_on_pause_desc,
-            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics),
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_window),
             keywords = listOf("暂停时保留", "暂停保持显示", "桌面歌词不隐藏"),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
@@ -1158,8 +1153,8 @@ object SettingsSearchRegistry {
             id = "pref_desktop_lyrics_show_album_art",
             titleRes = R.string.settings_floating_show_album_art,
             summaryRes = R.string.settings_floating_show_album_art_desc,
-            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics),
-            keywords = listOf("桌面歌词封面", "显示专辑封面"),
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_appearance),
+            keywords = listOf("桌面歌词封面", "显示专辑封面", "收起时显示专辑封面"),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
                 targetItemKey = "key_floating_show_album_art"
@@ -1169,8 +1164,8 @@ object SettingsSearchRegistry {
             id = "pref_desktop_lyrics_text_stroke",
             titleRes = R.string.settings_floating_text_stroke,
             summaryRes = R.string.settings_floating_text_stroke_desc,
-            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics),
-            keywords = listOf("文字描边", "歌词描边", "阴影描边"),
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_appearance),
+            keywords = listOf("文字描边", "歌词描边", "阴影描边", "额外描边"),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
                 targetItemKey = "key_floating_text_stroke"
@@ -1180,29 +1175,59 @@ object SettingsSearchRegistry {
             id = "pref_desktop_lyrics_text_background",
             titleRes = R.string.settings_floating_text_background,
             summaryRes = R.string.settings_floating_text_background_desc,
-            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics),
-            keywords = listOf("文字底色", "歌词背景", "悬浮窗背景"),
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_appearance),
+            keywords = listOf("文字底色", "歌词背景", "显示歌词背景", "收起时显示歌词背景", "悬浮窗背景"),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
                 targetItemKey = "key_floating_text_background"
             )
         ),
         SettingsSearchItem(
+            id = "pref_desktop_lyrics_primary",
+            titleRes = R.string.settings_floating_primary_lyrics,
+            summaryRes = R.string.settings_floating_primary_lyrics_desc,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_lyrics),
+            keywords = listOf(
+                "主歌词", "单行歌词", "原文", "只看翻译", "仅翻译", "翻译优先", "拼音", "罗马音",
+                "original", "translation", "romanization", "主歌詞", "翻譯", "羅馬音", "翻訳", "ローマ字"
+            ),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.DESKTOP_LYRICS,
+                targetItemKey = "key_floating_primary_lyrics"
+            )
+        ),
+        SettingsSearchItem(
             id = "pref_desktop_lyrics_show_second_line",
-            titleRes = R.string.settings_floating_show_second_line,
-            summaryRes = R.string.settings_floating_show_second_line_desc,
-            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics),
-            keywords = listOf("双行歌词", "下一行歌词", "副歌词", "桌面双行"),
+            titleRes = R.string.settings_floating_second_line,
+            summaryRes = R.string.settings_floating_second_line_desc,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_lyrics),
+            keywords = listOf(
+                "双行歌词", "第二行内容", "显示第二行歌词", "下一行歌词", "下一句歌词", "副歌词", "桌面双行",
+                "原文", "翻译", "拼音", "不显示", "下一句翻译", "下一句拼音",
+                "original", "translation", "romanization", "next line", "next translation", "next romanization",
+                "翻譯", "雙行", "下一句翻譯", "下一句羅馬音", "翻訳", "ローマ字", "次の行の翻訳", "次の行のローマ字"
+            ),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
                 targetItemKey = "key_floating_show_second_line"
             )
         ),
         SettingsSearchItem(
+            id = "pref_desktop_lyrics_neighbor_alignment",
+            titleRes = R.string.settings_floating_neighbor_alignment,
+            summaryRes = R.string.settings_floating_neighbor_alignment_desc,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_lyrics),
+            keywords = listOf("双行对齐", "居中", "左右交替", "左右分布", "下一句排版", "alignment", "置中", "左右交互"),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.DESKTOP_LYRICS,
+                targetItemKey = "key_floating_neighbor_alignment"
+            )
+        ),
+        SettingsSearchItem(
             id = "pref_desktop_lyrics_word_highlight",
             titleRes = R.string.settings_floating_word_highlight,
             summaryRes = R.string.settings_floating_word_highlight_desc,
-            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics),
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_lyrics),
             keywords = listOf("逐字高亮", "逐字歌词", "卡拉OK", "逐字渲染"),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
@@ -1213,7 +1238,7 @@ object SettingsSearchRegistry {
             id = "pref_desktop_lyrics_word_animation_fps",
             titleRes = R.string.settings_floating_word_animation_fps,
             summaryRes = R.string.settings_floating_word_animation_fps_desc,
-            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics),
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_lyrics),
             keywords = listOf("逐字动画帧率", "高帧率", "帧率", "60fps", "30fps", "fps"),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
@@ -1222,10 +1247,10 @@ object SettingsSearchRegistry {
         ),
         SettingsSearchItem(
             id = "pref_desktop_lyrics_follow_album_color",
-            titleRes = R.string.settings_floating_follow_album_color,
+            titleRes = R.string.settings_floating_text_color,
             summaryRes = R.string.settings_floating_follow_album_color_desc,
-            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics),
-            keywords = listOf("跟随封面颜色", "桌面歌词取色", "桌面歌词颜色"),
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_appearance),
+            keywords = listOf("跟随封面颜色", "跟随专辑图", "桌面歌词取色", "桌面歌词颜色", "自定义颜色"),
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
                 targetItemKey = "key_floating_follow_album_color"
@@ -1253,6 +1278,19 @@ object SettingsSearchRegistry {
             action = SettingsSearchAction.Navigate(
                 target = SettingsNavigationTarget.DESKTOP_LYRICS,
                 targetItemKey = "key_floating_font_settings"
+            )
+        ),
+        SettingsSearchItem(
+            id = "pref_desktop_lyrics_position_reset",
+            titleRes = R.string.settings_floating_position_reset,
+            breadcrumbResList = listOf(R.string.settings_display_appearance_header, R.string.settings_floating_lyrics, R.string.settings_floating_section_window),
+            keywords = listOf(
+                "重置位置", "重置悬浮窗位置", "悬浮窗位置", "桌面歌词位置", "窗口位置",
+                "Reset window position", "重設懸浮視窗位置", "ウィンドウの位置をリセット"
+            ),
+            action = SettingsSearchAction.Navigate(
+                target = SettingsNavigationTarget.DESKTOP_LYRICS,
+                targetItemKey = "key_floating_position_reset"
             )
         ),
 

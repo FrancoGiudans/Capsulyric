@@ -22,6 +22,9 @@
 
 package com.example.islandlyrics.feature.parserrule
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.example.islandlyrics.rules.FieldOrder
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
@@ -31,6 +34,43 @@ enum class ParserRuleSourceConfigType {
     ONLINE,
     SUPER_LYRIC,
     LYRICON
+}
+
+internal class InlineParserRuleEditorState(
+    val initialRule: ParserRule,
+    val isNewRule: Boolean,
+    val isTemplate: Boolean = false,
+) {
+    val draft by lazy { mutableStateOf(initialRule.toEditorState()) }
+}
+
+/** The open editor survives a layout change. A closing editor only lives through its exit. */
+class ParserRuleEditorOverlay {
+    internal var entry by mutableStateOf<InlineParserRuleEditorState?>(null)
+        private set
+    var visible by mutableStateOf(false)
+        private set
+
+    fun open(initialRule: ParserRule, isNewRule: Boolean, isTemplate: Boolean = false) {
+        entry = InlineParserRuleEditorState(initialRule, isNewRule, isTemplate)
+        visible = true
+    }
+
+    fun close() {
+        visible = false
+    }
+
+    // Keep the outgoing draft for the exit animation, never clear a newer editor.
+    fun finishClose(closed: Any?): Boolean {
+        if (visible || closed == null || entry !== closed) return false
+        entry = null
+        return true
+    }
+
+    fun clear() {
+        visible = false
+        entry = null
+    }
 }
 
 data class ParserRuleEditorState(

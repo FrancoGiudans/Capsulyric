@@ -49,6 +49,7 @@ import androidx.core.content.edit
 import androidx.core.graphics.scale
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
+import com.example.islandlyrics.integration.scrobble.ListeningSyncManager
 import com.example.islandlyrics.runtime.media.MediaControllerSelection
 import com.example.islandlyrics.runtime.media.MediaSessionVisibilityBridge
 import com.example.islandlyrics.runtime.metadata.MediaMetadataLyricParser
@@ -185,6 +186,9 @@ class MediaMonitorService : NotificationListenerService() {
         prefs?.registerOnSharedPreferenceChangeListener(prefListener)
         floatingLyricsScope.launch {
             FloatingLyricsVisibility.session.collect { syncPausedWindowBinding() }
+        }
+        floatingLyricsScope.launch {
+            FloatingLyricsVisibility.permissionChanged.collect { syncPausedWindowBinding() }
         }
 
         // Register refresh receiver
@@ -376,6 +380,10 @@ class MediaMonitorService : NotificationListenerService() {
                     try {
                         val callback = object : MediaController.Callback() {
                             override fun onPlaybackStateChanged(state: PlaybackState?) {
+                                // STOPPED can be shorter than one poll, or arrive after the player lost priority.
+                                if (state?.state == PlaybackState.STATE_STOPPED) {
+                                    ListeningSyncManager.onStopped(controller.sessionToken)
+                                }
                                 handler.post {
                                     checkServiceState() // Priority might have changed
 

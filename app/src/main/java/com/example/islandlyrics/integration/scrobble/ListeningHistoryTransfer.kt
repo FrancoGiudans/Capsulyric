@@ -182,6 +182,7 @@ internal fun ListeningRecord.asHistoryTransferPlay(accountKey: String): HistoryT
 
 internal fun LocalListeningEvent.hasTransferMetadata(): Boolean =
     at in 0..MAX_LISTENING_EPOCH_SECONDS && track.title.isNotBlank() && track.artist.isNotBlank() &&
+        !isListeningAdvertisement(track.artist) &&
         listOf(track.title, track.artist, track.album.orEmpty()).all {
             it.toByteArray(Charsets.UTF_8).size <= MAX_LISTENING_TEXT_BYTES
         }
@@ -809,7 +810,7 @@ private fun FootprintPhase.toTransferPhase(): HistoryTransferPhase = when (this)
 private fun HistoryTransferPlay.isKnownInBrainz(account: String) =
     sources.any { it.source == HistorySource.BRAINZ && it.account == account }
 
-private fun HistoryTransferPlay.eligibleForBrainz(): Boolean =
+internal fun HistoryTransferPlay.eligibleForBrainz(): Boolean =
     !fromBrainz && at >= BRAINZ_HISTORY_MIN_TIME && event.hasTransferMetadata() && (
         event.durationMs?.takeIf { it in LOCAL_MIN_DURATION_MS..2_073_600_000L }
             ?.let { duration -> event.listenedMs?.let { qualifiesListening(duration, it) } } == true ||

@@ -35,23 +35,25 @@ import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateUtils
 import android.widget.Toast
 import com.example.islandlyrics.core.network.OfflineModeManager
 import androidx.core.graphics.createBitmap
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -71,25 +73,35 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -106,10 +118,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -117,17 +135,24 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -158,13 +183,20 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.feature.main.HomeLyricPreviewDisplay
+import com.example.islandlyrics.feature.main.activeWordAnchorChar
+import com.example.islandlyrics.feature.main.computeWordFollowScrollOffset
 import com.example.islandlyrics.feature.main.miuix.LyricsPlaybackStart
+import com.example.islandlyrics.feature.main.miuix.MiuixHomeColorConfig
+import com.example.islandlyrics.feature.main.miuix.MiuixHomeColorPreferences
 import com.example.islandlyrics.feature.main.miuix.playbackLines
 import com.example.islandlyrics.feature.main.miuix.playbackWriters
-import com.example.islandlyrics.feature.main.rememberHighlightedLyricPreview
+import com.example.islandlyrics.feature.main.rememberHighlightedLyricPreviewState
 import com.example.islandlyrics.feature.main.rememberHomeMediaCards
+import com.example.islandlyrics.feature.mediacontrol.miuix.MediaControlColorSource
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.timing.LineSidecarTimings
+import com.example.islandlyrics.ui.overlay.model.LyricPresentation
+import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 
 private enum class BigStatusType {
     PERMISSION_REQUIRED,
@@ -184,15 +216,6 @@ private fun statusActiveColor(): Color {
         Color(0xFF81C784)
     } else {
         Color(0xFF2E7D32)
-    }
-}
-
-@Composable
-private fun statusInactiveColor(): Color {
-    return if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
-        MaterialTheme.colorScheme.error
-    } else {
-        Color(0xFFC62828)
     }
 }
 
@@ -231,6 +254,7 @@ internal fun MainScreen(
     }
 
     val prefs = remember { AppPreferences.of(context) }
+    val homeColors = MiuixHomeColorPreferences.observe(prefs)
     val onlineLyricCacheStore = remember(context) { OnlineLyricCacheStore(context) }
     var homeLyricPreviewDisplayModes by remember {
         mutableStateOf(HomeLyricPreviewDisplay.read(prefs))
@@ -306,7 +330,6 @@ internal fun MainScreen(
     }
 
     val serviceConnectionState by MediaMonitorService.connectionStateFlow.collectAsState()
-    val serviceConnected = serviceConnectionState == MediaMonitorService.ConnectionState.CONNECTED
     val serviceConnecting = serviceConnectionState == MediaMonitorService.ConnectionState.CONNECTING
     val coroutineScope = rememberCoroutineScope()
     var isRebinding by remember { mutableStateOf(false) }
@@ -345,14 +368,14 @@ internal fun MainScreen(
         isRebinding || serviceConnecting -> BigStatusType.CONNECTING
         serviceConnectionState == MediaMonitorService.ConnectionState.DISCONNECTED && rebindAttempts >= 2 -> BigStatusType.REBIND_FAILED
         serviceConnectionState == MediaMonitorService.ConnectionState.DISCONNECTED -> BigStatusType.DISCONNECTED
-        whitelistedSessions.isNotEmpty() && (repoPlaying || repoMetadata != null) -> BigStatusType.ACTIVE_PLAYING
+        whitelistedSessions.isNotEmpty() && repoPlaying -> BigStatusType.ACTIVE_PLAYING
         else -> BigStatusType.ACTIVE_IDLE
     }
 
     val (statusText, statusDetail, statusOnTap) = when (currentStatusType) {
         BigStatusType.PERMISSION_REQUIRED -> Triple(
             stringResource(R.string.main_status_permission_required),
-            stringResource(R.string.main_status_permission_detail),
+            stringResource(R.string.main_status_open_settings),
             openPermissionSettings
         )
         BigStatusType.CONNECTING -> Triple(
@@ -370,19 +393,18 @@ internal fun MainScreen(
             stringResource(R.string.main_status_open_settings),
             openPermissionSettings
         )
-        BigStatusType.ACTIVE_PLAYING -> {
-            val rawPackage = repoLyric?.sourceApp ?: repoMetadata?.packageName ?: whitelistedSessions.firstOrNull()?.packageName
-            val sourceName = rawPackage?.let { ParserRuleHelper.getAppNameForPackage(context, it) }
-                ?: stringResource(R.string.main_music_app_fallback)
-            Triple(stringResource(R.string.main_status_connecting_fmt, sourceName), null, null)
-        }
-        BigStatusType.ACTIVE_IDLE -> {
-            val title = if (whitelistedSessions.isNotEmpty()) {
-                stringResource(R.string.main_status_session_count_fmt, whitelistedSessions.size)
-            } else {
-                stringResource(R.string.main_status_service_ready)
+        BigStatusType.ACTIVE_PLAYING, BigStatusType.ACTIVE_IDLE -> {
+            val title = when {
+                whitelistedSessions.isEmpty() -> R.string.main_status_service_ready
+                repoPlaying -> R.string.main_status_listening_lyrics
+                else -> R.string.main_status_connected_sessions
             }
-            Triple(title, null, null)
+            val detail = if (whitelistedSessions.isEmpty()) {
+                stringResource(R.string.main_status_no_active_sessions)
+            } else {
+                stringResource(R.string.main_status_session_count_fmt, whitelistedSessions.size)
+            }
+            Triple(stringResource(title), detail, null)
         }
     }
 
@@ -393,11 +415,7 @@ internal fun MainScreen(
         layoutInfo.tier == WindowSizeTier.ExtraLarge
     val compactLandscape = layoutInfo.tier == WindowSizeTier.CompactLandscape
     val sessionPagerState = rememberPagerState(pageCount = { whitelistedSessions.size.coerceAtLeast(1) })
-    val subtitleText = if (whitelistedSessions.isEmpty()) {
-        stringResource(R.string.main_now_playing_subtitle_idle)
-    } else {
-        stringResource(R.string.main_now_playing_subtitle_active)
-    }
+    val showIdleCard = currentStatusType == BigStatusType.ACTIVE_IDLE && whitelistedSessions.isEmpty()
     val showOnlineRematch = !OfflineModeManager.isEnabled(context) &&
         (isCurrentTrackInstrumental ||
             isOnlineLyricSource(repoLyric?.apiPath) ||
@@ -494,12 +512,8 @@ internal fun MainScreen(
                         StatusPill(
                             statusText = statusText,
                             statusDetail = statusDetail,
-                            isActive = listenerEnabled && serviceConnected,
+                            status = currentStatusType,
                             onTap = statusOnTap
-                        )
-                        SectionLabel(
-                            title = stringResource(R.string.main_now_playing_title),
-                            subtitle = subtitleText
                         )
                         if (whitelistedSessions.isNotEmpty()) {
                             MaterialHomeSessionSelectorCard(
@@ -531,11 +545,12 @@ internal fun MainScreen(
                                 .fillMaxWidth()
                                 .widthIn(max = if (compactLandscape) 720.dp else 680.dp)
                         ) {
-                            if (whitelistedSessions.isEmpty()) {
+                            if (showIdleCard) {
                                 IdleCard()
-                            } else {
+                            } else if (whitelistedSessions.isNotEmpty()) {
                                 MaterialSessionPagerSection(
                                     sessions = whitelistedSessions,
+                                    homeColors = homeColors,
                                     pagerState = sessionPagerState,
                                     compactLandscape = compactLandscape,
                                     primaryToken = mediaCards.primaryToken,
@@ -567,8 +582,8 @@ internal fun MainScreen(
                     layoutDirection = layoutDirection,
                     extraTop = 16.dp,
                     extraBottom = 16.dp + extraBottomPadding,
-                    extraStart = 20.dp,
-                    extraEnd = 20.dp,
+                    extraStart = 16.dp,
+                    extraEnd = 16.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -577,7 +592,7 @@ internal fun MainScreen(
                         StatusPill(
                             statusText = statusText,
                             statusDetail = statusDetail,
-                            isActive = listenerEnabled && serviceConnected,
+                            status = currentStatusType,
                             onTap = statusOnTap
                         )
                     }
@@ -585,20 +600,12 @@ internal fun MainScreen(
 
                 item {
                     AdaptiveWidthItem {
-                        SectionLabel(
-                            title = stringResource(R.string.main_now_playing_title),
-                            subtitle = subtitleText
-                        )
-                    }
-                }
-
-                item {
-                    AdaptiveWidthItem {
-                        if (whitelistedSessions.isEmpty()) {
+                        if (showIdleCard) {
                             IdleCard()
-                        } else {
+                        } else if (whitelistedSessions.isNotEmpty()) {
                             MaterialSessionPagerSection(
                                 sessions = whitelistedSessions,
+                                homeColors = homeColors,
                                 pagerState = sessionPagerState,
                                 compactLandscape = false,
                                 primaryToken = mediaCards.primaryToken,
@@ -629,6 +636,7 @@ internal fun MainScreen(
 @Composable
 private fun MaterialSessionPagerSection(
     sessions: List<MediaController>,
+    homeColors: MiuixHomeColorConfig,
     pagerState: androidx.compose.foundation.pager.PagerState,
     compactLandscape: Boolean,
     primaryToken: Any?,
@@ -668,6 +676,7 @@ private fun MaterialSessionPagerSection(
             val isPrimary = controller.sessionToken == primaryToken
             MediaSessionCard(
                 controller = controller,
+                homeColors = homeColors,
                 isPrimary = isPrimary,
                 primaryMetadata = if (isPrimary) primaryMetadata else null,
                 primaryLyric = if (isPrimary) primaryLyricPreview else null,
@@ -803,54 +812,48 @@ private fun MaterialHomeSessionSelectorCard(
 @Composable
 private fun StatusPill(
     statusText: String,
-    statusDetail: String? = null,
-    isActive: Boolean,
+    statusDetail: String,
+    status: BigStatusType,
     onTap: (() -> Unit)?,
 ) {
+    val (icon, accent) = when (status) {
+        BigStatusType.ACTIVE_PLAYING -> Icons.Rounded.GraphicEq to statusActiveColor()
+        BigStatusType.ACTIVE_IDLE -> Icons.Rounded.CheckCircle to MaterialTheme.colorScheme.onSurfaceVariant
+        BigStatusType.CONNECTING -> Icons.Default.Refresh to MaterialTheme.colorScheme.primary
+        else -> Icons.Rounded.ErrorOutline to MaterialTheme.colorScheme.error
+    }
     Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(24.dp),
+        color = accent.copy(alpha = 0.09f).compositeOver(MaterialTheme.colorScheme.surface),
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onTap != null) Modifier.clickable { onTap() } else Modifier)
+            .heightIn(min = 48.dp)
+            .then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            val activeDotColor = statusActiveColor()
-            val inactiveDotColor = statusInactiveColor()
-            ComposeCanvas(modifier = Modifier.size(10.dp)) {
-                drawCircle(color = if (isActive) activeDotColor else inactiveDotColor)
-            }
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
             Spacer(modifier = Modifier.width(10.dp))
-            Column {
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = statusText,
-                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(end = 8.dp),
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (!statusDetail.isNullOrBlank()) {
-                    Text(
-                        text = statusDetail,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = statusDetail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (onTap != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun SectionLabel(
-    title: String,
-    subtitle: String,
-) {
-    Column {
-        Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -894,6 +897,7 @@ private fun IdleCard() {
 @Composable
 private fun MediaSessionCard(
     controller: MediaController,
+    homeColors: MiuixHomeColorConfig,
     isPrimary: Boolean,
     primaryMetadata: LyricRepository.MediaInfo?,
     primaryLyric: HomeLyricPreviewDisplay.Preview?,
@@ -975,27 +979,37 @@ private fun MediaSessionCard(
     var pendingSeekPosition by remember(sessionStateKey) { mutableLongStateOf(-1L) }
     var pendingSeekStartedAt by remember(sessionStateKey) { mutableLongStateOf(0L) }
     var seekOriginPosition by remember(sessionStateKey) { mutableLongStateOf(-1L) }
-    var cardBackgroundColor by remember { mutableStateOf(Color.Transparent) }
+    var albumColor by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(albumArt) {
         val palette = albumArt?.generatePalette()
-        val colorInt = palette?.vibrantSwatch?.rgb ?: palette?.dominantSwatch?.rgb
-        cardBackgroundColor = colorInt?.let { Color(it).copy(alpha = 0.22f) } ?: Color.Transparent
+        albumColor = (palette?.vibrantSwatch ?: palette?.mutedSwatch ?: palette?.dominantSwatch)?.rgb
     }
+    val colors = MaterialTheme.colorScheme
+    val cardColor = albumColor?.let { Color(it).copy(alpha = 0.14f).compositeOver(colors.surfaceContainerLow) }
+        ?: colors.surfaceContainerLow
+    val cardBackgroundColor by animateColorAsState(cardColor, tween(500), label = "cardTint")
+    val (lyricTarget, progressTarget) = remember(homeColors, albumColor, colors, cardColor) {
+        fun resolve(enabled: Boolean, source: String, custom: Int, background: Color) = Color(
+            MediaControlColorSource.resolveColor(
+                enabled, source, albumColor, custom, background.toArgb(), colors.primary.toArgb()
+            )
+        )
+        with(homeColors) {
+            resolve(lyricColorEnabled, lyricColorSource, lyricCustomColor, colors.surfaceContainer) to
+                resolve(progressColorEnabled, progressColorSource, progressCustomColor, cardColor)
+        }
+    }
+    val lyricColor by animateColorAsState(lyricTarget, tween(500), label = "lyricColor")
+    val progressColor by animateColorAsState(progressTarget, tween(500), label = "progressColor")
 
     Card(
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = MaterialTheme.shapes.extraLargeIncreased,
+        colors = CardDefaults.cardColors(containerColor = cardBackgroundColor),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = minCardHeight)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = minCardHeight)
-                .background(cardBackgroundColor)
-        ) {
         val cardPadding = if (compactLandscape) 16.dp else 20.dp
         val verticalPaddingPx = with(LocalDensity.current) { (cardPadding * 2).roundToPx() }
         var topHeightPx by remember(controller, compactLandscape) { mutableIntStateOf(0) }
@@ -1033,8 +1047,8 @@ private fun MediaSessionCard(
             }
             val openApp = { openMediaApp(context, controller, appName) }
 
-            var isDragging by remember { mutableStateOf(false) }
-            var dragProgress by remember { mutableFloatStateOf(0f) }
+            var isDragging by remember(sessionStateKey) { mutableStateOf(false) }
+            var dragProgress by remember(sessionStateKey) { mutableFloatStateOf(0f) }
             LaunchedEffect(position, pendingSeekPosition, pendingSeekStartedAt, seekOriginPosition, isPlaying) {
                 if (pendingSeekPosition < 0L) return@LaunchedEffect
                 val expectedPendingPosition = if (isPlaying && pendingSeekStartedAt > 0L) {
@@ -1057,7 +1071,7 @@ private fun MediaSessionCard(
                 if (remaining > 0L) {
                     delay(remaining)
                 }
-                if (pendingSeekPosition >= 0L && !isPlaying) {
+                if (pendingSeekPosition >= 0L) {
                     pendingSeekPosition = -1L
                     pendingSeekStartedAt = 0L
                     seekOriginPosition = -1L
@@ -1079,19 +1093,20 @@ private fun MediaSessionCard(
             }
 
             val trackHeaderContent: @Composable () -> Unit = {
-                val artSize = if (compactLandscape) 60.dp else 80.dp
+                val artSize = if (compactLandscape) 56.dp else 92.dp
                 val badgeSize = if (compactLandscape) 20.dp else 24.dp
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = if (compactLandscape) 64.dp else 84.dp),
+                        .heightIn(min = artSize)
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable(onClick = openApp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(artSize)
-                            .clip(RoundedCornerShape(if (compactLandscape) 12.dp else 16.dp))
-                            .clickable(onClick = openApp)
+                            .clip(if (compactLandscape) MaterialTheme.shapes.medium else MaterialTheme.shapes.largeIncreased)
                     ) {
                         if (albumArt != null) {
                             Image(
@@ -1139,23 +1154,9 @@ private fun MediaSessionCard(
                     Spacer(modifier = Modifier.width(if (compactLandscape) 12.dp else 16.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f)) {
-                            Text(
-                                text = appName,
-                                modifier = Modifier.padding(
-                                    horizontal = if (compactLandscape) 8.dp else 10.dp,
-                                    vertical = if (compactLandscape) 3.dp else 6.dp
-                                ),
-                                style = if (compactLandscape) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(if (compactLandscape) 4.dp else 10.dp))
                         Text(
                             text = title ?: stringResource(R.string.media_control_unknown_title),
-                            style = if (compactLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                            style = if (compactLandscape) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1169,22 +1170,18 @@ private fun MediaSessionCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         val primaryStatus = when {
-                            isPrimary && primaryIsInstrumental -> stringResource(R.string.main_instrumental_marked)
-                            isPrimary && !primaryLyricSource.isNullOrBlank() -> {
-                                stringResource(R.string.main_lyric_source_fmt, primaryLyricSource)
-                            }
+                            primaryIsInstrumental -> stringResource(R.string.cache_management_type_instrumental)
+                            !primaryLyricSource.isNullOrBlank() -> primaryLyricSource
                             else -> null
                         }
-                        if (primaryStatus != null) {
-                            Spacer(modifier = Modifier.height(if (compactLandscape) 4.dp else 8.dp))
-                            Text(
-                                text = primaryStatus,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(if (compactLandscape) 2.dp else 6.dp))
+                        Text(
+                            text = if (primaryStatus == null) appName else "$appName · $primaryStatus",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -1192,6 +1189,9 @@ private fun MediaSessionCard(
             val lyricPanelContent: @Composable () -> Unit = {
                 LyricPanel(
                     preview = lyric,
+                    lyricColor = lyricColor,
+                    compact = compactLandscape,
+                    isPlaying = isPlaying,
                     wordLine = primaryWordLine,
                     sidecarTimings = primarySidecarTimings,
                     playbackState = localPlaybackState,
@@ -1200,7 +1200,7 @@ private fun MediaSessionCard(
                     modifier = Modifier.onGloballyPositioned { lyricCoordinates = it },
                     emptyText = if (isPrimary) {
                         when {
-                            primaryIsInstrumental -> stringResource(R.string.main_no_lyrics)
+                            primaryIsInstrumental -> stringResource(R.string.cache_management_type_instrumental)
                             primaryHasTimeline -> ""
                             primaryLyricResolveState == LyricRepository.LyricResolveState.NOT_FOUND ->
                                 stringResource(R.string.main_lyrics_not_found)
@@ -1212,33 +1212,26 @@ private fun MediaSessionCard(
                 )
             }
 
-            val rematchButtonContent: @Composable (Modifier) -> Unit = { btnModifier ->
-                if (showOnlineLyricRematch) {
-                    OutlinedButton(
-                        onClick = onOpenOnlineLyricRematch,
-                        modifier = btnModifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.online_lyric_rematch_entry), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-
             val sliderContent: @Composable () -> Unit = {
+                val haptics = LocalHapticFeedback.current
                 MediaProgressBar(
                     value = currentProgress,
+                    color = progressColor,
                     enabled = duration > 0,
                     isPlaying = isPlaying,
                     isDragging = isDragging,
                     onValueChange = {
+                        val previous = if (isDragging) dragProgress else currentProgress
+                        if ((it == 0f || it == 1f) && it != previous) {
+                            haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                        }
                         isDragging = true
                         dragProgress = it
                     },
                     onValueChangeFinished = {
-                        if (duration > 0) {
+                        if (isDragging && duration > 0) {
                             seekOriginPosition = position
-                            pendingSeekPosition = (dragProgress * duration).toLong()
+                            pendingSeekPosition = (dragProgress.toDouble() * duration).toLong()
                             pendingSeekStartedAt = SystemClock.elapsedRealtime()
                             controller.transportControls.seekTo(pendingSeekPosition)
                         }
@@ -1246,11 +1239,26 @@ private fun MediaSessionCard(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+                val displayedMs = if (isDragging) (dragProgress.toDouble() * duration).toLong() else effectivePosition
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    val timeStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                    Text(
+                        text = DateUtils.formatElapsedTime(displayedMs.coerceIn(0L, duration.coerceAtLeast(0L)) / 1000),
+                        style = timeStyle,
+                        color = if (isDragging) progressColor else colors.onSurface,
+                        fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Medium,
+                    )
+                    Text(
+                        text = DateUtils.formatElapsedTime(duration.coerceAtLeast(0L) / 1000),
+                        style = timeStyle,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
 
             val transportRowContent: @Composable () -> Unit = {
                 val playCorner by animateDpAsState(
-                    targetValue = if (isPlaying) 16.dp else 28.dp,
+                    targetValue = if (isPlaying) 22.dp else 36.dp,
                     animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                     label = "mainPlayShape"
                 )
@@ -1260,10 +1268,10 @@ private fun MediaSessionCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     RoundTransportButton(R.drawable.ic_skip_previous, stringResource(R.string.action_previous)) { controller.transportControls.skipToPrevious() }
-                    FilledTonalButton(
+                    FilledIconButton(
                         onClick = { if (isPlaying) controller.transportControls.pause() else controller.transportControls.play() },
                         shape = RoundedCornerShape(playCorner),
-                        contentPadding = PaddingValues(if (compactLandscape) 12.dp else 18.dp)
+                        modifier = Modifier.size(if (compactLandscape) 56.dp else 72.dp),
                     ) {
                         Icon(
                             painter = painterResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow),
@@ -1272,7 +1280,7 @@ private fun MediaSessionCard(
                             } else {
                                 stringResource(R.string.action_play)
                             },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(if (compactLandscape) 28.dp else 34.dp)
                         )
                     }
                     RoundTransportButton(R.drawable.ic_skip_next, stringResource(R.string.action_next)) { controller.transportControls.skipToNext() }
@@ -1293,19 +1301,15 @@ private fun MediaSessionCard(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.Top
                     ) {
-                        Column(modifier = Modifier.weight(0.46f)) {
-                            trackHeaderContent()
-                            rematchButtonContent(Modifier.padding(top = 8.dp))
-                        }
+                        Box(modifier = Modifier.weight(0.46f)) { trackHeaderContent() }
                         Box(modifier = Modifier.weight(0.54f)) {
                             lyricPanelContent()
                         }
                     }
                 } else {
                     trackHeaderContent()
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
                     lyricPanelContent()
-                    rematchButtonContent(Modifier.padding(top = 12.dp))
                 }
             }
             Column(
@@ -1315,20 +1319,30 @@ private fun MediaSessionCard(
                         bottomHeightPx = it.height
                         reportNaturalHeight()
                     }
-                    .padding(top = if (compactLandscape) 10.dp else 18.dp)
+                    .padding(top = if (compactLandscape || showOnlineLyricRematch) 4.dp else 10.dp)
             ) {
+                if (showOnlineLyricRematch) {
+                    TextButton(onClick = onOpenOnlineLyricRematch, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.online_lyric_rematch_entry), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 sliderContent()
                 Spacer(modifier = Modifier.height(if (compactLandscape) 8.dp else 14.dp))
                 transportRowContent()
             }
         }
-        }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LyricPanel(
     preview: HomeLyricPreviewDisplay.Preview?,
+    lyricColor: Color,
+    compact: Boolean,
+    isPlaying: Boolean,
     wordLine: LyricLine?,
     sidecarTimings: LineSidecarTimings?,
     playbackState: PlaybackState?,
@@ -1340,14 +1354,23 @@ private fun LyricPanel(
     val context = LocalContext.current
     val copiedText = stringResource(R.string.toast_copied)
     val lyricText = preview?.text?.takeIf { it.isNotBlank() }
-    val lyricColor = MaterialTheme.colorScheme.primary
+    val lines = if (compact) 2 else 3
+    val primaryStyle = MaterialTheme.typography.titleLarge.copy(
+        fontSize = if (compact) 17.sp else 21.sp,
+        lineHeight = if (compact) 23.sp else 28.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    // Match Compose's line-height ratio when system font scaling is nonlinear.
+    val bodyHeight = with(LocalDensity.current) {
+        val line = primaryStyle.fontSize.toDp() * (primaryStyle.lineHeight.value / primaryStyle.fontSize.value)
+        line * lines
+    }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = MaterialTheme.shapes.largeIncreased,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 118.dp)
             .clickable(enabled = !lyricText.isNullOrBlank()) {
                 lyricText?.let {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1356,11 +1379,11 @@ private fun LyricPanel(
                 }
             }
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Column(modifier = Modifier.padding(if (compact) 10.dp else 16.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 32.dp),
+                    .heightIn(min = 36.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1369,10 +1392,10 @@ private fun LyricPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
+                        imageVector = Icons.Rounded.Lyrics,
                         contentDescription = null,
-                        tint = lyricColor,
-                        modifier = Modifier.size(16.dp)
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -1382,30 +1405,39 @@ private fun LyricPanel(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (lyricText != null) {
+                        Text(
+                            text = stringResource(R.string.tap_to_copy_hint),
+                            modifier = Modifier.padding(start = 6.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (onOpenLyricsPlayback != null) {
                     Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
+                    FilledTonalIconButton(
                         onClick = onOpenLyricsPlayback,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(32.dp)
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Fullscreen,
-                                contentDescription = stringResource(R.string.lyrics_playback_open),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = stringResource(R.string.lyrics_playback_open),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            when {
-                preview != null -> {
-                    val highlighted = rememberHighlightedLyricPreview(
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth().heightIn(min = bodyHeight),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (preview != null) {
+                    val state = rememberHighlightedLyricPreviewState(
                         preview = preview,
                         wordLine = wordLine,
                         color = lyricColor,
@@ -1413,42 +1445,37 @@ private fun LyricPanel(
                         fallbackPositionMs = fallbackPositionMs,
                         sidecarTimings = sidecarTimings,
                     )
-                    if (preview.secondaryText == null) {
-                        Text(
-                            text = highlighted,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontSize = 18.sp,
-                            lineHeight = 26.sp,
-                            color = lyricColor,
+                    val mode = preview.secondary?.mode
+                    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)) {
+                        MaterialLyricLine(
+                            state.primaryText, primaryStyle, lyricColor,
+                            maxLines = if (state.secondaryText == null) lines else lines - 1,
+                            progress = state.primaryProgress,
+                            autoScroll = isPlaying,
                         )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = highlighted.subSequence(0, preview.primary.length),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontSize = 18.sp,
-                                lineHeight = 24.sp,
-                                color = lyricColor,
+                        state.secondaryText?.let { secondary ->
+                            val secondaryStyle = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = when {
+                                    compact -> 13.sp
+                                    mode == SecondaryTextMode.ROMANIZATION -> 14.sp
+                                    else -> 15.sp
+                                },
+                                lineHeight = if (compact) 18.sp else 21.sp,
                             )
-                            Text(
-                                text = highlighted.subSequence(preview.primary.length + 1, highlighted.length),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontSize = 15.sp,
-                                lineHeight = 20.sp,
-                                color = lyricColor.copy(alpha = 0.85f),
+                            MaterialLyricLine(
+                                secondary, secondaryStyle, lyricColor.copy(alpha = lyricColor.alpha * 0.8f),
+                                maxLines = 1,
+                                progress = state.secondaryProgress,
+                                autoScroll = isPlaying && mode != SecondaryTextMode.NEXT_LYRIC,
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (lyricText != null) {
-                        Text(text = stringResource(R.string.tap_to_copy_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                else -> {
+                } else {
                     Text(
                         text = emptyText,
                         style = MaterialTheme.typography.titleMedium,
-                        fontStyle = FontStyle.Italic,
+                        maxLines = lines,
+                        overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1458,13 +1485,102 @@ private fun LyricPanel(
 }
 
 @Composable
+private fun MaterialLyricLine(
+    text: AnnotatedString,
+    style: TextStyle,
+    color: Color,
+    maxLines: Int,
+    progress: LyricPresentation.WordProgress?,
+    autoScroll: Boolean,
+) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = constraints.maxWidth
+        // Highlight spans change on every tick, but do not affect wrapping.
+        val overflow = remember(measurer, text.text, style, maxLines, width) {
+            measurer.measure(
+                text = text.text,
+                style = style,
+                maxLines = maxLines,
+                constraints = Constraints(maxWidth = width),
+            ).hasVisualOverflow
+        }
+        if (!overflow) {
+            Text(text, style = style, color = color, maxLines = maxLines)
+            return@BoxWithConstraints
+        }
+
+        val scroll = remember(text.text) { ScrollState(0) }
+        var layout by remember(text.text, style) { mutableStateOf<TextLayoutResult?>(null) }
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val limit = scroll.maxValue
+        val speed = with(LocalDensity.current) { 36.dp.toPx() }
+        val anchor = activeWordAnchorChar(progress, text.length)
+        val target = layout?.let { line ->
+            if (anchor == null) return@let null
+            val index = anchor.toInt().coerceIn(0, text.length)
+            val start = line.getHorizontalPosition(index, true)
+            val end = line.getHorizontalPosition((index + 1).coerceAtMost(text.length), true)
+            val x = start + (end - start) * (anchor - index)
+            val contentWidth = line.size.width.toFloat()
+            computeWordFollowScrollOffset(if (rtl) contentWidth - x else x, width.toFloat(), contentWidth).roundToInt()
+        }
+        var positioned by remember(scroll) { mutableStateOf(false) }
+        LaunchedEffect(scroll, limit, target, progress != null, autoScroll, speed) {
+            if (limit <= 1 || limit == Int.MAX_VALUE) return@LaunchedEffect
+            if (progress != null) {
+                if (target == null) return@LaunchedEffect
+                if (positioned) scroll.animateScrollTo(target, tween(140)) else scroll.scrollTo(target)
+                positioned = true
+            } else {
+                scroll.scrollTo(0)
+                if (!autoScroll) return@LaunchedEffect
+                val duration = (1000f * limit / speed).roundToInt().coerceAtLeast(800)
+                while (true) {
+                    delay(800)
+                    scroll.animateScrollTo(limit, tween(duration, easing = LinearEasing))
+                    delay(1200)
+                    scroll.scrollTo(0)
+                }
+            }
+        }
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            softWrap = false,
+            maxLines = 1,
+            onTextLayout = { layout = it },
+            modifier = Modifier
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    if (size.width <= 0f || scroll.maxValue <= 1) return@drawWithContent
+                    val fade = 24.dp.toPx().coerceAtMost(size.width * 0.45f)
+                    val stop = fade / size.width
+                    fun edge(px: Int) = Color.Black.copy(alpha = 1f - (px / fade).coerceIn(0f, 1f))
+                    val left = if (rtl) scroll.maxValue - scroll.value else scroll.value
+                    drawRect(
+                        Brush.horizontalGradient(
+                            0f to edge(left), stop to Color.Black,
+                            1f - stop to Color.Black, 1f to edge(scroll.maxValue - left),
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+                .horizontalScroll(scroll, enabled = false),
+        )
+    }
+}
+
+@Composable
 private fun RoundTransportButton(
     iconRes: Int,
     contentDescription: String,
     onClick: () -> Unit,
 ) {
-    OutlinedButton(onClick = onClick, shape = CircleShape, contentPadding = PaddingValues(14.dp)) {
-        Icon(painter = painterResource(iconRes), contentDescription = contentDescription, modifier = Modifier.size(20.dp))
+    FilledTonalIconButton(onClick = onClick, modifier = Modifier.size(52.dp)) {
+        Icon(painter = painterResource(iconRes), contentDescription = contentDescription, modifier = Modifier.size(26.dp))
     }
 }
 
@@ -1472,6 +1588,7 @@ private fun RoundTransportButton(
 @Composable
 private fun MediaProgressBar(
     value: Float,
+    color: Color,
     enabled: Boolean,
     isPlaying: Boolean,
     isDragging: Boolean,
@@ -1479,83 +1596,52 @@ private fun MediaProgressBar(
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val inactiveTrackColor = MaterialTheme.colorScheme.primaryContainer
-    val activeTrackColor = MaterialTheme.colorScheme.primary
-    val thumbColor = MaterialTheme.colorScheme.primary
-    val showWavyIndicator = enabled && isPlaying && !isDragging
+    val state = remember { SliderState(value) }
+    state.value = value
+    val interactions = remember { MutableInteractionSource() }
     val waveAmplitude by animateFloatAsState(
-        targetValue = if (showWavyIndicator) 1f else 0f,
+        targetValue = if (enabled && isPlaying && !isDragging) 1f else 0f,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "mainWaveAmplitude"
     )
     val density = LocalDensity.current
-    val progressStroke = remember(density) {
-        with(density) { Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round) }
+    val stroke = remember(density, isDragging) {
+        Stroke(width = with(density) { (if (isDragging) 9.dp else 6.dp).toPx() }, cap = StrokeCap.Round)
     }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .height(28.dp)
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectTapGestures { offset ->
-                    val width = size.width.toFloat().coerceAtLeast(1f)
-                    onValueChange((offset.x / width).coerceIn(0f, 1f))
-                    onValueChangeFinished()
-                }
-            }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        val width = size.width.toFloat().coerceAtLeast(1f)
-                        onValueChange((offset.x / width).coerceIn(0f, 1f))
-                    },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        val width = size.width.toFloat().coerceAtLeast(1f)
-                        onValueChange((change.position.x / width).coerceIn(0f, 1f))
-                    },
-                    onDragEnd = onValueChangeFinished,
-                    onDragCancel = onValueChangeFinished
-                )
-            }
-    ) {
-        val clamped = value.coerceIn(0f, 1f)
-        val width = maxWidth
-        val thumbSize = if (isDragging && enabled) 12.dp else 0.dp
-        val contentAlpha = if (enabled) 1f else 0.38f
-
-        LinearWavyProgressIndicator(
-            progress = { clamped },
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxWidth()
-                .height(28.dp),
-            color = activeTrackColor.copy(alpha = contentAlpha),
-            trackColor = inactiveTrackColor.copy(alpha = contentAlpha),
-            stroke = progressStroke,
-            trackStroke = progressStroke,
-            gapSize = 0.dp,
-            stopSize = 0.dp,
-            amplitude = { waveAmplitude },
-            wavelength = 24.dp,
-            waveSpeed = 18.dp,
-        )
-
-        if (thumbSize > 0.dp) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = (width * clamped - thumbSize / 2).coerceAtLeast(0.dp))
-                    .size(thumbSize)
-                    .clip(CircleShape)
-                    .background(thumbColor)
+    Slider(
+        state = state,
+        modifier = modifier,
+        enabled = enabled,
+        interactionSource = interactions,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = interactions,
+                colors = SliderDefaults.colors(thumbColor = color),
+                enabled = enabled,
+                thumbSize = if (isDragging) DpSize(8.dp, 32.dp) else DpSize(5.dp, 26.dp),
             )
-        }
-    }
+        },
+        track = { slider ->
+            LinearWavyProgressIndicator(
+                progress = { slider.value },
+                modifier = Modifier.fillMaxWidth().height(28.dp).clearAndSetSemantics {},
+                color = if (enabled) color else color.copy(alpha = 0.38f),
+                trackColor = color.copy(alpha = if (enabled) 0.19f else 0.1f),
+                stroke = stroke,
+                trackStroke = stroke,
+                gapSize = 8.dp,
+                stopSize = 0.dp,
+                amplitude = { waveAmplitude },
+                wavelength = 24.dp,
+                waveSpeed = 18.dp,
+            )
+        },
+    )
 }
 
+@Composable
 private fun formatPrimaryLyricSource(
     apiPath: String?,
     sourceLabel: String?,
@@ -1565,13 +1651,16 @@ private fun formatPrimaryLyricSource(
         ?: sourceApp?.trim().takeUnless { it.isNullOrBlank() }
 
     return when (apiPath) {
-        "Online API" -> label?.let { "$it [在线]" } ?: "在线歌词"
-        "Online Cache" -> label?.let { "$it [缓存]" } ?: "在线歌词缓存"
-        "Local LRC" -> label ?: "本地歌词"
+        "Online API" -> label?.let { "$it [${stringResource(R.string.oobe_source_badge_online)}]" }
+            ?: stringResource(R.string.online_lyric_debug_cached_default_provider)
+        "Online Cache" -> label?.let { "$it [${stringResource(R.string.cache_management_lyric_cache)}]" }
+            ?: stringResource(R.string.cache_management_lyric_cache)
+        "Local LRC" -> label ?: stringResource(R.string.settings_local_lyrics_title)
         "Lyricon" -> label?.let { "$it [Lyricon]" } ?: "Lyricon"
         "SuperLyric" -> label?.let { "$it [SuperLyric]" } ?: "SuperLyric"
         "Lyric Getter" -> label?.let { "$it [Lyric Getter]" } ?: "Lyric Getter"
-        "Notification" -> label?.let { "$it [通知歌词]" } ?: "通知歌词"
+        "Notification" -> label?.let { "$it [${stringResource(R.string.tab_notification)}]" }
+            ?: stringResource(R.string.tab_notification)
         else -> label ?: apiPath?.trim().takeUnless { it.isNullOrBlank() }
     }
 }

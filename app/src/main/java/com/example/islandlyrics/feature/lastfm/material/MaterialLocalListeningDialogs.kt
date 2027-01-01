@@ -28,32 +28,38 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,20 +69,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.example.islandlyrics.R
-import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
-import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.lastfm.ListeningSyncOverlay
-import com.example.islandlyrics.feature.settings.material.LocalMaterialRelatedSettingsNavigator
 import com.example.islandlyrics.feature.lastfm.ListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.LocalAvatarCropPreview
 import com.example.islandlyrics.feature.lastfm.firstAvatarGlyph
@@ -86,10 +90,12 @@ import com.example.islandlyrics.feature.lastfm.label
 import com.example.islandlyrics.feature.lastfm.listeningCount
 import com.example.islandlyrics.feature.lastfm.rememberHistoryTransferPicker
 import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
+import com.example.islandlyrics.feature.lastfm.rememberLocalProgressEditor
+import com.example.islandlyrics.feature.settings.material.SettingsSwitchItem
 import com.example.islandlyrics.integration.scrobble.HistoryTransferDirection
 import com.example.islandlyrics.ui.material.blur.MaterialBlurAlertDialog
 import com.example.islandlyrics.ui.material.blur.MaterialBlurDropdownMenu
-import com.example.islandlyrics.ui.material.rememberExpandedOnlySheetState
+import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
 
 @Composable
 internal fun MaterialLocalRecordMenu(
@@ -158,7 +164,115 @@ internal fun MaterialLocalRankMenu(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MaterialLocalPlaybackProgressRow(state: ListeningSyncSettingsState) {
+    val editor = rememberLocalProgressEditor(state)
+    val label = stringResource(R.string.local_listening_progress, editor.value)
+    val textAlpha = if (editor.enabled) 1f else 0.38f
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Center,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alpha(textAlpha))
+            if (state.localProgressPercent != editor.default) {
+                TextButton(
+                    onClick = { state.updateLocalProgressPercent(editor.default) },
+                    enabled = editor.enabled,
+                ) {
+                    Text(stringResource(R.string.local_listening_progress_reset, editor.default))
+                }
+            }
+        }
+        Text(
+            text = stringResource(R.string.local_listening_progress_summary),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.alpha(textAlpha),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = { state.updateLocalProgressPercent(editor.value - 1) },
+                enabled = editor.enabled && editor.value > 1,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(Icons.Filled.Remove, stringResource(R.string.local_listening_progress_decrease))
+            }
+            val slider = remember(editor) { SliderState(editor.value.toFloat(), 97, 1f..99f) }
+            slider.value = editor.value.toFloat()
+            Slider(
+                state = slider,
+                onValueChange = editor::preview,
+                onValueChangeFinished = editor::finish,
+                enabled = editor.enabled,
+                track = {
+                    SliderDefaults.Track(
+                        sliderState = it,
+                        enabled = editor.enabled,
+                        drawTick = { _, _ -> },
+                    )
+                },
+                modifier = editor.sliderModifier(label).weight(1f),
+            )
+            IconButton(
+                onClick = { state.updateLocalProgressPercent(editor.value + 1) },
+                enabled = editor.enabled && editor.value < 99,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(Icons.Filled.Add, stringResource(R.string.local_listening_progress_increase))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MaterialLocalProfileCard(state: ListeningSyncSettingsState, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val avatar = rememberLocalProfileAvatar(state.localAvatarRevision)
+    val name = state.localProfileName
+    val initial = firstAvatarGlyph(name)
+    val title = stringResource(R.string.local_listening_profile_title)
+    ListItem(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp).clip(MaterialTheme.shapes.extraLarge)
+            .clickable(enabled = !state.busy, role = Role.Button, onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = colors.secondaryContainer),
+        leadingContent = {
+            Box(
+                modifier = Modifier.size(48.dp).clip(CircleShape).background(colors.primary).clearAndSetSemantics { },
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    avatar != null -> Image(
+                        bitmap = avatar,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    initial != null -> Text(
+                        initial, style = MaterialTheme.typography.titleMedium, color = colors.onPrimary, maxLines = 1,
+                    )
+                    else -> Icon(Icons.Filled.MusicNote, contentDescription = null, tint = colors.onPrimary)
+                }
+            }
+        },
+        content = {
+            Text(name ?: title, style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
+        },
+        supportingContent = {
+            Text(
+                if (name == null) stringResource(R.string.local_listening_profile_summary_default) else title,
+                color = colors.onSecondaryContainer,
+            )
+        },
+        trailingContent = {
+            Icon(Icons.Filled.Edit, contentDescription = null, tint = colors.onSecondaryContainer)
+        },
+    )
+}
+
 @Composable
 internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
     if (state.mergeState.hasActiveDialog) {
@@ -315,117 +429,73 @@ internal fun MaterialLocalListeningDialogs(state: ListeningSyncSettingsState) {
         return
     }
     if (overlay == ListeningSyncOverlay.LOCAL_SETTINGS) {
-        val context = LocalContext.current
-        val summary = state.mergeState.summary
-        val mergeSubtitle = if (summary.manualGroupCount > 0 || summary.suggestionCount > 0) {
-            stringResource(R.string.local_merge_summary, summary.manualGroupCount, summary.suggestionCount)
-        } else stringResource(R.string.local_merge_summary_empty)
-        ModalBottomSheet(
-            onDismissRequest = state::closeOverlay,
-            sheetState = rememberExpandedOnlySheetState(),
-        ) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-                Text(stringResource(R.string.local_listening_settings),
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
-                val localAvatar = rememberLocalProfileAvatar(state.localAvatarRevision)
-                val avatarInitial = firstAvatarGlyph(state.localProfileName)
-                ListItem(
-                    modifier = Modifier.clickable(enabled = !state.busy, role = Role.Button) {
-                        state.openLocalProfile(returnToSettings = true)
-                    },
-                    leadingContent = {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (avatarInitial != null || localAvatar != null) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.secondaryContainer
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            when {
-                                localAvatar != null -> Image(
-                                    bitmap = localAvatar,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                avatarInitial != null -> Text(
-                                    text = avatarInitial,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                )
-                                else -> Icon(
-                                    imageVector = Icons.Filled.MusicNote,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    },
-                    content = { Text(stringResource(R.string.local_listening_profile_title)) },
-                    supportingContent = {
-                        Text(state.localProfileName ?: stringResource(R.string.local_listening_profile_summary_default))
-                    },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
-                ListItem(
-                    content = { Text(stringResource(R.string.local_listening_enable)) },
-                    supportingContent = state.deviceHint?.let { { Text(stringResource(it)) } },
-                    trailingContent = { Switch(state.localSelected, state::setLocalRecording) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
-                ListItem(
-                    content = { Text(stringResource(R.string.local_listening_auto_normalize)) },
-                    supportingContent = { Text(stringResource(R.string.local_listening_auto_normalize_summary)) },
-                    trailingContent = { Switch(state.localAutoNormalize, state::updateLocalAutoNormalize, enabled = !state.busy) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
-                ListItem(
-                    content = { Text(stringResource(R.string.local_listening_split_artists)) },
-                    supportingContent = { Text(stringResource(R.string.local_listening_split_artists_summary)) },
-                    trailingContent = { Switch(state.localSplitArtists, state::updateLocalSplitArtists, enabled = !state.busy) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
-                ListItem(
-                    modifier = Modifier.clickable(role = Role.Button) { state.openLocalMergeManager() },
-                    content = { Text(stringResource(R.string.local_merge_manage)) },
-                    supportingContent = { Text(mergeSubtitle) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
-                val relatedNavigate = LocalMaterialRelatedSettingsNavigator.current
-                ListItem(
-                    modifier = Modifier.clickable(role = Role.Button) {
-                        state.closeOverlay()
-                        if (relatedNavigate != null) {
-                            relatedNavigate(SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES))
-                        } else {
-                            state.openPlayerPermissions(context)
-                        }
-                    },
-                    content = { Text(stringResource(R.string.listening_sync_player_permissions)) },
-                    supportingContent = { Text(stringResource(R.string.local_listening_players_hint)) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
-                ListItem(
-                    content = { Text(stringResource(R.string.history_transfer_title)) },
-                    modifier = Modifier.clickable(enabled = !state.busy, role = Role.Button, onClick = state::openTransfer),
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
-                Text(stringResource(R.string.local_listening_data_help),
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = state::requestLocalClear, enabled = state.canClearLocal,
-                    modifier = Modifier.padding(horizontal = 8.dp)) {
-                    Text(stringResource(R.string.local_listening_clear),
-                        color = if (state.canClearLocal) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant)
+        ListeningSettingsSheet(state) { navigate ->
+            MaterialLocalProfileCard(state) {
+                navigate { state.openLocalProfile(returnToSettings = true) }
+            }
+
+            MaterialExpressiveGroup {
+                item {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.local_listening_enable),
+                        subtitle = state.deviceHint?.let { stringResource(it) },
+                        checked = state.localSelected,
+                        onCheckedChange = state::setLocalRecording,
+                    )
                 }
+                item { MaterialLocalPlaybackProgressRow(state) }
+                item { ListeningPlayerPermissions(state, navigate) }
+            }
+
+            MaterialExpressiveGroup {
+                item {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.local_listening_auto_normalize),
+                        subtitle = stringResource(R.string.local_listening_auto_normalize_summary),
+                        checked = state.localAutoNormalize,
+                        onCheckedChange = state::updateLocalAutoNormalize,
+                        enabled = !state.busy,
+                    )
+                }
+                item {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.local_listening_split_artists),
+                        subtitle = stringResource(R.string.local_listening_split_artists_summary),
+                        checked = state.localSplitArtists,
+                        onCheckedChange = state::updateLocalSplitArtists,
+                        enabled = !state.busy,
+                    )
+                }
+                item {
+                    val summary = state.mergeState.summary
+                    ListeningSettingsAction(
+                        title = R.string.local_merge_manage,
+                        summary = if (summary.manualGroupCount > 0 || summary.suggestionCount > 0) {
+                            stringResource(R.string.local_merge_summary, summary.manualGroupCount, summary.suggestionCount)
+                        } else stringResource(R.string.local_merge_summary_empty),
+                    ) { navigate { state.openLocalMergeManager() } }
+                }
+            }
+
+            MaterialExpressiveGroup {
+                item {
+                    ListeningSettingsAction(
+                        title = R.string.history_transfer_title,
+                        summary = stringResource(
+                            R.string.local_listening_transfer_summary, stringResource(R.string.settings_backup_header)
+                        ),
+                        enabled = !state.busy,
+                    ) { navigate(state::openTransfer) }
+                }
+            }
+            Text(
+                stringResource(R.string.local_listening_data_help),
+                Modifier.padding(horizontal = 32.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            ListeningDangerButton(R.string.local_listening_clear, enabled = state.canClearLocal) {
+                navigate(state::requestLocalClear)
             }
         }
         return

@@ -46,6 +46,10 @@ internal data class FloatingLyricsChrome(
     companion object {
         const val ExpandedPanelRadiusDp = 22
 
+        fun overlayWidth(screenWidthPx: Int, density: Float, useMiuix: Boolean): Int =
+            if (useMiuix) minOf((screenWidthPx * 0.90f).toInt(), (420 * density).toInt())
+            else (screenWidthPx * 0.88f).toInt()
+
         @Suppress("UNUSED_PARAMETER")
         fun from(prefs: SharedPreferences): FloatingLyricsChrome {
             return FloatingLyricsChrome(

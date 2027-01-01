@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -69,8 +70,6 @@ fun OverlaySheetHost(
     }
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
     val currentOnExitComplete by rememberUpdatedState(onExitComplete)
-    var wasVisible by remember { mutableStateOf(visible) }
-    var activeEntryKey by remember { mutableStateOf(entryKey) }
     val navEventState = rememberNavigationEventState(NavigationEventInfo.None)
     val predictiveBackEnabled = rememberPredictiveBackEnabledState(prefs)
     val animationMode = rememberPredictiveBackAnimationModeState(prefs)
@@ -98,18 +97,17 @@ fun OverlaySheetHost(
     NavigationBackHandler(
         state = navEventState,
         isBackEnabled = visible,
+        onBackCancelled = {
+            latestGestureProgress = 0f
+            latestGestureDirection = 1f
+        },
         onBackCompleted = {
             completedBackProgress = if (predictiveBackEnabled) {
                 latestGestureProgress.coerceIn(0f, 1f)
             } else {
                 0f
             }
-            val completedGestureEdge =
-                (navEventState.transitionState as? NavigationEventTransitionState.InProgress)
-                    ?.latestEvent
-                    ?.swipeEdge
-                    ?: EDGE_LEFT
-            latestGestureDirection = predictiveBackExitDirection(completedGestureEdge == EDGE_LEFT)
+            // Transition state is already Idle on completion; reuse the edge captured in progress.
             closingFromBackGesture = true
             currentOnDismissRequest()
         }
@@ -126,13 +124,16 @@ fun OverlaySheetHost(
     val gestureEdge = progressInProgress?.latestEvent?.swipeEdge ?: EDGE_LEFT
     val activeGestureDirection = predictiveBackExitDirection(gestureEdge == EDGE_LEFT)
     val gestureDirection = if (isGestureActive) activeGestureDirection else latestGestureDirection
-    LaunchedEffect(isGestureActive, gestureProgress) {
+    LaunchedEffect(isGestureActive, gestureProgress, activeGestureDirection) {
         if (isGestureActive) {
             latestGestureProgress = gestureProgress.coerceIn(0f, 1f)
+            latestGestureDirection = activeGestureDirection
         }
     }
     LaunchedEffect(visible) {
         if (visible) {
+            latestGestureProgress = 0f
+            latestGestureDirection = 1f
             completedBackProgress = 0f
             closingFromBackGesture = false
         }
@@ -143,15 +144,6 @@ fun OverlaySheetHost(
         animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
         label = "overlaySheetProgress"
     )
-    LaunchedEffect(visible, entryKey, visibilityProgress) {
-        if (visible) {
-            wasVisible = true
-            activeEntryKey = entryKey
-        } else if (wasVisible && visibilityProgress <= 0.001f) {
-            wasVisible = false
-            currentOnExitComplete?.invoke(activeEntryKey)
-        }
-    }
     val density = LocalDensity.current
     val backgroundShiftPx = with(density) { 12.dp.toPx() }
     val closeProgress = (1f - visibilityProgress).coerceIn(0f, 1f)
@@ -216,6 +208,10 @@ fun OverlaySheetHost(
         }
 
         if (visible || isGestureActive || visibilityProgress > 0.001f) {
+            // The host itself can leave composition before the exit animation ends.
+            DisposableEffect(entryKey) {
+                onDispose { currentOnExitComplete?.invoke(entryKey) }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()

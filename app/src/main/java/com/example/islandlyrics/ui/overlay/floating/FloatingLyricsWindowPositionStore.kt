@@ -35,16 +35,7 @@ internal class FloatingLyricsWindowPositionStore(
     private val context: Context
 ) {
     fun load(overlayWidth: Int): FloatingLyricsWindowPosition {
-        val prefs = prefs()
-        val storedPosition = if (prefs.contains(KEY_POS_X) && prefs.contains(KEY_POS_Y)) {
-            FloatingLyricsWindowPosition(
-                x = prefs.getInt(KEY_POS_X, 0),
-                y = prefs.getInt(KEY_POS_Y, dpToPx(DEFAULT_Y_DP)),
-                fromPrefs = true
-            )
-        } else {
-            defaultPosition()
-        }
+        val storedPosition = savedPosition(prefs().all) ?: defaultPosition()
 
         val clamped = clamp(storedPosition.x, storedPosition.y, overlayWidth)
         return storedPosition.copy(x = clamped.x, y = clamped.y)
@@ -52,10 +43,8 @@ internal class FloatingLyricsWindowPositionStore(
 
     fun save(x: Int, y: Int) {
         val prefs = prefs()
-        if (prefs.contains(KEY_POS_X) && prefs.contains(KEY_POS_Y) &&
-            prefs.getInt(KEY_POS_X, 0) == x && prefs.getInt(KEY_POS_Y, 0) == y) {
-            return
-        }
+        val current = savedPosition(prefs.all)
+        if (current != null && current.x == x && current.y == y) return
         prefs.edit {
             putInt(KEY_POS_X, x)
             putInt(KEY_POS_Y, y)
@@ -90,6 +79,13 @@ internal class FloatingLyricsWindowPositionStore(
     companion object {
         const val KEY_POS_X = AppPreferences.Keys.FLOATING_POS_X
         const val KEY_POS_Y = AppPreferences.Keys.FLOATING_POS_Y
+
+        internal fun savedPosition(values: Map<String, *>): FloatingLyricsWindowPosition? {
+            val x = values[KEY_POS_X] as? Int ?: return null
+            val y = values[KEY_POS_Y] as? Int ?: return null
+            return FloatingLyricsWindowPosition(x, y, fromPrefs = true)
+        }
+
         private const val DEFAULT_Y_DP = 140
         private const val MIN_VISIBLE_DP = 48
     }

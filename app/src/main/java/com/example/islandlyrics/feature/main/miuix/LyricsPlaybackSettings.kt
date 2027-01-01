@@ -101,7 +101,7 @@ internal fun LyricsPlaybackOledClockSettings(
         value = config.brightnessPercent.toFloat(),
         valueText = "${config.brightnessPercent}%",
         valueRange = brightnessRange.first.toFloat()..brightnessRange.last.toFloat(),
-        steps = (brightnessRange.last - brightnessRange.first) / 5 - 1,
+        steps = LyricsPlaybackOledClockPreferences.brightnessSteps,
         showKeyPoints = false,
         hapticEffect = SliderDefaults.SliderHapticEffect.Step,
         onValueChange = { LyricsPlaybackOledClockPreferences.setBrightness(prefs, it.roundToInt()) },
@@ -133,34 +133,15 @@ internal fun LyricsPlaybackOledClockSettings(
         }
     }
 
-    val themeColorOptions = remember {
-        listOf(
-            Triple(
-                OledClockThemeColorMode.DEFAULT,
-                R.string.oled_clock_theme_color_default,
-                R.string.oled_clock_theme_color_default_desc,
-            ),
-            Triple(
-                OledClockThemeColorMode.NIGHT_RED,
-                R.string.oled_clock_theme_color_red,
-                R.string.oled_clock_theme_color_red_desc,
-            ),
-            Triple(
-                OledClockThemeColorMode.CUSTOM,
-                R.string.oled_clock_theme_color_custom,
-                R.string.oled_clock_theme_color_custom_desc,
-            ),
-        )
-    }
     BlurOverlayDropdownPreference(
         title = stringResource(R.string.settings_oled_clock_theme_color),
         modifier = settingModifier(LyricsPlaybackOledClockPreferences.ThemeColorSettingKey),
         renderInRootScaffold = renderInRootScaffold,
         entry = DropdownEntry(
-            items = themeColorOptions.map { (mode, titleRes, descRes) ->
+            items = OledClockThemeColorMode.entries.map { mode ->
                 DropdownItem(
-                    text = stringResource(titleRes),
-                    summary = stringResource(descRes),
+                    text = stringResource(mode.label),
+                    summary = stringResource(mode.description),
                     selected = config.themeColorMode == mode,
                     onClick = {
                         if (isEditingColor) {
@@ -208,20 +189,9 @@ internal fun LyricsPlaybackOledClockSettings(
     }
 
     val secondaryTextModes = OledClockSecondaryTextMode.entries
-    val secondaryTextLabels = secondaryTextModes.map { mode ->
-        stringResource(
-            when (mode) {
-                OledClockSecondaryTextMode.FOLLOW_PLAYBACK -> R.string.oled_clock_secondary_text_follow
-                OledClockSecondaryTextMode.TRANSLATION -> R.string.lyric_text_display_mode_translation
-                OledClockSecondaryTextMode.ROMANIZATION -> R.string.lyrics_playback_romanization
-                OledClockSecondaryTextMode.BOTH -> R.string.oled_clock_secondary_text_both
-                OledClockSecondaryTextMode.NONE -> R.string.oled_clock_secondary_text_none
-            },
-        )
-    }
     BlurOverlayDropdownPreference(
         title = stringResource(R.string.settings_oled_clock_secondary_text),
-        items = secondaryTextLabels,
+        items = secondaryTextModes.map { stringResource(it.label) },
         selectedIndex = config.secondaryTextMode.ordinal,
         onSelectedIndexChange = { index ->
             LyricsPlaybackOledClockPreferences.setSecondaryTextMode(prefs, secondaryTextModes[index])

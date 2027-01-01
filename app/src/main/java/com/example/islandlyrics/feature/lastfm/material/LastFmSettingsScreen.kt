@@ -22,9 +22,13 @@
 
 package com.example.islandlyrics.feature.lastfm.material
 
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -35,10 +39,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,12 +67,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -87,6 +95,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -97,44 +106,45 @@ import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogWindowProvider
 import com.example.islandlyrics.R
 import com.example.islandlyrics.core.settings.search.SettingsNavigationTarget
 import com.example.islandlyrics.core.settings.search.SettingsSearchAction
 import com.example.islandlyrics.feature.lastfm.LOCAL_LISTENING_SEARCH_TARGET
-import com.example.islandlyrics.feature.settings.material.LocalMaterialRelatedSettingsNavigator
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.ListeningHistoryRow
 import com.example.islandlyrics.feature.lastfm.ListeningCardHorizontalPadding
@@ -158,6 +168,10 @@ import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryListState
 import com.example.islandlyrics.feature.lastfm.rememberListeningHistoryPages
 import com.example.islandlyrics.feature.lastfm.rememberListeningSyncSettingsState
 import com.example.islandlyrics.feature.lastfm.rememberLocalProfileAvatar
+import com.example.islandlyrics.feature.settings.material.LocalMaterialRelatedSettingsNavigator
+import com.example.islandlyrics.feature.settings.material.SettingsCard
+import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
+import com.example.islandlyrics.feature.settings.material.SettingsSwitchItem
 import com.example.islandlyrics.integration.lastfm.LastFmApiClient
 import com.example.islandlyrics.integration.listenbrainz.ListenBrainzApiClient
 import com.example.islandlyrics.integration.scrobble.LISTENING_CHART_SIZES
@@ -177,7 +191,6 @@ import com.example.islandlyrics.ui.material.blur.MaterialBlurScaffold
 import com.example.islandlyrics.ui.rememberBoundTextFieldState
 import com.example.islandlyrics.ui.theme.material.MaterialBlurTopAppBar
 import com.example.islandlyrics.ui.theme.material.MaterialExpressiveGroup
-import com.example.islandlyrics.ui.theme.material.MaterialExpressiveSwitch
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import kotlinx.coroutines.launch
 
@@ -531,18 +544,6 @@ private fun MaterialAccountCard(
 }
 
 @Composable
-private fun MaterialSwitchRow(
-    title: String, summary: String?, checked: Boolean, onChecked: (Boolean) -> Unit, enabled: Boolean = true,
-) {
-    ListItem(
-        content = { Text(title) },
-        supportingContent = summary?.let { { Text(it) } },
-        trailingContent = { MaterialExpressiveSwitch(checked, onChecked, enabled = enabled) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
-}
-
-@Composable
 private fun MaterialHistoryHeader(sync: ListeningSyncSettingsState, dashboard: ListeningDashboard, now: Long) {
     Row(
         Modifier.fillMaxWidth().padding(top = ListeningSectionTopSpacing)
@@ -850,12 +851,92 @@ private fun MaterialLastFmInfo(sync: ListeningSyncSettingsState) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+internal fun ListeningSettingsSheet(
+    sync: ListeningSyncSettingsState,
+    content: @Composable (navigate: (() -> Unit) -> Unit) -> Unit,
+) {
+    val sheetState = rememberExpandedOnlySheetState()
+    val scope = rememberCoroutineScope()
+    val source = sync.overlay
+    ModalBottomSheet(onDismissRequest = sync::closeOverlay, sheetState = sheetState) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                stringResource(sync.settingsLabel),
+                Modifier.padding(horizontal = 24.dp),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            content { action ->
+                scope.launch {
+                    sheetState.hide()
+                    if (!sheetState.isVisible && sync.overlay == source) action()
+                    // Keep the sheet available if the request was rejected or the user started editing.
+                    if (sync.overlay == source || sync.overlay == ListeningSyncOverlay.CREDENTIALS) sheetState.show()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ListeningSettingsAction(
+    title: Int,
+    summary: String? = null,
+    enabled: Boolean = true,
+    icon: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+    onClick: () -> Unit,
+) {
+    ListItem(
+        modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.38f),
+        content = { Text(stringResource(title)) },
+        supportingContent = summary?.let { { Text(it) } },
+        trailingContent = { Icon(icon, contentDescription = null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
+@Composable
+internal fun ListeningPlayerPermissions(sync: ListeningSyncSettingsState, navigate: (() -> Unit) -> Unit) {
+    val context = LocalContext.current
+    val relatedNavigate = LocalMaterialRelatedSettingsNavigator.current
+    ListeningSettingsAction(
+        title = R.string.listening_sync_player_permissions,
+        summary = stringResource(
+            if (sync.isDevice) R.string.local_listening_players_hint else R.string.listening_sync_player_rule_note
+        ),
+    ) {
+        navigate {
+            sync.closeOverlay()
+            if (relatedNavigate != null) {
+                relatedNavigate(SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES))
+            } else {
+                sync.openPlayerPermissions(context)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ListeningDangerButton(title: Int, enabled: Boolean = true, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+    ) {
+        Text(stringResource(title), textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
 private fun MaterialAccountOverlay(
     sync: ListeningSyncSettingsState,
     dashboard: ListeningDashboard,
     footprint: ListeningFootprint,
 ) {
-    val context = LocalContext.current
     val overlay = sync.overlay ?: return
     val lastFm = sync.platform == ListeningSyncPlatform.LAST_FM
     if (overlay == ListeningSyncOverlay.HISTORY_CONSENT) {
@@ -893,177 +974,209 @@ private fun MaterialAccountOverlay(
         return
     }
 
-    val sheetState = rememberExpandedOnlySheetState()
-    val scope = rememberCoroutineScope()
-    val credentials = remember { BringIntoViewRequester() }
-    ModalBottomSheet(onDismissRequest = sync::closeOverlay, sheetState = sheetState) {
-        val backDispatcher = (LocalView.current.parent as? DialogWindowProvider)?.window?.onBackInvokedDispatcher
-        DisposableEffect(backDispatcher) {
-            val callback = OnBackInvokedCallback {
-                scope.launch {
-                    sheetState.hide()
-                    sync.closeOverlay()
-                }
-            }
-            backDispatcher?.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
-            onDispose { backDispatcher?.unregisterOnBackInvokedCallback(callback) }
-        }
-        LaunchedEffect(overlay) {
-            if (overlay == ListeningSyncOverlay.CREDENTIALS) {
-                withFrameNanos { }
-                credentials.bringIntoView()
-            }
-        }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Text(stringResource(R.string.listening_sync_settings_title),
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
-            MaterialSettingsHeading(R.string.listening_sync_rules_section)
-            val masterSummary = if (sync.offline) stringResource(R.string.listening_sync_status_offline) else null
-            val targetSummary = sync.platformSwitchHint()?.let { stringResource(it) }
-            val masterTitle = stringResource(R.string.listening_sync_master_switch)
-            val targetTitle = stringResource(sync.platform.syncLabel)
-            val permissionsTitle = stringResource(R.string.listening_sync_player_permissions)
-            MaterialExpressiveGroup(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ListeningSettingsSheet(sync) { navigate ->
+        Column {
+            SettingsSectionHeader(stringResource(R.string.listening_sync_rules_section), marginTop = 0.dp)
+            MaterialExpressiveGroup {
                 item {
-                    MaterialSwitchRow(
-                        masterTitle,
-                        masterSummary,
-                        sync.enabled,
-                        sync::setSyncEnabled,
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.listening_sync_master_switch),
+                        subtitle = if (sync.offline) stringResource(R.string.listening_sync_status_offline) else null,
+                        checked = sync.enabled,
+                        onCheckedChange = sync::setSyncEnabled,
                         enabled = sync.enabled || !sync.offline,
                     )
                 }
                 item {
-                    MaterialSwitchRow(
-                        targetTitle,
-                        targetSummary,
-                        sync.isSelected(sync.platform),
-                        sync::setTarget,
+                    val selected = sync.isSelected(sync.platform)
+                    SettingsSwitchItem(
+                        title = stringResource(sync.platform.syncLabel),
+                        subtitle = stringResource(
+                            sync.platformSwitchHint() ?: if (selected) R.string.listening_sync_platform_active
+                            else R.string.listening_sync_platform_paused
+                        ),
+                        checked = selected,
+                        onCheckedChange = sync::setTarget,
                         enabled = sync.enabled,
                     )
                 }
-                item {
-                    val relatedNavigate = LocalMaterialRelatedSettingsNavigator.current
-                    ListItem(
-                        content = { Text(permissionsTitle) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable(role = Role.Button) {
-                            sync.closeOverlay()
-                            if (relatedNavigate != null) {
-                                relatedNavigate(SettingsSearchAction.Navigate(SettingsNavigationTarget.PARSER_RULES))
-                            } else {
-                                sync.openPlayerPermissions(context)
-                            }
-                        },
+                item { ListeningPlayerPermissions(sync, navigate) }
+            }
+        }
+
+        Column {
+            SettingsSectionHeader(stringResource(R.string.listening_sync_account_section), marginTop = 0.dp)
+            SettingsCard {
+                when {
+                    overlay == ListeningSyncOverlay.CREDENTIALS -> {
+                        val credentials = remember { BringIntoViewRequester() }
+                        Box(Modifier.bringIntoViewRequester(credentials)) { MaterialCredentials(sync) }
+                        LaunchedEffect(Unit) {
+                            withFrameNanos { }
+                            credentials.bringIntoView()
+                        }
+                    }
+                    sync.connected -> MaterialConnectedAccount(sync, lastFm)
+                    else -> ListeningSettingsAction(
+                        title = R.string.listening_sync_login,
+                        summary = stringResource(sync.connectionLabel(sync.platform)),
+                        enabled = !sync.busy,
+                        onClick = sync::editCredentials,
                     )
                 }
             }
+        }
 
-            MaterialSettingsHeading(R.string.listening_sync_account_section)
-            if (overlay == ListeningSyncOverlay.CREDENTIALS) {
-                Box(Modifier.bringIntoViewRequester(credentials)) { MaterialCredentials(sync) }
-            } else {
-                MaterialExpressiveGroup(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    if (!sync.connected) {
-                        item {
-                            MaterialAccountAction(R.string.listening_sync_login, enabled = !sync.busy, onClick = sync::editCredentials)
-                        }
-                    } else {
-                        item {
-                            MaterialAccountAction(R.string.listening_sync_profile, enabled = !sync.offline) { sync.openProfile(context) }
-                        }
-                        item {
-                            MaterialAccountAction(if (lastFm) R.string.listening_sync_edit_credentials else R.string.listening_sync_edit_token,
-                                enabled = !sync.busy, onClick = sync::editCredentials)
-                        }
-                        item {
-                            MaterialAccountAction(
-                                when {
-                                    !lastFm -> R.string.listenbrainz_verify
-                                    sync.lastFmPending -> R.string.lastfm_finish_connect
-                                    else -> R.string.lastfm_reauthorize
-                                },
-                                enabled = !sync.historyOffline && !sync.busy,
-                            ) {
-                                if (!lastFm) sync.verifyListenBrainz()
-                                else if (sync.lastFmPending) sync.finishLastFmAuthorization()
-                                else sync.authorizeLastFm(context, useDraft = false)
-                            }
-                        }
-                        if (!lastFm) {
-                            item {
-                                MaterialAccountAction(R.string.listening_sync_clear_cache,
-                                    enabled = !sync.busy && (dashboard.refreshing || dashboard.playingNow != null ||
-                                        dashboard.snapshot != ListeningSnapshot() || footprint.hasCache), onClick = sync::clearHistory)
-                            }
-                            item {
-                                MaterialAccountAction(R.string.footprint_rebuild,
-                                    enabled = !sync.historyOffline && !sync.busy && footprint.phase == null) {
-                                    sync.startFootprint(rebuild = true)
-                                }
-                            }
-                        }
-                    }
-                    if (overlay == ListeningSyncOverlay.ACCOUNT && sync.platform.historyTransferOptions.isNotEmpty()) {
-                        item {
-                            MaterialAccountAction(R.string.history_transfer_title, enabled = !sync.busy, onClick = sync::openTransfer)
-                        }
-                    }
-                    if (sync.hasCredentials) {
-                        item {
-                            MaterialAccountAction(R.string.listening_sync_disconnect, destructive = true, onClick = sync::confirmDisconnect)
+        if (overlay == ListeningSyncOverlay.ACCOUNT) {
+            MaterialExpressiveGroup {
+                if (sync.platform.historyTransferOptions.isNotEmpty()) {
+                    item {
+                        ListeningSettingsAction(R.string.history_transfer_title, enabled = !sync.busy) {
+                            navigate(sync::openTransfer)
                         }
                     }
                 }
-            }
-            sync.notice?.let { MaterialMessage(stringResource(it)) }
-
-            val helpTitle = stringResource(R.string.listening_sync_help)
-            MaterialExpressiveGroup(
-                modifier = Modifier.padding(top = 8.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                item {
-                    ListItem(
-                        content = { Text(helpTitle) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        trailingContent = { Icon(Icons.Default.ArrowDropDown, contentDescription = null,
-                            modifier = Modifier.rotate(if (sync.helpExpanded) 180f else 0f)) },
-                        modifier = Modifier.clickable(role = Role.Button) { sync.helpExpanded = !sync.helpExpanded },
-                    )
+                if (sync.connected && !lastFm) {
+                    item {
+                        ListeningSettingsAction(
+                            title = R.string.footprint_rebuild,
+                            enabled = !sync.historyOffline && !sync.busy && footprint.phase == null,
+                            icon = Icons.Filled.Refresh,
+                        ) { sync.startFootprint(rebuild = true) }
+                    }
+                    item {
+                        ListeningSettingsAction(
+                            title = R.string.listening_sync_clear_cache,
+                            enabled = !sync.busy && (dashboard.refreshing || dashboard.playingNow != null ||
+                                dashboard.snapshot != ListeningSnapshot() || footprint.hasCache),
+                            icon = Icons.Filled.DeleteOutline,
+                            onClick = sync::clearHistory,
+                        )
+                    }
                 }
             }
-            if (sync.helpExpanded) Column(
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(stringResource(R.string.listening_sync_conditions), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.listening_sync_playback_conditions), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(if (lastFm) R.string.lastfm_description else R.string.listening_sync_privacy),
-                    style = MaterialTheme.typography.bodyMedium)
-                if (!lastFm) Text(stringResource(R.string.footprint_privacy), style = MaterialTheme.typography.bodyMedium)
-            }
+        }
+        sync.notice?.let { MaterialMessage(stringResource(it), Modifier.padding(horizontal = 8.dp)) }
+        MaterialSyncHelp(sync, lastFm)
+        if (overlay == ListeningSyncOverlay.ACCOUNT && sync.hasCredentials) {
+            ListeningDangerButton(R.string.listening_sync_disconnect) { navigate(sync::confirmDisconnect) }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MaterialSettingsHeading(title: Int) {
-    Text(stringResource(title), Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+private fun MaterialConnectedAccount(sync: ListeningSyncSettingsState, lastFm: Boolean) {
+    val context = LocalContext.current
+    val platform = stringResource(sync.platform.label)
+    ListItem(
+        content = { Text(sync.userName ?: platform, style = MaterialTheme.typography.titleMedium) },
+        supportingContent = {
+            Text(stringResource(R.string.listening_sync_account_subtitle, platform, stringResource(sync.accountStatus())))
+        },
+        trailingContent = {
+            IconButton(onClick = { sync.openProfile(context) }, enabled = !sync.offline) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.listening_sync_profile))
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val buttonModifier = Modifier.weight(1f).fillMaxHeight()
+        val buttonPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+        FilledTonalButton(
+            onClick = sync::editCredentials,
+            enabled = !sync.busy,
+            modifier = buttonModifier,
+            contentPadding = buttonPadding,
+            shapes = ButtonDefaults.shapes(),
+        ) {
+            Text(
+                stringResource(if (lastFm) R.string.listening_sync_edit_credentials else R.string.listening_sync_edit_token),
+                textAlign = TextAlign.Center,
+            )
+        }
+        FilledTonalButton(
+            onClick = {
+                if (!lastFm) sync.verifyListenBrainz()
+                else if (sync.lastFmPending) sync.finishLastFmAuthorization()
+                else sync.authorizeLastFm(context, useDraft = false)
+            },
+            enabled = !sync.historyOffline && !sync.busy,
+            modifier = buttonModifier,
+            contentPadding = buttonPadding,
+            shapes = ButtonDefaults.shapes(),
+        ) {
+            Text(
+                stringResource(when {
+                    !lastFm -> R.string.listenbrainz_verify
+                    sync.lastFmPending -> R.string.lastfm_finish_connect
+                    else -> R.string.lastfm_reauthorize
+                }),
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun MaterialAccountAction(title: Int, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
-    ListItem(
-        content = { Text(stringResource(title), color = when {
-            !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-            destructive -> MaterialTheme.colorScheme.error
-            else -> MaterialTheme.colorScheme.onSurface
-        }) },
-        modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+private fun MaterialSyncHelp(sync: ListeningSyncSettingsState, lastFm: Boolean) {
+    val requester = remember { BringIntoViewRequester() }
+    val expanded = remember { MutableTransitionState(false) }
+    expanded.targetState = sync.helpExpanded
+    val rotation by animateFloatAsState(
+        targetValue = if (sync.helpExpanded) 180f else 0f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "syncHelpArrow",
     )
+    val sizeSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+    val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    SettingsCard {
+        ListItem(
+            modifier = Modifier.clickable(role = Role.Button) { sync.helpExpanded = !sync.helpExpanded }
+                .semantics {
+                    if (sync.helpExpanded) collapse {
+                        sync.helpExpanded = false
+                        true
+                    } else expand {
+                        sync.helpExpanded = true
+                        true
+                    }
+                },
+            content = { Text(stringResource(R.string.listening_sync_help)) },
+            trailingContent = {
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.rotate(rotation))
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+        AnimatedVisibility(
+            visibleState = expanded,
+            enter = expandVertically(animationSpec = sizeSpec, expandFrom = Alignment.Top) + fadeIn(animationSpec = fadeSpec),
+            exit = shrinkVertically(animationSpec = sizeSpec, shrinkTowards = Alignment.Top) + fadeOut(animationSpec = fadeSpec),
+        ) {
+            Column(
+                Modifier.bringIntoViewRequester(requester).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.listening_sync_conditions), style = style)
+                Text(stringResource(R.string.listening_sync_playback_conditions), style = style)
+                Text(stringResource(if (lastFm) R.string.lastfm_description else R.string.listening_sync_privacy), style = style)
+                if (!lastFm) Text(stringResource(R.string.footprint_privacy), style = style)
+            }
+        }
+    }
+    if (expanded.isIdle && expanded.currentState) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            requester.bringIntoView()
+        }
+    }
 }
 
 @Composable

@@ -26,6 +26,28 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
+// Old backups could store values of the wrong type. Avoid copying all preferences on hot paths.
+internal fun SharedPreferences.booleanOrDefault(key: String, default: Boolean = false): Boolean =
+    try {
+        getBoolean(key, default)
+    } catch (_: ClassCastException) {
+        default
+    }
+
+internal fun SharedPreferences.intOrDefault(key: String, default: Int): Int =
+    try {
+        getInt(key, default)
+    } catch (_: ClassCastException) {
+        default
+    }
+
+internal fun SharedPreferences.stringOrNull(key: String): String? =
+    try {
+        getString(key, null)
+    } catch (_: ClassCastException) {
+        null
+    }
+
 enum class MiuixNavigationBarStyle(val preferenceValue: String) {
     NORMAL("normal"),
     FLOATING("floating"),
@@ -134,6 +156,7 @@ object AppPreferences {
         const val THEME_FOLLOW_SYSTEM = "theme_follow_system"
         const val THEME_DARK_MODE = "theme_dark_mode"
         const val THEME_PURE_BLACK = "theme_pure_black"
+        const val MIUIX_THEME_PURE_BLACK = "theme_miuix_pure_black"
         const val THEME_DYNAMIC_COLOR = "theme_dynamic_color"
         const val THEME_CUSTOM_COLOR = "theme_custom_color"
         const val THEME_CUSTOM_COLOR_GLOBAL_TINT = "theme_custom_color_global_tint"
@@ -155,6 +178,7 @@ object AppPreferences {
         const val FLOATING_TEXT_STROKE = "floating_text_stroke"
         const val FLOATING_TEXT_BACKGROUND = "floating_text_background"
         const val FLOATING_DISPLAY_MODE = "floating_display_mode"
+        const val FLOATING_PRIMARY_TEXT_MODE = "floating_primary_text_mode"
         const val FLOATING_SECONDARY_TEXT_MODES = "floating_secondary_text_modes"
         const val FLOATING_NEIGHBOR_ALIGNMENT = "floating_neighbor_alignment"
         const val FLOATING_WORD_HIGHLIGHT = "floating_word_highlight"
@@ -182,6 +206,7 @@ object AppPreferences {
         const val LASTFM_ENABLED = "lastfm_enabled"
         const val LISTENING_SYNC_ENABLED = "listening_sync_enabled"
         const val LISTENBRAINZ_ENABLED = "listenbrainz_enabled"
+        const val LOCAL_LISTENING_PROGRESS_PERCENT = "local_listening_progress_percent"
         const val LOCAL_LISTENING_ENABLED = "local_listening_enabled"
         const val LOCAL_LISTENING_AUTO_NORMALIZE = "local_listening_auto_normalize"
         const val LOCAL_LISTENING_SPLIT_ARTISTS = "local_listening_split_artists"
@@ -195,6 +220,7 @@ object AppPreferences {
     }
 
     object Defaults {
+        const val LOCAL_LISTENING_PROGRESS_PERCENT = 50
         const val NOTIFICATION_ACTIONS_STYLE = "disabled"
         const val NOTIFICATION_CLICK_STYLE = "default"
         const val LIVE_UPDATE_SHOW_PROGRESS_BAR = true
@@ -215,10 +241,10 @@ object AppPreferences {
         context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
     fun miuixNavigationBarStyle(prefs: SharedPreferences): MiuixNavigationBarStyle {
-        val storedStyle = prefs.getString(Keys.MIUIX_NAVIGATION_BAR_STYLE, null)
+        val storedStyle = prefs.stringOrNull(Keys.MIUIX_NAVIGATION_BAR_STYLE)
         val style = when {
             storedStyle != null -> MiuixNavigationBarStyle.fromPreference(storedStyle)
-            prefs.getBoolean(Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED, false) -> MiuixNavigationBarStyle.FLOATING
+            prefs.booleanOrDefault(Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED) -> MiuixNavigationBarStyle.FLOATING
             else -> MiuixNavigationBarStyle.NORMAL
         }
         if (prefs.contains(Keys.MIUIX_FLOATING_BOTTOM_BAR_ENABLED)) {
@@ -237,14 +263,8 @@ object AppPreferences {
         }
     }
 
-    fun miuixMaterialStyle(prefs: SharedPreferences): MiuixMaterialStyle {
-        val value = try {
-            prefs.getString(Keys.MIUIX_MATERIAL_STYLE, null)
-        } catch (_: ClassCastException) {
-            null
-        }
-        return MiuixMaterialStyle.fromPreference(value)
-    }
+    fun miuixMaterialStyle(prefs: SharedPreferences): MiuixMaterialStyle =
+        MiuixMaterialStyle.fromPreference(prefs.stringOrNull(Keys.MIUIX_MATERIAL_STYLE))
 
     fun setMiuixMaterialStyle(
         prefs: SharedPreferences,
@@ -356,6 +376,13 @@ object AppPreferences {
 
     fun isListenBrainzEnabled(prefs: SharedPreferences): Boolean =
         prefs.getBoolean(Keys.LISTENBRAINZ_ENABLED, false)
+
+    internal fun localListeningProgressPercent(prefs: SharedPreferences): Int = try {
+        prefs.getInt(Keys.LOCAL_LISTENING_PROGRESS_PERCENT, Defaults.LOCAL_LISTENING_PROGRESS_PERCENT)
+            .takeIf { it in 1..99 } ?: Defaults.LOCAL_LISTENING_PROGRESS_PERCENT
+    } catch (_: ClassCastException) {
+        Defaults.LOCAL_LISTENING_PROGRESS_PERCENT
+    }
 
     fun localListening(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(LOCAL_LISTENING_NAME, Context.MODE_PRIVATE)

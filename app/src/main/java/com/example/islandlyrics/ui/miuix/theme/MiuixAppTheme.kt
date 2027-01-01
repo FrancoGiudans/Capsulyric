@@ -47,6 +47,9 @@ import android.content.SharedPreferences
 import com.example.islandlyrics.core.settings.AppPreferences
 import com.example.islandlyrics.core.settings.LabFeatureManager
 import com.example.islandlyrics.core.settings.MiuixMaterialStyle
+import com.example.islandlyrics.core.settings.booleanOrDefault
+import com.example.islandlyrics.core.settings.intOrDefault
+import com.example.islandlyrics.core.settings.stringOrNull
 import com.example.islandlyrics.core.theme.ThemeHelper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
@@ -84,6 +87,7 @@ private const val MIUIX_THEME_COLOR_SOURCE_PREF_KEY = AppPreferences.Keys.MIUIX_
  *   - "theme_dynamic_color" (Boolean) — enables Monet wallpaper color extraction
  *   - "theme_follow_system" (Boolean) — follow system dark mode
  *   - "theme_dark_mode"     (Boolean) — explicit dark override (only when follow_system=false)
+ *   - "theme_miuix_pure_black" (Boolean) — use a black surface in dark mode
  */
 @Composable
 fun MiuixAppTheme(
@@ -93,53 +97,51 @@ fun MiuixAppTheme(
     val context = LocalContext.current
     val prefs = remember { AppPreferences.of(context) }
 
-    var isDynamicColor by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_DYNAMIC_COLOR, false)) }
-    var followSystem by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)) }
-    var forceDark by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_DARK_MODE, false)) }
-    var cardBlurEnabled by remember { mutableStateOf(prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)) }
+    var isDynamicColor by remember { mutableStateOf(prefs.booleanOrDefault(AppPreferences.Keys.THEME_DYNAMIC_COLOR, false)) }
+    var followSystem by remember { mutableStateOf(prefs.booleanOrDefault(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)) }
+    var forceDark by remember { mutableStateOf(prefs.booleanOrDefault(AppPreferences.Keys.THEME_DARK_MODE, false)) }
+    var pureBlack by remember { mutableStateOf(ThemeHelper.getMiuixPureBlack(prefs)) }
+    var cardBlurEnabled by remember { mutableStateOf(prefs.booleanOrDefault(AppPreferences.Keys.CARD_BLUR_ENABLED, false)) }
     var miuixMaterialStyle by remember { mutableStateOf(AppPreferences.miuixMaterialStyle(prefs)) }
     var blurEdgeHighlightEnabled by remember {
         mutableStateOf(LabFeatureManager.isMiuixBlurEdgeHighlightEnabled(context))
     }
-    var customThemeColorArgb by remember { mutableStateOf(prefs.getInt(AppPreferences.Keys.THEME_CUSTOM_COLOR, 0xFF3482FF.toInt())) }
+    var customThemeColorArgb by remember { mutableStateOf(prefs.intOrDefault(AppPreferences.Keys.THEME_CUSTOM_COLOR, 0xFF3482FF.toInt())) }
     var customThemeColorSource by remember {
         mutableStateOf(
-            prefs.getString(
-                MIUIX_THEME_COLOR_SOURCE_PREF_KEY,
-                if (prefs.getBoolean(AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT, false)) {
+            prefs.stringOrNull(MIUIX_THEME_COLOR_SOURCE_PREF_KEY) ?:
+                if (prefs.booleanOrDefault(AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT, false)) {
                     ThemeHelper.MATERIAL_THEME_COLOR_SOURCE_CUSTOM
                 } else {
                     ThemeHelper.MATERIAL_THEME_COLOR_SOURCE_DEFAULT
                 }
-            ) ?: ThemeHelper.MATERIAL_THEME_COLOR_SOURCE_DEFAULT
         )
     }
     var customThemeGlobalTintEnabled by remember {
-        mutableStateOf(prefs.getBoolean(AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT, false))
+        mutableStateOf(prefs.booleanOrDefault(AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT, false))
     }
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
-                AppPreferences.Keys.THEME_DYNAMIC_COLOR -> isDynamicColor = prefs.getBoolean(AppPreferences.Keys.THEME_DYNAMIC_COLOR, false)
-                AppPreferences.Keys.THEME_FOLLOW_SYSTEM -> followSystem = prefs.getBoolean(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)
-                AppPreferences.Keys.THEME_DARK_MODE -> forceDark = prefs.getBoolean(AppPreferences.Keys.THEME_DARK_MODE, false)
-                AppPreferences.Keys.CARD_BLUR_ENABLED -> cardBlurEnabled = prefs.getBoolean(AppPreferences.Keys.CARD_BLUR_ENABLED, false)
+                AppPreferences.Keys.THEME_DYNAMIC_COLOR -> isDynamicColor = prefs.booleanOrDefault(AppPreferences.Keys.THEME_DYNAMIC_COLOR, false)
+                AppPreferences.Keys.THEME_FOLLOW_SYSTEM -> followSystem = prefs.booleanOrDefault(AppPreferences.Keys.THEME_FOLLOW_SYSTEM, true)
+                AppPreferences.Keys.THEME_DARK_MODE -> forceDark = prefs.booleanOrDefault(AppPreferences.Keys.THEME_DARK_MODE, false)
+                AppPreferences.Keys.MIUIX_THEME_PURE_BLACK -> pureBlack = ThemeHelper.getMiuixPureBlack(prefs)
+                AppPreferences.Keys.CARD_BLUR_ENABLED -> cardBlurEnabled = prefs.booleanOrDefault(AppPreferences.Keys.CARD_BLUR_ENABLED, false)
                 AppPreferences.Keys.MIUIX_MATERIAL_STYLE -> miuixMaterialStyle = AppPreferences.miuixMaterialStyle(prefs)
                 LabFeatureManager.KEY_MIUIX_BLUR_EDGE_HIGHLIGHT_ENABLED -> {
                     blurEdgeHighlightEnabled =
                         LabFeatureManager.isMiuixBlurEdgeHighlightEnabled(prefs)
                 }
-                AppPreferences.Keys.THEME_CUSTOM_COLOR -> customThemeColorArgb = prefs.getInt(AppPreferences.Keys.THEME_CUSTOM_COLOR, 0xFF3482FF.toInt())
+                AppPreferences.Keys.THEME_CUSTOM_COLOR -> customThemeColorArgb = prefs.intOrDefault(AppPreferences.Keys.THEME_CUSTOM_COLOR, 0xFF3482FF.toInt())
                 MIUIX_THEME_COLOR_SOURCE_PREF_KEY, AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT -> {
-                    customThemeColorSource = prefs.getString(
-                        MIUIX_THEME_COLOR_SOURCE_PREF_KEY,
-                        if (prefs.getBoolean(AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT, false)) {
+                    customThemeColorSource = prefs.stringOrNull(MIUIX_THEME_COLOR_SOURCE_PREF_KEY) ?:
+                        if (prefs.booleanOrDefault(AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT, false)) {
                             ThemeHelper.MATERIAL_THEME_COLOR_SOURCE_CUSTOM
                         } else {
                             ThemeHelper.MATERIAL_THEME_COLOR_SOURCE_DEFAULT
                         }
-                    ) ?: ThemeHelper.MATERIAL_THEME_COLOR_SOURCE_DEFAULT
-                    customThemeGlobalTintEnabled = prefs.getBoolean(AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT, false)
+                    customThemeGlobalTintEnabled = prefs.booleanOrDefault(AppPreferences.Keys.THEME_CUSTOM_COLOR_GLOBAL_TINT, false)
                 }
             }
         }
@@ -197,7 +199,7 @@ fun MiuixAppTheme(
         LocalMiuixMaterialStyle provides miuixMaterialStyle,
         LocalMiuixBlurEdgeHighlightEnabled provides blurEdgeHighlightEnabled
     ) {
-        MiuixTheme(controller = controller) {
+        MiuixThemeWithPureBlack(controller, usePureBlack = pureBlack && isDark) {
             ProvideAppWindowLayout {
                 if (backDispatcherOwner != null) {
                     androidx.compose.runtime.CompositionLocalProvider(
@@ -210,6 +212,24 @@ fun MiuixAppTheme(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun MiuixThemeWithPureBlack(
+    controller: ThemeController,
+    usePureBlack: Boolean,
+    content: @Composable () -> Unit
+) {
+    // Resolve Monet first. Keep the same composition and controller mode across toggles.
+    MiuixTheme(controller = controller) {
+        val colors = MiuixTheme.colorScheme
+        val pageColors = if (usePureBlack && colors.surface != Color.Black) {
+            colors.copy(surface = Color.Black)
+        } else {
+            colors
+        }
+        MiuixTheme(colors = pageColors, content = content)
     }
 }
 
@@ -270,7 +290,7 @@ fun rememberIslandLyricsMiuixThemeController(
  */
 fun isMiuixEnabled(context: Context): Boolean {
     return AppPreferences.of(context)
-        .getBoolean(AppPreferences.Keys.UI_USE_MIUIX, true)
+        .booleanOrDefault(AppPreferences.Keys.UI_USE_MIUIX, true)
 }
 
 private fun buildCustomLightColors(seed: Color): Colors {

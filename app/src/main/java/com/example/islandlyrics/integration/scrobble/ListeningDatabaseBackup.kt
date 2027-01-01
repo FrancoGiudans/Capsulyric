@@ -131,23 +131,26 @@ private fun verifyListeningDatabase(
         db.execPerConnectionSQL("PRAGMA trusted_schema=OFF", emptyArray())
         require(db.version == schema && db.pragmaNumber("application_id") == kind.appId.toLong())
         val actual = db.schemaObjects()
-        val expectedSchemas = buildList {
-            add(inMemorySchemaObjects { reference ->
-                when (kind) {
-                    ListeningDatabaseKind.HISTORY -> reference.createLocalHistorySchema(schema)
-                    ListeningDatabaseKind.COVERS -> reference.createListeningCoverSchema()
-                }
-            })
-            if (kind == ListeningDatabaseKind.HISTORY && schema >= 3) {
-                add(inMemorySchemaObjects { reference ->
-                    reference.createLocalHistorySchema(2)
-                    reference.migrateListeningHistoryV2Legacy()
-                    if (schema >= LOCAL_MERGE_VERSION) reference.migrateLocalHistoryV3ToV4(LocalCanonicalConfig())
-                    if (schema >= LOCAL_HISTORY_VERSION) reference.createHistoryImportLinks()
-                })
+        val expected = inMemorySchemaObjects { reference ->
+            when (kind) {
+                ListeningDatabaseKind.HISTORY -> reference.createLocalHistorySchema(schema)
+                ListeningDatabaseKind.COVERS -> reference.createListeningCoverSchema()
             }
         }
-        require(actual in expectedSchemas) { "Unexpected listening database schema" }
+        if (actual != expected) {
+            require(kind == ListeningDatabaseKind.HISTORY && schema >= 3) { "Unexpected listening database schema" }
+            // RENAME TABLE quotes history_plays in sqlite_schema. Compare the exact schemas
+            // produced by both migrations without stripping quotes from untrusted SQL.
+            fun fromV2(upgrade: SQLiteDatabase.() -> Unit) = inMemorySchemaObjects { reference ->
+                reference.createLocalHistorySchema(2)
+                reference.upgrade()
+                if (schema >= LOCAL_MERGE_VERSION) reference.migrateLocalHistoryV3ToV4(LocalCanonicalConfig())
+                if (schema >= LOCAL_HISTORY_VERSION) reference.createHistoryImportLinks()
+            }
+            require(actual == fromV2(SQLiteDatabase::migrateListeningHistoryV2) ||
+                actual == fromV2(SQLiteDatabase::migrateListeningHistoryV2Legacy)
+            ) { "Unexpected listening database schema" }
+        }
         checkActive()
         db.rawQuery("PRAGMA integrity_check(1)", null).use {
             require(it.moveToFirst() && it.getString(0) == "ok" && !it.moveToNext())
