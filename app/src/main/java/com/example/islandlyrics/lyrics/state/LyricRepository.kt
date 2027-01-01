@@ -106,6 +106,8 @@ class LyricRepository private constructor() {
         val mode: String,
         val registrationResult: String,
         val serverApiVersion: Int?,
+        val receiverStats: com.hchen.superlyricapi.Receiver.Stats?,
+        val capturedAtMs: Long?,
         val documentId: String?,
         val lineCount: Int,
         val currentIndex: Int,

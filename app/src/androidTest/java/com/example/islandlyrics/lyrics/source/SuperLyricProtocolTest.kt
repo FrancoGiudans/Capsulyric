@@ -11,12 +11,15 @@ import com.hchen.superlyricapi.ISuperLyricReceiver
 import com.hchen.superlyricapi.LyricListener
 import com.hchen.superlyricapi.LyricView
 import com.hchen.superlyricapi.Receiver
+import com.hchen.superlyricapi.SessionSnapshot
+import com.hchen.superlyricapi.SuperLyric
 import com.hchen.superlyricapi.SuperLyricData
 import com.hchen.superlyricapi.SuperLyricLine
 import com.hchen.superlyricapi.SuperLyricWord
 import com.hchen.superlyricapi.model.Line
 import com.hchen.superlyricapi.model.Lyric
 import com.hchen.superlyricapi.model.Stop
+import com.hchen.superlyricapi.model.StopReason
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -33,7 +36,7 @@ class SuperLyricProtocolTest {
         val received = mutableListOf<SuperLyricUpdate>()
         val connection = legacyConnection(service)
         try {
-            assertEquals(Receiver.RegisterResult.OK, connection.open(received::add) { _, _, _, _ -> })
+            assertEquals(Receiver.RegisterResult.UNCONFIRMED, connection.open(received::add) { _, _, _, _ -> })
             service.emit34(line, SuperLyricLine("translation"), SuperLyricLine("romanization"))
             val update = received.single()
             assertEquals("legacy-line", update.mode)
@@ -130,13 +133,13 @@ class SuperLyricProtocolTest {
             override fun onStop(stop: Stop) = Unit
         }
         receiver.listeners.add(other)
-        receiver.first = LyricView(Lyric("id", "Song", "Artist", "", 5000,
-            listOf(Line("first", 0, 1000))), 0, 0, 1f, null, "player")
+        receiver.first = firstView()
         val modern = Binder()
         val received = mutableListOf<SuperLyricUpdate>()
-        val connection = SuperLyricConnection({ if (it == SuperLyricConnection.V4_SERVICE) modern else null }, receiver)
+        val connection = SuperLyricConnection({ modern }, receiver, { SuperLyric.ServiceStatus.V4 }, { 4 })
         assertEquals(Receiver.RegisterResult.OK, connection.open(received::add) { _, _, _, _ -> })
         assertEquals("v4", received.single().mode)
+        assertEquals(0, receiver.snapshotCalls)
         connection.close()
         assertEquals(listOf(other), receiver.listeners)
         assertEquals(0, receiver.unregisterAllCalls)
@@ -144,7 +147,7 @@ class SuperLyricProtocolTest {
 
     @Test fun modernRegistrationRejectionIsNotReportedAsSuccess() {
         val receiver = FakeReceiver().apply { result = Receiver.RegisterResult.REJECTED_QUOTA }
-        val connection = SuperLyricConnection({ Binder() }, receiver)
+        val connection = modernConnection(receiver)
         assertEquals(Receiver.RegisterResult.REJECTED_QUOTA, connection.open({ fail() }) { _, _, _, _ -> })
         connection.close()
         assertTrue(receiver.listeners.isEmpty())
@@ -166,6 +169,66 @@ class SuperLyricProtocolTest {
         { if (it == SuperLyricConnection.LEGACY_SERVICE) service else null }, FakeReceiver()
     )
 
+    private fun firstView() = SuperLyricTestFixtures.lyricView(
+        Lyric("id", "Song", "Artist", "", 5000, listOf(Line("first", 0, 1000))), 0, 0, "player"
+    )
+
+    private fun modernConnection(receiver: FakeReceiver): SuperLyricConnection {
+        val binder = Binder()
+        return SuperLyricConnection({ binder }, receiver, { SuperLyric.ServiceStatus.V5 }, { 5 })
+    }
+
+    @Test fun v5RecoversMissingInitialPushAndDetectsLostSubscription() {
+        val receiver = FakeReceiver().apply { snapshot = SessionSnapshot.Active(firstView()) }
+        val connection = modernConnection(receiver)
+        val received = mutableListOf<SuperLyricUpdate>()
+        try {
+            assertEquals(Receiver.RegisterResult.OK, connection.open(received::add) { _, _, _, _ -> })
+            assertEquals("v5", received.single().mode)
+            assertTrue(connection.isAlive())
+            receiver.listeners.clear()
+            assertFalse(connection.isAlive())
+            assertEquals(1, receiver.snapshotCalls)
+        } finally { connection.close() }
+    }
+
+    @Test fun v5EndedSnapshotDeliversStopAndIdleDoesNotSynthesizeEvents() {
+        val receiver = FakeReceiver()
+        val stopped = mutableListOf<String>()
+        for (snapshot in listOf(SessionSnapshot.Idle, SessionSnapshot.Ended(Stop("id", StopReason.STOPPED, "player")))) {
+            receiver.snapshot = snapshot
+            val connection = modernConnection(receiver)
+            try {
+                val result = connection.open({ fail() }) { _, _, reason, _ -> stopped.add(reason) }
+                assertEquals(Receiver.RegisterResult.OK, result)
+                assertNull(connection.latestUpdate)
+            } finally { connection.close() }
+        }
+        assertEquals(listOf("STOPPED"), stopped)
+    }
+
+    @Test fun v5UnavailableSnapshotRequestsRetry() {
+        val receiver = FakeReceiver().apply { snapshot = SessionSnapshot.Unavailable }
+        val connection = modernConnection(receiver)
+        try {
+            val result = connection.open({ fail() }) { _, _, _, _ -> fail() }
+            assertEquals(Receiver.RegisterResult.SERVICE_UNAVAILABLE, result)
+        } finally { connection.close() }
+        assertTrue(receiver.listeners.isEmpty())
+    }
+
+    @Test fun callbackDuringSnapshotWinsOverStaleEndedResult() {
+        val receiver = FakeReceiver().apply {
+            snapshot = SessionSnapshot.Ended(Stop("id", StopReason.STOPPED, "player"))
+            duringSnapshot = { listeners.single().onLyric(firstView()) }
+        }
+        val connection = modernConnection(receiver)
+        try {
+            connection.open({ }) { _, _, _, _ -> fail("stale STOP") }
+            assertEquals("first", connection.latestUpdate?.currentLine?.text)
+        } finally { connection.close() }
+    }
+
     private class FakeReceiver : Receiver {
         val listeners = mutableListOf<LyricListener>()
         var first: LyricView? = null
@@ -178,11 +241,22 @@ class SuperLyricProtocolTest {
             }
             return result
         }
-        override fun unregister(listener: LyricListener): Boolean { listeners.remove(listener); return listeners.isEmpty() }
+        var snapshot: SessionSnapshot = SessionSnapshot.Idle
+        var snapshotCalls = 0
+        var duringSnapshot: (() -> Unit)? = null
+        override fun unregister(listener: LyricListener): Receiver.UnregisterResult = when {
+            !listeners.remove(listener) -> Receiver.UnregisterResult.NOT_REGISTERED
+            listeners.isEmpty() -> Receiver.UnregisterResult.DISCONNECTED
+            else -> Receiver.UnregisterResult.REMOVED
+        }
         override fun unregisterAll(): Boolean { unregisterAllCalls++; listeners.clear(); return true }
         override fun isRegistered(listener: LyricListener): Boolean = listener in listeners
-        override fun latest(): LyricView? = first
-        override fun lastStop(): Stop? = null
+        override fun latest(): SessionSnapshot {
+            snapshotCalls++
+            duringSnapshot?.invoke()
+            return snapshot
+        }
+        override fun stats(): Receiver.Stats = error("Unexpected stats query")
     }
 
     private class Version34Service : Binder() {

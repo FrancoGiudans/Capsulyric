@@ -9,6 +9,11 @@ apply(from = rootProject.file("gradle/scripts/versioning.gradle"))
 apply(from = rootProject.file("gradle/scripts/signing.gradle"))
 apply(from = rootProject.file("gradle/scripts/android-app.gradle"))
 
+android.sourceSets {
+    getByName("test").java.srcDir("src/sharedTest/java")
+    getByName("androidTest").java.srcDir("src/sharedTest/java")
+}
+
 // Override license metadata for libraries whose POM/license data is not
 // resolved correctly by aboutlibraries (JitPack artifacts with hashed
 // license ids). Overrides live in app/config/libraries/*.json.

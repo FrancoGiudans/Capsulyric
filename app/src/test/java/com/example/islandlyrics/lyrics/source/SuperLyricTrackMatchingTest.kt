@@ -1,6 +1,6 @@
 package com.example.islandlyrics.lyrics.source
 
-import com.hchen.superlyricapi.LyricView
+import com.example.islandlyrics.lyrics.source.SuperLyricTestFixtures.lyricView
 import com.hchen.superlyricapi.model.Line
 import com.hchen.superlyricapi.model.Lyric
 import org.junit.Assert.*
@@ -10,7 +10,7 @@ class SuperLyricTrackMatchingTest {
     private val publisher = "com.apple.android.music"
     private val track = SuperLyricTrack(publisher, "Zankyosanka", "From THE FIRST TAKE", "1657309956")
 
-    private fun update() = SuperLyricMapper.modern(LyricView(
+    private fun update() = SuperLyricMapper.modern(lyricView(
         Lyric("1657309956", "Zankyosanka - From THE FIRST TAKE", "Aimer", "", 184952,
             listOf(
                 16548L to 22155L, 22165L to 27534L, 27544L to 33263L, 33273L to 38301L,
@@ -20,7 +20,7 @@ class SuperLyricTrackMatchingTest {
                 127540L to 134356L, 137584L to 143915L, 143925L to 148909L,
                 148919L to 155343L, 155353L to 161150L, 161260L to 163264L, 163274L to 164608L
             ).mapIndexed { i, (start, end) -> Line("line $i", start, end) }
-        ), 13, 93731, 1f, null, publisher
+        ), 13, 93731, publisher
     ))
 
     @Test fun reportedFullDocumentMatchesSameIdDespiteRuleSplitTitleAndArtist() {

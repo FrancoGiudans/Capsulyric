@@ -3,7 +3,7 @@
 package com.example.islandlyrics.lyrics.source
 
 import com.example.islandlyrics.lyrics.state.LyricSidecarStore
-import com.hchen.superlyricapi.LyricView
+import com.example.islandlyrics.lyrics.source.SuperLyricTestFixtures.lyricView
 import com.hchen.superlyricapi.SuperLyricData
 import com.hchen.superlyricapi.SuperLyricLine
 import com.hchen.superlyricapi.model.Line
@@ -16,9 +16,9 @@ class SuperLyricSidecarPolicyTest {
     @Test fun switchesFilterLegacyAndV4LineAndFullDocumentWithoutChangingTiming() {
         val legacy = SuperLyricMapper.legacy("player", SuperLyricData()
             .setLyric(SuperLyricLine("text", 1000, 2000).setTranslation("translation").setSecondary("roma")))
-        val modern = SuperLyricMapper.modern(LyricView(Lyric("doc", "title", "artist", "album", 5000,
+        val modern = SuperLyricMapper.modern(lyricView(Lyric("doc", "title", "artist", "album", 5000,
             listOf(Line("text", 1000, 2000, listOf(Word("text", 1000, 2000)), "translation", "roma"))),
-            0, 1500, 1f, null, "player"))
+            0, 1500, "player"))
         for (update in listOf(legacy, modern)) {
             for (translation in listOf(false, true)) for (romanization in listOf(false, true)) {
                 val result = update.withSidecarPolicy(translation, romanization)
