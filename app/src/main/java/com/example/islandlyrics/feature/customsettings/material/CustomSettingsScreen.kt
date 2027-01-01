@@ -56,6 +56,7 @@ import com.example.islandlyrics.ui.theme.material.AppTheme
 import com.example.islandlyrics.ui.theme.material.materialAppColorScheme
 import com.example.islandlyrics.ui.theme.material.materialPageContainerColor
 import com.example.islandlyrics.feature.settings.material.LanguageSelectionDialog
+import com.example.islandlyrics.feature.settings.material.SettingsActionItem
 import com.example.islandlyrics.feature.settings.material.SettingsSwitchItem
 import com.example.islandlyrics.feature.settings.material.SettingsTextItem
 import com.example.islandlyrics.feature.settings.material.SettingsCard
@@ -64,6 +65,8 @@ import com.example.islandlyrics.feature.settings.material.SettingsSectionHeader
 import com.example.islandlyrics.feature.settings.material.MaterialLookingForOtherSettings
 import com.example.islandlyrics.feature.settings.material.MaterialOtherSettingLink
 import com.example.islandlyrics.feature.main.MainActivity
+import com.example.islandlyrics.feature.main.miuix.MiuixHomeColorPreferences
+import com.example.islandlyrics.feature.mediacontrol.miuix.MediaControlColorSource
 import com.example.islandlyrics.ui.overlay.model.SecondaryTextMode
 import com.example.islandlyrics.feature.customsettings.CustomSettingsAction
 import com.example.islandlyrics.feature.customsettings.RightManualLimitSetting
@@ -96,6 +99,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.rounded.FormatColorText
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -111,6 +117,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -2046,13 +2053,56 @@ fun CustomSettingsScreen(
                             SettingsSectionHeader(
                                 text = stringResource(R.string.settings_personalization_content_header)
                             )
+                            val homeColors = MiuixHomeColorPreferences.observe(prefs)
                             SettingsCard {
-                                SettingsTextItem(
+                                SettingsActionItem(
                                     title = stringResource(R.string.settings_home_lyric_preview_title),
-                                    value = homeLyricPreviewDisplayModes.labelForHomeLyricPreview(),
+                                    icon = Icons.Rounded.Lyrics,
+                                    summary = stringResource(
+                                        R.string.settings_home_lyric_preview_summary_fmt,
+                                        homeLyricPreviewDisplayModes.labelForHomeLyricPreview()
+                                    ),
                                     modifier = settingModifier("key_home_lyric_preview"),
                                     onClick = { showHomeLyricPreviewDialog = true }
                                 )
+                                SettingsCardDivider()
+                                SettingsSwitchItem(
+                                    title = stringResource(R.string.settings_home_lyric_color),
+                                    subtitle = stringResource(R.string.settings_home_lyric_color_desc),
+                                    icon = Icons.Rounded.FormatColorText,
+                                    modifier = settingModifier("key_home_lyric_color"),
+                                    checked = homeColors.lyricColorEnabled,
+                                    onCheckedChange = { MiuixHomeColorPreferences.setLyricColorEnabled(prefs, it) },
+                                )
+                                if (homeColors.lyricColorEnabled) {
+                                    HomeColorSource(
+                                        title = stringResource(R.string.settings_media_control_lyric_color_source),
+                                        customTitle = stringResource(R.string.settings_media_control_lyric_custom_color),
+                                        source = homeColors.lyricColorSource,
+                                        customColor = homeColors.lyricCustomColor,
+                                        onSourceChange = { MiuixHomeColorPreferences.setLyricColorSource(prefs, it) },
+                                        onColorChange = { MiuixHomeColorPreferences.setLyricCustomColor(prefs, it) },
+                                    )
+                                }
+                                SettingsCardDivider()
+                                SettingsSwitchItem(
+                                    title = stringResource(R.string.settings_home_progress_color),
+                                    subtitle = stringResource(R.string.settings_home_progress_color_desc),
+                                    icon = Icons.Rounded.GraphicEq,
+                                    modifier = settingModifier("key_home_progress_color"),
+                                    checked = homeColors.progressColorEnabled,
+                                    onCheckedChange = { MiuixHomeColorPreferences.setProgressColorEnabled(prefs, it) },
+                                )
+                                if (homeColors.progressColorEnabled) {
+                                    HomeColorSource(
+                                        title = stringResource(R.string.settings_media_control_progress_color_source),
+                                        customTitle = stringResource(R.string.settings_media_control_progress_custom_color),
+                                        source = homeColors.progressColorSource,
+                                        customColor = homeColors.progressCustomColor,
+                                        onSourceChange = { MiuixHomeColorPreferences.setProgressColorSource(prefs, it) },
+                                        onColorChange = { MiuixHomeColorPreferences.setProgressCustomColor(prefs, it) },
+                                    )
+                                }
                             }
                         }
                         CustomSettingsTab.DESKTOP_LYRICS -> {
@@ -2317,6 +2367,81 @@ fun CustomSettingsScreen(
             }
 
         }
+    }
+}
+
+@Composable
+private fun HomeColorSource(
+    title: String,
+    customTitle: String,
+    source: String,
+    customColor: Int,
+    onSourceChange: (String) -> Unit,
+    onColorChange: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val options = remember {
+        listOf(
+            Triple(
+                MediaControlColorSource.ALBUM_ART_SMART,
+                R.string.settings_super_island_color_source_album_art_smart,
+                R.string.settings_media_control_color_source_smart_desc,
+            ),
+            Triple(
+                MediaControlColorSource.ALBUM_ART,
+                R.string.settings_super_island_color_source_album_art,
+                R.string.settings_super_island_color_source_album_art_desc,
+            ),
+            Triple(
+                MediaControlColorSource.CUSTOM,
+                R.string.settings_super_island_color_source_custom,
+                R.string.settings_super_island_color_source_custom_desc,
+            ),
+        )
+    }
+    val selected = options.first { it.first == source }
+    Box {
+        SettingsTextItem(
+            title = title,
+            value = stringResource(selected.second),
+            onClick = { expanded = true },
+        )
+        MaterialBlurDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { (value, label, description) ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(label), fontWeight = if (source == value) FontWeight.Bold else FontWeight.Normal)
+                            Text(stringResource(description), style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSourceChange(value)
+                    },
+                )
+            }
+        }
+    }
+    if (source == MediaControlColorSource.CUSTOM) {
+        var draft by remember(customColor) { mutableStateOf<Color?>(null) }
+        MaterialEditableColorSection(
+            title = customTitle,
+            color = draft ?: Color(customColor),
+            isEditing = draft != null,
+            defaultActionText = stringResource(R.string.settings_color_default),
+            onStartEditing = { draft = Color(customColor) },
+            onColorChanged = { draft = it },
+            onApply = {
+                draft?.let { onColorChange(it.toArgb()) }
+                draft = null
+            },
+            onCancel = { draft = null },
+            onUseDefault = {
+                onColorChange(MediaControlColorSource.DEFAULT_CUSTOM_COLOR)
+                draft = null
+            },
+        )
     }
 }
 
