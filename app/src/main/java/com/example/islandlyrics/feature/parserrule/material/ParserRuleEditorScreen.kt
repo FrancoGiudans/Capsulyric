@@ -111,6 +111,7 @@ import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.feature.parserrule.ParserRuleEditorState
 import com.example.islandlyrics.feature.parserrule.ParserRuleSourceConfigActivity
 import com.example.islandlyrics.feature.parserrule.ParserRuleSourceConfigType
+import com.example.islandlyrics.feature.parserrule.superLyricMigrationDescription
 import com.example.islandlyrics.feature.parserrule.toEditorState
 import com.example.islandlyrics.feature.parserrule.toRule
 import com.example.islandlyrics.feature.parserrule.withSourceSettingsFrom
@@ -701,7 +702,7 @@ fun MaterialSuperLyricSourceConfigPage(
         }
         MaterialSourceNotice(
             title = stringResource(R.string.parser_superlyric_migration_title),
-            description = stringResource(R.string.parser_superlyric_migration_desc),
+            description = superLyricMigrationDescription(),
             url = "https://github.com/HChenX/SuperLyricX"
         )
         Spacer(modifier = Modifier.height(24.dp))

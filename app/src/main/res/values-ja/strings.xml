@@ -373,6 +373,7 @@
     <string name="parser_online_conflict_disable_notify">通知歌詞をオフにする</string>
     <string name="parser_super_lyric">SuperLyric API</string>
     <string name="parser_superlyric_migration_title">SuperLyricX への移行</string>
+    <string name="parser_superlyric_module_conflict">両方のモジュールがインストールされています。サービスの競合を避けるため、先に LSPosed で旧版の SuperLyric を無効にし、SuperLyricX を有効にしてから端末を再起動してください。</string>
     <string name="parser_superlyric_migration_desc">SuperLyricX のリリースに伴い、SuperLyric はまもなく更新が終了し、アーカイブされます。SuperLyric をお使いの方は、お早めに SuperLyricX へ移行してください。タップするとプロジェクトページが開きます。</string>
     <string name="parser_super_lyric_desc_short">SuperLyric の歌詞とタイミングを受信</string>
     <string name="parser_lgetter_lyric">Lyric Getter API</string>

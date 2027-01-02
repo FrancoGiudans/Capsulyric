@@ -14,6 +14,8 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <queries>
+        <package android:name="com.hchen.superlyric" />
+        <package android:name="com.hchen.superlyricx" />
         <!-- Query launcher activities of other apps for "Open Playing App" click action -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

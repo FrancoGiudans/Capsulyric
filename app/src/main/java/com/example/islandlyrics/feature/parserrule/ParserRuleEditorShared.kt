@@ -22,6 +22,12 @@
 
 package com.example.islandlyrics.feature.parserrule
 
+import android.content.pm.PackageManager
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.example.islandlyrics.R
 import com.example.islandlyrics.rules.FieldOrder
 import com.example.islandlyrics.rules.ParserRule
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
@@ -31,6 +37,28 @@ enum class ParserRuleSourceConfigType {
     ONLINE,
     SUPER_LYRIC,
     LYRICON
+}
+
+@Composable
+internal fun superLyricMigrationDescription(): String {
+    val packageManager = LocalContext.current.packageManager
+    val bothInstalled = remember(packageManager) {
+        packageManager.isAppInstalled("com.hchen.superlyric") &&
+            packageManager.isAppInstalled("com.hchen.superlyricx")
+    }
+    val description = stringResource(R.string.parser_superlyric_migration_desc)
+    return if (bothInstalled) {
+        "$description\n\n${stringResource(R.string.parser_superlyric_module_conflict)}"
+    } else {
+        description
+    }
+}
+
+private fun PackageManager.isAppInstalled(packageName: String): Boolean = try {
+    getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+    true
+} catch (_: PackageManager.NameNotFoundException) {
+    false
 }
 
 data class ParserRuleEditorState(

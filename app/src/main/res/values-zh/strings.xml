@@ -373,6 +373,7 @@
     <string name="parser_online_conflict_disable_notify">关闭媒体通知歌词</string>
     <string name="parser_super_lyric">SuperLyric API</string>
     <string name="parser_superlyric_migration_title">请切换至 SuperLyricX</string>
+    <string name="parser_superlyric_module_conflict">检测到两个模块均已安装。为避免服务冲突，请先在 LSPosed 停用旧 SuperLyric，再启用 SuperLyricX 并重启设备。</string>
     <string name="parser_superlyric_migration_desc">因 SuperLyricX 发布，SuperLyric 进入生命倒计时，将在不久后停更并归档。请正在使用 SuperLyric 的用户尽快切换为 SuperLyricX。点击前往项目页面。</string>
     <string name="parser_super_lyric_desc_short">接收 SuperLyric 歌词与时间数据</string>
     <string name="parser_lgetter_lyric">Lyric Getter API</string>
