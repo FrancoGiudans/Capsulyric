@@ -30,8 +30,9 @@ import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.state.LyricRepository
 import com.example.islandlyrics.rules.ParserRuleHelper
 import com.hchen.superlyricapi.Receiver
+import java.util.concurrent.Executors
 
-/** Receives v4 documents or frozen legacy line callbacks; MediaSession owns playback. */
+/** Receives SuperLyric documents and legacy lines. MediaSession owns playback. */
 class SuperLyricSource(
     private val context: Context,
     private val onlineLyricSource: OnlineLyricSource
@@ -66,11 +67,28 @@ class SuperLyricSource(
                 stop()
                 return
             }
-            if (registered && runCatching { connection?.isAlive() == true }.getOrDefault(false)) {
-                mainHandler.postDelayed(this, HEALTH_CHECK_MS)
+            val client = connection
+            if (!registered || client == null) {
+                connect()
                 return
             }
-            connect()
+            worker.execute {
+                val alive = runCatching { client.isAlive() }.getOrDefault(false)
+                mainHandler.post {
+                    if (client !== connection || !session.running) return@post
+                    if (alive) {
+                        val stats = client.stats
+                        val repo = LyricRepository.getInstance()
+                        val debug = repo.liveSuperLyricDebug.value
+                        if (debug != null && stats != null && debug.receiverStats != stats) {
+                            repo.updateSuperLyricDebug(debug.copy(receiverStats = stats))
+                        }
+                        mainHandler.postDelayed(this, HEALTH_CHECK_MS)
+                    } else {
+                        connect()
+                    }
+                }
+            }
         }
     }
 
@@ -105,17 +123,28 @@ class SuperLyricSource(
         closeConnection()
         legacyLineState.reset()
         val token = session.begin()
-        val client = SuperLyricConnection()
+        val client = SuperLyricConnection(callbacks = worker)
         connection = client
+        worker.execute {
+            val result = register(client, token)
+            mainHandler.post {
+                if (connection === client && session.running) finishRegistration(client, result)
+            }
+        }
+    }
+
+    private fun register(client: SuperLyricConnection, token: Long): Receiver.RegisterResult {
+        // Queue even synchronous Binder callbacks behind the registration result.
+        fun postEvent(event: () -> Unit) = worker.execute { mainHandler.post { event() } }
         val result = try {
             client.open(
                 onLyric = { update ->
                     val observed = currentTrack()
-                    mainHandler.post { receive(update, token, observed) }
+                    postEvent { receive(update, token, observed) }
                 },
                 onStop = { publisher, id, reason, traceId ->
                     val observed = currentTrack()
-                    mainHandler.post { receiveStop(publisher, id, reason, token, observed, traceId) }
+                    postEvent { receiveStop(publisher, id, reason, token, observed, traceId) }
                 }
             )
         } catch (error: SecurityException) {
@@ -125,8 +154,12 @@ class SuperLyricSource(
             AppLogger.getInstance().w(TAG, "SuperLyric registration unavailable: ${error.message}")
             Receiver.RegisterResult.SERVICE_UNAVAILABLE
         }
+        return result
+    }
+
+    private fun finishRegistration(client: SuperLyricConnection, result: Receiver.RegisterResult) {
         registrationResult = result.name
-        registered = result == Receiver.RegisterResult.OK
+        registered = result == Receiver.RegisterResult.OK || result == Receiver.RegisterResult.UNCONFIRMED
         publishDebug(client.latestUpdate, if (registered) null else "registration: ${result.name}")
         if (registered) {
             retryDelayMs = INITIAL_RETRY_MS
@@ -146,12 +179,14 @@ class SuperLyricSource(
 
     private fun closeConnection() {
         registered = false
-        val old = connection
+        val old = connection ?: return
         connection = null
-        try {
-            old?.close()
-        } catch (error: Exception) {
-            AppLogger.getInstance().w(TAG, "SuperLyric unregister failed: ${error.message}")
+        worker.execute {
+            try {
+                old.close()?.let { AppLogger.getInstance().d(TAG, "SuperLyric unregister: $it") }
+            } catch (error: Exception) {
+                AppLogger.getInstance().w(TAG, "SuperLyric unregister failed: ${error.message}")
+            }
         }
     }
 
@@ -271,6 +306,8 @@ class SuperLyricSource(
             mode = update?.mode ?: connection?.mode ?: "unavailable",
             registrationResult = registrationResult,
             serverApiVersion = connection?.apiVersion,
+            receiverStats = connection?.stats,
+            capturedAtMs = update?.capturedAtMs,
             documentId = update?.documentId ?: lastDocumentId,
             lineCount = update?.lines?.size ?: 0,
             currentIndex = update?.index ?: -1,
@@ -311,6 +348,7 @@ class SuperLyricSource(
     }
 
     companion object {
+        private val worker = Executors.newSingleThreadExecutor { Thread(it, "SuperLyric-IPC") }
         private const val TAG = "SuperLyricSource"
         private const val API_PATH = "SuperLyric"
         private const val INITIAL_RETRY_MS = 5_000L

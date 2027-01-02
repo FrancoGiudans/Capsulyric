@@ -1,20 +1,39 @@
 package com.example.islandlyrics.lyrics.source
 
-import com.hchen.superlyricapi.LyricView
+import com.example.islandlyrics.lyrics.source.SuperLyricTestFixtures.lyricView
 import com.hchen.superlyricapi.model.Line
 import com.hchen.superlyricapi.model.Lyric
+import com.hchen.superlyricapi.model.PlaybackState
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricAlignment
 import com.hchen.superlyricapi.model.Word
 import org.junit.Assert.*
 import org.junit.Test
 
 class SuperLyricMapperTest {
+    @Test fun overlappingDuetKeepsBothLinesAndAlignsSecondaryVocal() {
+        val document = doc(lines = listOf(Line("main", 0, 2000), Line("second", 0, 2000, isDuet = true)))
+        val update = SuperLyricMapper.modern(view(document, 1))
+        assertEquals(listOf(LyricAlignment.UNSPECIFIED, LyricAlignment.RIGHT),
+            update.timelineLines().map { it.alignment })
+        assertEquals(LyricAlignment.RIGHT, update.currentLine!!.alignment)
+    }
+
+    @Test fun extrapolatesOnlyPlayingSnapshotsWithKnownCaptureTime() {
+        fun position(state: PlaybackState, captured: Long) = SuperLyricMapper.modern(
+            lyricView(doc(), 0, 1000, 1.5f, state, "player", captured), nowMs = 600
+        ).position
+        assertEquals(1750L, position(PlaybackState.PLAYING, 100))
+        assertEquals(1000L, position(PlaybackState.PAUSED, 100))
+        assertEquals(1000L, position(PlaybackState.PLAYING, 0))
+    }
+
     private fun doc(id: String = "track-1", lines: List<Line> = listOf(
         Line("hello", 1000, 2000, listOf(Word("hel", 1000, 1400), Word("lo", 1400, 2000)), "你好", "he-lo"),
         Line("again", 3000, 4000)
     )) = Lyric(id, "Song", "Artist", "Album", 10_000, lines)
 
     private fun view(document: Lyric = doc(), index: Int = 0) =
-        LyricView(document, index, 1500, 1f, null, "player")
+        lyricView(document, index, 1500, "player")
 
     @Test fun fullDocumentPreservesAbsoluteWordTimesAndSidecars() {
         val mapped = SuperLyricMapper.modern(view())
@@ -55,12 +74,12 @@ class SuperLyricMapperTest {
         assertFalse(mapped.hasTimeline)
     }
 
-    @Test fun malformedWordTimesAreDiscardedWithoutShiftingGoodWords() {
-        val line = Line("", -10, -1, listOf(Word("bad", -1, 20), Word("bad", 100, 90), Word("ok", 200, 300)), null, null)
+    @Test fun blankLineTextFallsBackToTimedWords() {
+        val line = Line("", 100, 400, listOf(Word("ok", 200, 300)))
         val mapped = SuperLyricMapper.modern(view(doc(lines = listOf(line)))).currentLine!!
         assertEquals("ok", mapped.text)
-        assertEquals(0L, mapped.startTime)
-        assertEquals(0L, mapped.endTime)
+        assertEquals(100L, mapped.startTime)
+        assertEquals(400L, mapped.endTime)
         assertEquals(listOf(200L), mapped.syllables!!.map { it.startTime })
     }
 

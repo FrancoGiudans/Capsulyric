@@ -80,6 +80,7 @@ internal object SuperLyricTraceFormat {
         field("publisher", view.publisher)
         field("index", view.index)
         field("position", view.position)
+        field("capturedAtMs", view.capturedAtMs)
         field("speed", view.speed)
         field("state", view.state?.name)
         field("lyric.id", view.lyric.id)
@@ -96,6 +97,7 @@ internal object SuperLyricTraceFormat {
             field("$path.end", row.end)
             field("$path.translation", row.translation)
             field("$path.phonetic", row.phonetic)
+            field("$path.isDuet", row.isDuet)
             field("$path.words.count", row.words?.size)
             row.words?.forEachIndexed { j, word ->
                 if (full) return@dump
@@ -156,6 +158,7 @@ internal object SuperLyricTraceFormat {
         })
         field("index", update.index)
         field("position", update.position)
+        field("capturedAtMs", update.capturedAtMs)
         field("speed", update.speed)
         field("playbackState", update.playbackState)
         field("translation", update.translation)
@@ -207,6 +210,7 @@ internal object SuperLyricTraceFormat {
             field("$path.endTime", row.endTime)
             field("$path.translation", row.translation)
             field("$path.roma", row.roma)
+            field("$path.alignment", row.alignment)
             field("$path.syllables.count", row.syllables?.size)
             row.syllables?.forEachIndexed { i, word ->
                 if (full) return

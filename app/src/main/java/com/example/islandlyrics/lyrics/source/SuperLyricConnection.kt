@@ -3,19 +3,26 @@
 package com.example.islandlyrics.lyrics.source
 
 import android.os.IBinder
+import android.os.SystemClock
 import com.hchen.superlyricapi.ISuperLyricManager
 import com.hchen.superlyricapi.ISuperLyricReceiver
 import com.hchen.superlyricapi.LyricListener
 import com.hchen.superlyricapi.LyricView
 import com.hchen.superlyricapi.Receiver
+import com.hchen.superlyricapi.SessionSnapshot
 import com.hchen.superlyricapi.SuperLyric
 import com.hchen.superlyricapi.SuperLyricData
 import com.hchen.superlyricapi.model.Stop
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** One mutually exclusive connection: v4 Receiver or the frozen 3.x AIDL. */
+/** Modern Receiver or direct 3.x AIDL for partial lines and separate sidecars. */
 internal class SuperLyricConnection(
     private val findService: (String) -> IBinder? = ::findSuperLyricService,
-    private val receiver: Receiver = SuperLyric.receiver()
+    private val receiver: Receiver = SuperLyric.receiver(),
+    private val status: () -> SuperLyric.ServiceStatus = SuperLyric::status,
+    private val version: () -> Int = SuperLyric::serverApiVersion,
+    private val callbacks: Executor = Executor { it.run() }
 ) {
     private var binder: IBinder? = null
     private var manager: ISuperLyricManager? = null
@@ -29,6 +36,7 @@ internal class SuperLyricConnection(
         private set
     var apiVersion: Int? = null
         private set
+    val stats: Receiver.Stats? get() = modernListener?.let { receiver.stats() }
 
     fun open(
         onLyric: (SuperLyricUpdate) -> Unit,
@@ -37,21 +45,46 @@ internal class SuperLyricConnection(
         check(binder == null) { "Connection already opened" }
         val modern = findService(V4_SERVICE)?.takeIf { it.isBinderAlive }
         if (modern != null) {
-            mode = "v4"
+            val service = status()
+            mode = service.name.lowercase()
+            when (service) {
+                SuperLyric.ServiceStatus.DENIED -> return Receiver.RegisterResult.REJECTED
+                SuperLyric.ServiceStatus.UNAVAILABLE -> return Receiver.RegisterResult.SERVICE_UNAVAILABLE
+                else -> Unit
+            }
+            apiVersion = version()
             binder = modern
+            val received = AtomicBoolean()
             val listener = object : LyricListener {
-                override fun onLyric(view: LyricView) {
-                    deliver({ SuperLyricTraceFormat.modern(view) }, { mapper.map(view) }, onLyric)
+                @Synchronized override fun onLyric(view: LyricView) {
+                    received.set(true)
+                    callbacks.execute {
+                        deliver({ SuperLyricTraceFormat.modern(view) },
+                            { mapper.map(view, mode, SystemClock.elapsedRealtime()) }, onLyric)
+                    }
                 }
-                override fun onStop(stop: Stop) {
-                    stopped(stop.publisher, stop.id, stop.reason?.name ?: "UNKNOWN",
-                        { SuperLyricTraceFormat.stop(stop.publisher, stop.id, stop.reason?.name) }, onStop)
+                @Synchronized override fun onStop(stop: Stop) {
+                    received.set(true)
+                    callbacks.execute {
+                        stopped(stop.publisher, stop.id, stop.reason?.name ?: "UNKNOWN",
+                            { SuperLyricTraceFormat.stop(stop.publisher, stop.id, stop.reason?.name) }, onStop)
+                    }
                 }
             }
             modernListener = listener
             val result = receiver.register(listener)
-            if (result == Receiver.RegisterResult.OK) {
-                apiVersion = runCatching { SuperLyric.serverApiVersion() }.getOrNull()
+            // Registration normally pushes a frame. Pull once only if no callback arrived.
+            if (result == Receiver.RegisterResult.OK && !received.get()) {
+                val snapshot = receiver.latest()
+                synchronized(listener) {
+                    if (received.get()) return result
+                    when (snapshot) {
+                        is SessionSnapshot.Active -> listener.onLyric(snapshot.view)
+                        is SessionSnapshot.Ended -> listener.onStop(snapshot.stop)
+                        SessionSnapshot.Idle -> Unit
+                        SessionSnapshot.Unavailable -> return Receiver.RegisterResult.SERVICE_UNAVAILABLE
+                    }
+                }
             }
             return result
         }
@@ -76,7 +109,7 @@ internal class SuperLyricConnection(
         legacyListener = listener
         // Do not call getLatestLyric/getServerApiVersion: neither exists in 3.4.
         api.registerReceiver(listener)
-        return Receiver.RegisterResult.OK
+        return Receiver.RegisterResult.UNCONFIRMED
     }
 
     private fun deliver(raw: () -> String, build: () -> SuperLyricUpdate, listener: (SuperLyricUpdate) -> Unit) {
@@ -97,7 +130,11 @@ internal class SuperLyricConnection(
                         listener: (String?, String?, String, Long?) -> Unit) {
         synchronized(mapper) {
             if (closed) return
-            latestUpdate = null
+            val previous = latestUpdate
+            if ((publisher.isNullOrBlank() || previous?.publisher.isNullOrBlank() || previous?.publisher == publisher) &&
+                (id.isNullOrBlank() || previous?.documentId.isNullOrBlank() || previous?.documentId == id)) {
+                latestUpdate = null
+            }
             val trace = SuperLyricTrace.begin(mode, "STOP", raw)
             SuperLyricTrace.decoded(trace) { SuperLyricTraceFormat.stop(publisher, id, reason) }
             listener(publisher, id, reason, trace)
@@ -108,15 +145,17 @@ internal class SuperLyricConnection(
         val current = binder ?: return false
         if (!current.isBinderAlive) return false
         val modern = findService(V4_SERVICE)?.takeIf { it.isBinderAlive }
-        return if (mode == "v4") modern == current
+        val listener = modernListener
+        return if (listener != null) modern == current && receiver.isRegistered(listener)
         else modern == null && findService(LEGACY_SERVICE) == current
     }
 
-    fun close() {
+    fun close(): Receiver.UnregisterResult? {
         closed = true
         try {
-            modernListener?.let { receiver.unregister(it) }
+            val result = modernListener?.let { receiver.unregister(it) }
             legacyListener?.let { manager?.unregisterReceiver(it) }
+            return result
         } finally {
             modernListener = null
             legacyListener = null

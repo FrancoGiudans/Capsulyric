@@ -1,5 +1,6 @@
 package com.example.islandlyrics.lyrics.source
 
+import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricAlignment
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.LyricLine
 import com.example.islandlyrics.lyrics.online.OnlineLyricFetcher.SyllableInfo
 import com.hchen.superlyricapi.LyricView
@@ -20,7 +21,8 @@ internal data class SuperLyricUpdate(
     val position: Long? = null,
     val speed: Float? = null,
     val playbackState: String? = null,
-    val traceId: Long? = null
+    val traceId: Long? = null,
+    val capturedAtMs: Long? = null
 ) {
     val hasFullTimeline: Boolean get() = lines.orEmpty().any { it.hasTiming() }
     val hasTimeline: Boolean get() = hasFullTimeline || currentLine?.hasTiming() == true
@@ -57,18 +59,25 @@ internal data class SuperLyricTrack(
 )
 
 internal object SuperLyricMapper {
-    fun modern(view: LyricView, cachedLines: List<LyricLine>? = null): SuperLyricUpdate {
+    fun modern(
+        view: LyricView,
+        cachedLines: List<LyricLine>? = null,
+        mode: String = "v5",
+        nowMs: Long = view.capturedAtMs
+    ): SuperLyricUpdate {
         fun map(value: com.hchen.superlyricapi.model.Line) = normalizeLine(
             value.text, value.start, value.end,
             value.words?.map { SyllableInfo(it.start, it.end, it.text) },
-            value.translation, value.phonetic
+            value.translation, value.phonetic,
+            if (value.isDuet) LyricAlignment.RIGHT else LyricAlignment.UNSPECIFIED
         )
-        val current = view.line?.let(::map)
+        val lines = cachedLines ?: view.lyric.lines.map(::map)
+        val current = lines.getOrNull(view.index)
         return SuperLyricUpdate(
             view.publisher, view.lyric.title, view.lyric.artist, view.lyric.id,
-            cachedLines ?: view.lyric.lines.map(::map).sortedBy { it.startTime }, current, view.index,
-            current?.translation, current?.roma, "v4", view.position, view.speed,
-            view.state?.name
+            lines, current, view.index,
+            current?.translation, current?.roma, mode, view.positionAt(nowMs), view.speed,
+            view.state?.name, capturedAtMs = view.capturedAtMs
         )
     }
 
@@ -120,7 +129,7 @@ internal object SuperLyricMapper {
 
     private fun normalizeLine(
         text: String, start: Long, end: Long, words: List<SyllableInfo>?,
-        translation: String?, roma: String?
+        translation: String?, roma: String?, alignment: LyricAlignment = LyricAlignment.UNSPECIFIED
     ): LyricLine {
         val validWords = words?.filter { it.startTime >= 0 && it.endTime >= it.startTime }
             ?.sortedBy { it.startTime }?.takeIf { it.isNotEmpty() }
@@ -128,7 +137,7 @@ internal object SuperLyricMapper {
         return LyricLine(
             safeStart, end.coerceAtLeast(safeStart),
             text.ifBlank { validWords.orEmpty().joinToString("") { it.text } },
-            validWords, translation?.takeIf { it.isNotBlank() }, roma?.takeIf { it.isNotBlank() }
+            validWords, translation?.takeIf { it.isNotBlank() }, roma?.takeIf { it.isNotBlank() }, alignment
         )
     }
 
@@ -186,8 +195,8 @@ internal class SuperLyricLegacyLineState {
 internal class SuperLyricDocumentMapper {
     private var document: com.hchen.superlyricapi.model.Lyric? = null
     private var lines: List<LyricLine>? = null
-    fun map(view: LyricView): SuperLyricUpdate {
-        val update = SuperLyricMapper.modern(view, lines.takeIf { document === view.lyric })
+    fun map(view: LyricView, mode: String = "v5", nowMs: Long = view.capturedAtMs): SuperLyricUpdate {
+        val update = SuperLyricMapper.modern(view, lines.takeIf { document === view.lyric }, mode, nowMs)
         document = view.lyric
         lines = update.lines
         return update

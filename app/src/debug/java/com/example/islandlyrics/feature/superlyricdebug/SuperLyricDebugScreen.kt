@@ -93,7 +93,7 @@ internal fun SuperLyricDebugScreen(onBack: () -> Unit, model: SuperLyricDebugVie
         ) {
             item {
                 Text(HELP, style = MaterialTheme.typography.bodyMedium)
-                Text("连接: ${status?.mode ?: "未知"} · 注册: ${status?.registrationResult ?: "等待状态"} · API: ${status?.serverApiVersion ?: "未知"}")
+                Text(connectionSummary(status))
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,7 +148,7 @@ internal fun MiuixSuperLyricDebugScreen(onBack: () -> Unit, model: SuperLyricDeb
             item {
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MiuixText(HELP, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceSecondary)
-                    MiuixText("连接: ${status?.mode ?: "未知"} · 注册: ${status?.registrationResult ?: "等待状态"} · API: ${status?.serverApiVersion ?: "未知"}", style = MiuixTheme.textStyles.body2)
+                    MiuixText(connectionSummary(status), style = MiuixTheme.textStyles.body2)
                 }
             }
             item {
@@ -174,4 +174,15 @@ internal fun MiuixSuperLyricDebugScreen(onBack: () -> Unit, model: SuperLyricDeb
             }
         }
     }
+}
+
+private fun connectionSummary(info: LyricRepository.SuperLyricDebugInfo?) = buildString {
+    append("连接 ${info?.mode ?: "未知"} · 注册 ${info?.registrationResult ?: "等待状态"} · API ${info?.serverApiVersion ?: "未知"}")
+    info?.receiverStats?.let {
+        append("\n已投递 ${it.delivered} · 已丢弃 ${it.dropped}")
+        it.lastDrop?.let { reason -> append(" · 最近丢弃原因 $reason") }
+        if (it.lastDeliveryAtMs > 0) append("\n最近投递时间（开机后毫秒）${it.lastDeliveryAtMs}")
+    }
+    info?.position?.let { append("\n接收时进度 $it ms") }
+    info?.stopReason?.let { append("\n停止原因 $it") }
 }

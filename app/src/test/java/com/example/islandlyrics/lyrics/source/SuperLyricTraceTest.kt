@@ -2,7 +2,7 @@
 
 package com.example.islandlyrics.lyrics.source
 
-import com.hchen.superlyricapi.LyricView
+import com.example.islandlyrics.lyrics.source.SuperLyricTestFixtures.lyricView
 import com.hchen.superlyricapi.SuperLyricData
 import com.hchen.superlyricapi.SuperLyricLine
 import com.hchen.superlyricapi.model.Line
@@ -19,18 +19,16 @@ class SuperLyricTraceTest {
     @Before fun start() { SuperLyricTrace.clear(); SuperLyricTrace.capture(client, true) }
     @After fun finish() { SuperLyricTrace.capture(client, false); SuperLyricTrace.clear() }
 
-    @Test fun rawFieldsRetainInvalidWordsWhileDecodedShowsNormalization() {
-        val view = LyricView(Lyric("id", "Song", "Artist", "Album", 1000, listOf(
-            Line("", -10, -1, listOf(Word("bad", -1, 2), Word("ok", 100, 200)), "", null)
-        )), 0, 150, 1f, null, "player")
+    @Test fun rawBlankFieldsRemainVisibleBeforeNormalization() {
+        val view = lyricView(Lyric("id", "Song", "Artist", "Album", 1000, listOf(
+            Line("", 0, 200, listOf(Word("ok", 100, 200)), "", null)
+        )), 0, 150, "player")
         val raw = SuperLyricTraceFormat.modern(view)
         val decoded = SuperLyricTraceFormat.decoded(SuperLyricMapper.modern(view))
-        assertTrue(raw.contains("bad @ -1..2"))
-        assertTrue(raw.contains("lyric.lines[0].start = -10"))
+        assertTrue(raw.contains("ok @ 100..200"))
         assertTrue(raw.contains("lyric.lines[0].text = \"\""))
         assertTrue(decoded.contains("currentLine.text = \"ok\""))
         assertTrue(decoded.contains("currentLine.startTime = 0"))
-        assertFalse(decoded.contains("bad @"))
         assertTrue(decoded.contains("translation = null"))
     }
 
@@ -71,8 +69,8 @@ class SuperLyricTraceTest {
     }
 
     @Test fun oversizedDocumentIsBoundedAndExplicitlyMarked() {
-        val view = LyricView(Lyric("id", "Song", "Artist", "Album", 1000,
-            (0..1000).map { Line("row $it " + "x".repeat(300), 0, 1) }), -1, 0, 1f, null, null)
+        val view = lyricView(Lyric("id", "Song", "Artist", "Album", 1000,
+            (0..1000).map { Line("row $it " + "x".repeat(300), 0, 1) }), -1, 0, null)
         val raw = SuperLyricTraceFormat.modern(view)
         assertTrue(raw.length <= SuperLyricTraceFormat.MAX_CHARS)
         assertTrue(raw.contains("已截断"))

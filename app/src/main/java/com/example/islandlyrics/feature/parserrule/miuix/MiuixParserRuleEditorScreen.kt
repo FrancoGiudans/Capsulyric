@@ -59,6 +59,7 @@ import com.example.islandlyrics.rules.ParserRuleHelper
 import com.example.islandlyrics.lyrics.online.provider.OnlineLyricProvider
 import com.example.islandlyrics.feature.parserrule.ParserRuleEditorState
 import com.example.islandlyrics.feature.parserrule.ParserRuleSourceConfigType
+import com.example.islandlyrics.feature.parserrule.superLyricMigrationDescription
 import com.example.islandlyrics.feature.parserrule.toEditorState
 import com.example.islandlyrics.feature.parserrule.toRule
 import com.example.islandlyrics.feature.parserrule.withSourceSettingsFrom
@@ -806,6 +807,11 @@ fun MiuixSuperLyricSourceConfigPage(
                 onCheckedChange = { onStateChange(state.copy(receiveSuperLyricRomanization = it)) }
             )
         }
+        MiuixSourceNotice(
+            title = stringResource(R.string.parser_superlyric_migration_title),
+            description = superLyricMigrationDescription(),
+            url = "https://github.com/HChenX/SuperLyricX"
+        )
     }
 }
 
@@ -815,7 +821,6 @@ fun MiuixLyriconSourceConfigPage(
     onStateChange: (ParserRuleEditorState) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     Column(modifier = modifier) {
         Spacer(modifier = Modifier.height(12.dp))
         Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -832,24 +837,29 @@ fun MiuixLyriconSourceConfigPage(
                 onCheckedChange = { onStateChange(state.copy(receiveLyriconRomanization = it)) }
             )
         }
-        Spacer(modifier = Modifier.height(12.dp))
-        Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            SuperArrow(
-                title = stringResource(R.string.parser_lyricon_core_service_title),
-                summary = stringResource(R.string.parser_lyricon_core_service_desc),
-                onClick = {
-                    try {
-                        context.startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/tomakino/lyricon/releases/tag/core")
-                            )
-                        )
-                    } catch (_: Exception) {
-                    }
+        MiuixSourceNotice(
+            title = stringResource(R.string.parser_lyricon_core_service_title),
+            description = stringResource(R.string.parser_lyricon_core_service_desc),
+            url = "https://github.com/tomakino/lyricon/releases/tag/core"
+        )
+    }
+}
+
+@Composable
+private fun MiuixSourceNotice(title: String, description: String, url: String) {
+    val context = LocalContext.current
+    Spacer(modifier = Modifier.height(12.dp))
+    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        SuperArrow(
+            title = title,
+            summary = description,
+            onClick = {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: android.content.ActivityNotFoundException) {
                 }
-            )
-        }
+            }
+        )
     }
 }
 

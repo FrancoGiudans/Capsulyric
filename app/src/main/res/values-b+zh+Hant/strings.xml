@@ -372,6 +372,9 @@
     <string name="parser_source_config_title">歌詞來源設定</string>
     <string name="parser_online_conflict_disable_notify">關閉通知歌詞</string>
     <string name="parser_super_lyric">SuperLyric API</string>
+    <string name="parser_superlyric_migration_title">請切換至 SuperLyricX</string>
+    <string name="parser_superlyric_module_conflict">偵測到兩個模組均已安裝。為避免服務衝突，請先在 LSPosed 停用舊版 SuperLyric，再啟用 SuperLyricX 並重新啟動裝置。</string>
+    <string name="parser_superlyric_migration_desc">因 SuperLyricX 發布，SuperLyric 進入生命倒數，將在不久後停止更新並封存。請正在使用 SuperLyric 的使用者儘快切換為 SuperLyricX。點擊前往專案頁面。</string>
     <string name="parser_super_lyric_desc_short">接收 SuperLyric 歌詞與時間資料</string>
     <string name="parser_lgetter_lyric">Lyric Getter API</string>
     <string name="parser_lgetter_lyric_desc_short">透過 Lyric Getter 廣播接收</string>
